@@ -865,8 +865,12 @@ class GDMLSceneBuilder:
                 checks.extend(
                     [("lunit", LEN_UNITS, "mm"), ("aunit", ANGLE_UNITS, "rad")]
                 )
-                if "lunit" not in element.attrib and "aunit" not in element.attrib:
+                if not element.attrib.get("lunit"):
                     checks.append(("unit", LEN_UNITS, "mm"))
+                if not element.attrib.get(
+                    "aunit"
+                ) and _SOLID_ANGLE_PARAM_KEYS.intersection(element.attrib):
+                    checks.append(("unit", ANGLE_UNITS, "rad"))
             if construct in {"position", "firstposition"}:
                 checks = [("unit", LEN_UNITS, "mm")]
             elif construct in {"rotation", "firstrotation"}:
@@ -885,7 +889,7 @@ class GDMLSceneBuilder:
                     f"Unknown GDML unit {attribute}={unit!r} on "
                     f"<{construct}>{context}; assuming {fallback}. "
                     "Use a supported unit before trusting dimensions or transforms.",
-                    identifier=f"{identifier}:{attribute}:{unit}",
+                    identifier=f"{identifier}:{attribute}:{unit}:{fallback}",
                 )
 
     def parse(self) -> None:
