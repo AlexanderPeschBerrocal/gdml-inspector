@@ -60,6 +60,7 @@ destination. `python -m gdml_inspector` supports the same options as the main CL
 | --- | --- | --- |
 | Orbit, pan, zoom, six axis views, coordinate axes | Yes | Yes |
 | Opacity | Yes | Yes |
+| Custom view background, saved across viewers and used in screenshots | Yes | Yes |
 | Editable material colours, optional colour vision friendly palette, material/placement opacity | Yes | Yes (needs placement metadata) |
 | Clipping: shader-based phi wedge (keep/remove) plus x/y/z planes, slabs and an arbitrary plane; open (uncapped) cuts | Yes | Yes |
 | Material toggles, scoped literal search, exclude, solid-type filter, invert | Yes | Yes (from metadata, no chunk fetch; needs a v2 export) |
@@ -93,6 +94,14 @@ backend alpha before the global opacity slider multiplies it. An override stays
 with its placement when selection changes. Save/load view retains these settings
 across both viewers, and screenshot legends use the edited material colours.
 Lazy layers loaded later receive the same settings.
+
+## View backgrounds
+
+Under **Presentation**, choose **Custom colour** to change the canvas independently
+of the panel theme. Highlight and wireframe colours adapt to the chosen
+background. Save/load view retains the setting across both viewers. Screenshots
+use **Current view** by default; white, black and transparent remain explicit
+options. **Reset background** returns to the panel theme.
 
 ## Backends and fidelity
 

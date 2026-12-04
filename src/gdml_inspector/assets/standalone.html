@@ -75,6 +75,9 @@ input[type=checkbox] { width: auto; }
 #appearancePanel input[type=checkbox] { width: auto; flex: none; }
 #appearancePanel input[type=color] { width: 46px; height: 30px; padding: 2px; flex: none; }
 #appearanceSelection { overflow-wrap: anywhere; margin-top: 8px; }
+#presentationPanel select { width: 100%; }
+#presentationPanel .row { display: flex; align-items: center; gap: 7px; }
+#presentationPanel input[type=color] { width: 46px; height: 30px; padding: 2px; }
 </style>
 </head>
 <body>
@@ -112,6 +115,8 @@ input[type=checkbox] { width: auto; }
   <label><input id="coordinateAxes" type="checkbox" checked> Coordinate axes</label>
   <div class="axis-key"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span></div>
   <label><input id="darkMode" type="checkbox"> Dark mode</label>
+  <h2>Presentation</h2>
+  <div id="presentationPanel"></div>
   <h2>Screenshot</h2>
   <div id="screenshotPanel"></div>
   <h2>View state</h2>
@@ -153,6 +158,7 @@ __OIT_JS__
 __PICKING_JS__
 __FILTERS_JS__
 __APPEARANCE_JS__
+__PRESENTATION_JS__
 __TREE_JS__
 __INSPECTOR_JS__
 __COMMON_JS__
@@ -168,6 +174,11 @@ const INITIAL_VIEW = __VIEW_STATE__;
 const canvas = document.getElementById('gl');
 const gl = canvas.getContext('webgl', {antialias: true, alpha: false});
 if (!gl) alert('WebGL is not available in this browser.');
+const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
+  dark: () => document.body.classList.contains('dark'),
+  onChange: () => presentationChanged(),
+});
+function presentationChanged() { updateWireColors(); }
 document.getElementById('sourceName').textContent = SCENE.meta.sourceFile || (SCENE.meta.source || '').split('/').pop();
 document.getElementById('objCount').textContent = SCENE.meta.objects.toLocaleString();
 document.getElementById('triCount').textContent = SCENE.meta.triangles.toLocaleString();
@@ -323,11 +334,12 @@ void main() {
 }`);
 const fs = shader(gl.FRAGMENT_SHADER, CLIP_FRAGMENT_PRECISION + `
 varying vec4 v_col; varying vec3 v_pos; varying float v_highlight;
+uniform vec4 u_highlight_color;
 ` + CLIP_GLSL + OIT_GLSL + `
 void main() {
   if (v_col.a < 0.01) discard;
   if (clipDiscard(v_pos)) discard;
-  vec3 tinted = mix(v_col.rgb, vec3(1.0, 0.82, 0.2), 0.5 * v_highlight);
+  vec3 tinted = mix(v_col.rgb, u_highlight_color.rgb, u_highlight_color.a * v_highlight);
   vec4 written;
   if (!oitOutput(v_pos, vec4(tinted, v_col.a), written)) discard;
   gl_FragColor = written;
@@ -361,6 +373,7 @@ const highlight = new Float32Array(ids.length);
 const highlightBuf = bindArray('a_highlight', highlight, 1);
 const uMvp = gl.getUniformLocation(prog, 'u_mvp');
 const uOpacity = gl.getUniformLocation(prog, 'u_opacity');
+const uHighlightColor = gl.getUniformLocation(prog, 'u_highlight_color');
 const clipLoc = clipLocations(gl, prog);
 // Translucent surfaces use weighted blended order-independent transparency
 // (assets/oit.js) where the browser can render to half-float targets.
@@ -449,7 +462,7 @@ function cameraMvp() { return cameraMatrix(cameraState(), canvas.width/canvas.he
 // While a screenshot is being rendered the drawing buffer takes the requested
 // size (the canvas's CSS size, and so the page, is untouched) and, optionally,
 // another background; see assets/screenshot.js.
-let captureSize = null, captureBackground = null;
+let captureSize = null, captureBackground = null, captureStyleBackground = null;
 function resize() {
   const dpr = window.devicePixelRatio || 1;
   const w = captureSize ? captureSize[0] : Math.floor(canvas.clientWidth*dpr);
@@ -458,9 +471,8 @@ function resize() {
 }
 function themeIsDark() { return document.body.classList.contains('dark'); }
 function clearCanvas() {
-  if (captureBackground) gl.clearColor(captureBackground[0], captureBackground[1], captureBackground[2], 1);
-  else if (themeIsDark()) gl.clearColor(0.031,0.067,0.122,1);
-  else gl.clearColor(0.985,0.99,1,1);
+  const background = presentation.colors(captureBackground).background;
+  gl.clearColor(...background, 1);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 }
 function updateAxisLabels(mvp, enabled) {
@@ -520,12 +532,9 @@ function buildWireBuffers() {
 }
 function updateWireColors() {
   if (!wireBuffers) return;
+  const wireColor = presentation.colors(captureStyleBackground).wire;
   for (let i = 0; i < wireBuffers.colors.length; i += 4) {
-    if (themeIsDark()) {
-      wireBuffers.colors[i] = 1; wireBuffers.colors[i + 1] = 1; wireBuffers.colors[i + 2] = 1; wireBuffers.colors[i + 3] = 0.42;
-    } else {
-      wireBuffers.colors[i] = 0.02; wireBuffers.colors[i + 1] = 0.04; wireBuffers.colors[i + 2] = 0.08; wireBuffers.colors[i + 3] = 0.35;
-    }
+    wireBuffers.colors.set(wireColor, i);
   }
   for (let i = 0; i < wireBuffers.ids.length; i++) {
     const object = SCENE.objects[wireBuffers.ids[i]];
@@ -556,6 +565,7 @@ function render() {
 function drawSurfaces(pass) {
   gl.useProgram(prog);
   setOitUniforms(pass);
+  gl.uniform4fv(uHighlightColor, presentation.colors(captureStyleBackground).highlight);
   gl.uniformMatrix4fv(uMvp, false, cameraMvp());
   setAttrib(locPos, surfacePosBuf, 3);
   setAttrib(locCol, surfaceColBuf, 4);
@@ -808,6 +818,7 @@ function captureViewSections() {
     camera: {yaw, pitch, dist, pan: [panX, panY], viewCenter: viewCenter.slice(), up: cameraUp.slice()},
     projection: {type: projection, fovDeg: CAMERA_FOV_DEG},
     display: {
+      background: presentation.state(),
       opacity: +input('opacity').value,
       wireframe: input('wireframe').checked,
       axes: input('coordinateAxes').checked,
@@ -836,6 +847,7 @@ async function applyViewSections(state, report) {
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe; fire('wireframe', 'change'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
     if (d.theme !== undefined) { input('darkMode').checked = d.theme === 'dark'; fire('darkMode', 'change'); }
+    if (d.background !== undefined) { presentation.set(d.background); presentationChanged(); }
     report.applied.push('display');
   }
   if (state.appearance) {
@@ -902,18 +914,18 @@ async function applyViewSections(state, report) {
 let screenshotAxes = null;
 buildScreenshotPanel(document.getElementById('screenshotPanel'), {
   canvas, gl,
-  drawAt(width, height, {background, axes}) {
+  drawAt(width, height, {background, axes, contrastBackground}) {
     const box = document.getElementById('coordinateAxes');
     if (screenshotAxes === null) screenshotAxes = box.checked;
     box.checked = axes;
-    captureSize = [width, height]; captureBackground = background;
-    drawFrame();
+    captureSize = [width, height]; captureBackground = background; captureStyleBackground = contrastBackground;
+    updateWireColors(); drawFrame();
   },
   restore() {
-    captureSize = null; captureBackground = null;
+    captureSize = null; captureBackground = null; captureStyleBackground = null;
     if (screenshotAxes !== null) document.getElementById('coordinateAxes').checked = screenshotAxes;
     screenshotAxes = null;
-    drawFrame();
+    updateWireColors(); drawFrame();
   },
   camera: cameraState,
   mvp: cameraMvp,
@@ -931,7 +943,7 @@ buildScreenshotPanel(document.getElementById('screenshotPanel'), {
     const used = new Set(SCENE.objects.filter((_o, i) => objectVisible[i] === 1).map(o => o.material));
     return [...used].sort().map(name => ({name, color: materialColor(name)}));
   },
-  dark: themeIsDark,
+  dark: () => presentation.dark(),
 }, (SCENE.meta.sourceFile || 'detector').replace(/\.[^.]+$/, ''));
 
 buildViewStatePanel(document.getElementById('viewStatePanel'), {

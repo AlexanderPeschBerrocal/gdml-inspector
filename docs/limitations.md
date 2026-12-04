@@ -372,6 +372,20 @@ opacity overrides in an optional `appearance` section.
 
 ## Presentation (both viewers)
 
+- **Background** can follow the panel theme (the default) or use a custom hex
+  colour, independently of the theme. It round-trips through the optional
+  `display.background` field in view-state version 1. Older views leave it
+  unchanged; invalid modes/colours reject the entire view before applying it.
+- Custom backgrounds use whichever of black/white has the greater luminance
+  contrast for highlight and wireframe ink (at least 4.5:1 before user opacity
+  and antialiasing). Theme backgrounds retain the existing gold highlight and
+  light/dark wireframe colours. Explicit white/black screenshots adapt the ink
+  to their output background; transparent screenshots retain the view's ink
+  identically in both alpha-recovery passes. User opacity still affects the
+  final contrast of translucent geometry.
+- Screenshot **Current view** uses the actual canvas background by default.
+  Background edits do not fetch lazy metadata or geometry chunks.
+
 - **Material appearance**: backend colours remain the initial palette. The
   optional seven-colour Okabe–Ito palette helps distinguish common colour vision
   deficiencies; it repeats after seven materials and is not a guarantee of
@@ -478,7 +492,7 @@ opacity overrides in an optional `appearance` section.
   - The checkbox is a display preference and is not saved in a view state.
   - Picking is unaffected (it still selects the frontmost surface).
 - Not done yet: per-placement colour overrides, a way to tell real solid edges
-  from triangle diagonals (#76), and a configurable on-screen background (#77).
+  from triangle diagonals (#76), and presentation presets (#77).
 
 ## Rendering and size limits
 
