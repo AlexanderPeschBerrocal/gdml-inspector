@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1110 232">
+  <title>GDML Inspector</title>
+  <style>
+    .word { fill: #1e1b2e; }
+    .sub  { fill: #6d28d9; }
+    @media (prefers-color-scheme: dark) { .word { fill: #f5f3ff; } .sub { fill: #a78bfa; } }
+  </style>
+  <g transform="translate(-40 -140)">
+    <g fill="none" stroke="#8b5cf6" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="132,168 68,256 132,344"/>
+      <polyline points="380,168 444,256 380,344"/>
+    </g>
+    <polygon points="256,172 329,214 256,256 183,214" fill="#c4b5fd"/>
+    <polygon points="183,214 256,256 256,340 183,298" fill="#8b5cf6"/>
+    <polygon points="256,256 329,214 329,298 256,340" fill="#5b21b6"/>
+  </g>
+  <text x="452" y="142" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="74" font-weight="700"><tspan class="word">gdml</tspan><tspan class="sub">-inspector</tspan></text>
+</svg>
