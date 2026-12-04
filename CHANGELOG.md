@@ -28,8 +28,9 @@ afterthought:
   policy; it has its own backward-compatibility expectations documented in
   `docs/limitations.md`.
 
-Full release tooling (tagging, changelog automation, version validation) is
-tracked separately as issue #22; this file is maintained by hand until then.
+Release tooling is documented in [docs/releasing.md](docs/releasing.md).
+Changelog entries are maintained by hand; development changes belong under
+`Unreleased` until a release is prepared.
 
 ## Package version
 
@@ -50,9 +51,16 @@ checkout. The version is bumped exclusively via `scripts/release.py`
 [docs/releasing.md](docs/releasing.md) for the full, reviewed release
 process (issue #22) this now builds on top of this policy.
 
-## [0.3.0] - 2026-11-08
+## [Unreleased]
 
 ### Added
+
+- Both viewers: editable material colours, an optional seven-colour palette,
+  material and per-placement opacity overrides, reset controls and cross-viewer
+  saved-state support. Overrides follow placement paths across selection/filter
+  changes and lazy chunk reloads. Filter swatches and screenshot legends use
+  edited material colours. Instanced lazy rendering adds a colour attribute only
+  while needed and accounts for it in the GPU budget.
 
 - Both viewers: the GDML Inspector icon as the browser-tab favicon, embedded as an
   inline SVG data URI so exports stay single-file and offline. The README shows the
@@ -240,12 +248,12 @@ process (issue #22) this now builds on top of this policy.
   search filters. A first, scoped slice of issue #2; lazy-mode support is
   tracked separately, since the lazy manifest has no per-placement data to
   build a tree from today (see `docs/limitations.md`).
-- `--version` on `--diff` and `--gltf` (previously only `standalone`/
-  `--lazy` had it; `--diff`/`--gltf --version` used to fail with a
-  confusing "required arguments" error instead of reporting a version).
 
 ### Fixed
 
+- Unknown geometry length and angle units now emit an `unknown-unit` error
+  diagnostic, including the construct, attribute and assumed mm/rad fallback.
+  Inspection exports remain available; `--strict` rejects these inputs.
 - HTML templates were filled by sequential string replacement, so GDML-derived
   JSON inserted for one placeholder was then scanned for the next: a material
   or placement named like a placeholder (for example `__SCENE__`) was replaced
@@ -256,6 +264,17 @@ process (issue #22) this now builds on top of this policy.
   containing HTML-special characters could inject markup into the
   generated viewer; the lazy viewer already escaped its own equivalents
   correctly. Fixed by applying the same escaping standalone-wide.
+
+## [0.3.0] - 2026-11-08
+
+### Added
+
+- `--version` on `--diff` and `--gltf` (previously only `standalone`/
+  `--lazy` had it; `--diff`/`--gltf --version` used to fail with a
+  confusing "required arguments" error instead of reporting a version).
+
+### Fixed
+
 - `python -m gdml_inspector --version` used to print `__main__.py
   <version>` (argparse's default `prog` is `sys.argv[0]`'s basename, which
   for `-m` invocation is `__main__.py`); every CLI mode now sets an

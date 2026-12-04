@@ -851,11 +851,53 @@ class GDMLSceneBuilder:
                     continue
                 element.attrib[key] = str(resolved)
 
+    def _diagnose_units(self, solids: ET.Element) -> None:
+        """Report geometry-unit fallbacks, excluding material density units.
+
+        Preserve inspection exports while making strict validation reject
+        dimensions and transforms whose units cannot be trusted.
+        """
+        solid_elements = set(solids.iter())
+        for element in self.root.iter():
+            construct = tag_name(element)
+            checks: list[tuple[str, dict[str | None, float], str]] = []
+            if element in solid_elements:
+                checks.extend(
+                    [("lunit", LEN_UNITS, "mm"), ("aunit", ANGLE_UNITS, "rad")]
+                )
+                if not element.attrib.get("lunit"):
+                    checks.append(("unit", LEN_UNITS, "mm"))
+                if not element.attrib.get(
+                    "aunit"
+                ) and _SOLID_ANGLE_PARAM_KEYS.intersection(element.attrib):
+                    checks.append(("unit", ANGLE_UNITS, "rad"))
+            if construct in {"position", "firstposition"}:
+                checks = [("unit", LEN_UNITS, "mm")]
+            elif construct in {"rotation", "firstrotation"}:
+                checks = [("unit", ANGLE_UNITS, "rad")]
+            for attribute, units, fallback in checks:
+                unit = element.attrib.get(attribute)
+                if unit in units:
+                    continue
+                identifier = element.attrib.get("name", "")
+                context = f" {identifier!r}" if identifier else ""
+                self.scene.diagnose(
+                    "unknown-unit",
+                    "error",
+                    "numeric",
+                    construct,
+                    f"Unknown GDML unit {attribute}={unit!r} on "
+                    f"<{construct}>{context}; assuming {fallback}. "
+                    "Use a supported unit before trusting dimensions or transforms.",
+                    identifier=f"{identifier}:{attribute}:{unit}:{fallback}",
+                )
+
     def parse(self) -> None:
         solids_el = child(self.root, "solids")
         structure = child(self.root, "structure")
         if solids_el is None or structure is None:
             raise ValueError("GDML must contain <solids> and <structure> sections.")
+        self._diagnose_units(solids_el)
         define = child(self.root, "define")
         if define is not None:
             # Evaluated in document order: a constant/variable's value may

@@ -6,9 +6,9 @@ trusted source before drawing conclusions from a rendered alignment; see
 [reference-validation.md](reference-validation.md) for one such comparison,
 run once against ROOT's TGeo GDML importer.
 
-The [testing guide](testing.md) distinguishes independently verified operations
-from two strict expected-failure regressions for tracked gaps. A passing base
-suite is not a claim that those gaps have been fixed.
+The [testing guide](testing.md) describes independently verified operations
+and regressions for previously tracked gaps. A passing suite is not a claim
+of general GDML conformance.
 
 ## Parsing and placements
 
@@ -30,7 +30,10 @@ suite is not a claim that those gaps have been fixed.
   `pi`) without using Python's `eval`; one that still cannot be evaluated is
   reported with a warning and falls back to its default like any other
   unparseable value. `<quantity>`/`<matrix>` defines are not supported.
-  Unknown units can silently fall back.
+  Unknown geometry length/angle units emit an `unknown-unit` error diagnostic
+  with the assumed mm/rad fallback. Ordinary inspection exports retain that
+  fallback; `--strict` rejects the input. Material density units are not
+  interpreted as geometry units.
 - Physvol placement rotation uses Geant4's inverse convention, reconciled with
   ROOT Explorer and independently confirmed against ROOT's own GDML importer
   (see [reference-validation.md](reference-validation.md)); an optional
@@ -72,7 +75,8 @@ suite is not a claim that those gaps have been fixed.
 - `--strict`/`--fail-on`/`--report` are not applied by `--reuse-assets`,
   which only rewrites the HTML shell around existing binary chunks without
   re-parsing the source GDML.
-- A diagnostic's `identifier` is the raw GDML name/ref/attribute key, not a
+- A diagnostic's `identifier` is the raw GDML name/ref/attribute key (for
+  `unknown-unit`, a combination of name, unit attribute, value and assumed unit), not a
   resolved placement path; several physvols sharing one broken reference
   aggregate into a single diagnostic with a count, not one per placement.
 
@@ -242,13 +246,14 @@ filter selects the same placements in each (tested on the same scene).
 `--view-state FILE` (both modes) embeds one as the initial view (in lazy mode
 it wins over `--default-load`). The file is versioned (`format`, `version: 1`)
 and records: camera (yaw, pitch, distance, pan, up, view centre), the
-projection (always perspective, 45 degrees, recorded explicitly), opacity,
+projection (perspective or orthographic, fixed 45 degree field of view), opacity,
 axes, the full clipping state, and the geometry it was saved for (schema
 version, input sha256, filename). Both save the object filters (search,
 exclude, solid type, materials, invert), hidden and isolated placements, the
 selected placement and the hierarchy tree's expansion and search. Both save the wireframe
 overlay and the theme; lazy adds the selected subsystem/layers and "unload
-hidden".
+hidden". Both save the palette, material colour/opacity overrides and placement
+opacity overrides in an optional `appearance` section.
 
 - **Stable identifiers:** placements are stored by path and layers by
   subsystem/layer name, never by numeric id, so a view survives a re-export.
@@ -258,7 +263,7 @@ hidden".
   restored. `--view-state` also prints that warning at export time.
 - **Deterministic and never half-applied:** a file is validated completely
   first; any error (not JSON, wrong format, newer or invalid version, bad
-  camera/projection/display/clipping/filters) rejects it with the reason and
+  camera/projection/display/appearance/clipping/filters) rejects it with the reason and
   changes nothing. Applying resets every section the file covers before
   setting it, so loading the same file always produces the same view (a saved
   view loaded into a fresh page re-saves to an identical file). Unknown keys are
@@ -267,10 +272,10 @@ hidden".
   validator has a migration table, and a newer file is refused with guidance to
   update gdml-inspector or re-save.
 - **Across viewers:** a view loaded in the other viewer applies what both
-  share (camera, projection, opacity, axes, clipping, filters, hierarchy) and
+  share (camera, projection, opacity, appearance, axes, clipping, filters, hierarchy) and
   says what it ignored (layers in standalone).
-- **Not saved:** material colours (fixed by the backend, not user-editable),
-  the diagnostics filters, and the scroll position of the hierarchy tree. Lazy layer names come from this
+- **Not saved:** the diagnostics filters, the OIT checkbox and the scroll
+  position of the hierarchy tree. Lazy layer names come from this
   tool's heuristic classification, so a changed classification can make a layer
   unknown; it is reported as such.
 
@@ -367,6 +372,28 @@ hidden".
 
 ## Presentation (both viewers)
 
+- **Material appearance**: backend colours remain the initial palette. The
+  optional seven-colour Okabe–Ito palette helps distinguish common colour vision
+  deficiencies; it repeats after seven materials and is not a guarantee of
+  contrast against every background. Explicit material colour edits take
+  precedence over the palette. Resetting a material returns it to that palette;
+  resetting all appearance restores backend colours and alpha.
+- Material and selected-placement opacity overrides are fractions in [0,1].
+  A placement override wins over the material override, which wins over backend
+  alpha; the result is multiplied by global opacity. Overrides remain attached
+  to placement paths when selection changes or a filter hides the placement.
+  Picking continues to select the frontmost eligible surface, even at zero
+  opacity. Material colours in filter swatches and screenshot legends follow
+  edits; legends show material colours rather than individual placement alpha.
+- Appearance is saved as an optional section of view-state version 1. Older
+  saved views without it leave appearance unchanged. Earlier viewer exports
+  ignore the new section with a warning; re-export to obtain the controls.
+  Unknown materials/paths are reported and skipped. Lazy v1 chunks without
+  placement IDs cannot be restyled and the controls are disabled. Editing lazy
+  appearance fetches the compact index, not detail shards or unloaded chunks.
+  Instanced chunks add a 4-byte colour attribute per instance while overrides
+  are active, included in the GPU estimate/budget; resetting releases it.
+
 - **Wireframe overlay and light/dark theme** are in both viewers with the same
   controls, and both are saved in and restored from view-state files. The lazy
   viewer starts dark (its original look) and the standalone viewer light.
@@ -450,8 +477,8 @@ hidden".
     when something is translucent (opacity below 100 % or a colour alpha below 255).
   - The checkbox is a display preference and is not saved in a view state.
   - Picking is unaffected (it still selects the frontmost surface).
-- Not done yet: per-selection opacity or colours (#75), a way to tell real solid
-  edges from triangle diagonals (#76), and a configurable on-screen background (#77).
+- Not done yet: per-placement colour overrides, a way to tell real solid edges
+  from triangle diagonals (#76), and a configurable on-screen background (#77).
 
 ## Rendering and size limits
 

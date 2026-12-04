@@ -69,6 +69,12 @@ input[type=checkbox] { width: auto; }
 .tree-warn { color: #d97706; }
 .tree-actions { display: flex; gap: 3px; flex: none; }
 .tree-action-btn { width: auto; margin: 0; padding: 2px 6px; font-size: 10px; }
+#appearancePanel { font-size: 12px; }
+#appearancePanel select, #appearancePanel input[type=range] { width: 100%; }
+#appearancePanel .row { display: flex; align-items: center; gap: 7px; }
+#appearancePanel input[type=checkbox] { width: auto; flex: none; }
+#appearancePanel input[type=color] { width: 46px; height: 30px; padding: 2px; flex: none; }
+#appearanceSelection { overflow-wrap: anywhere; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -114,6 +120,8 @@ input[type=checkbox] { width: auto; }
   <div id="clipPanel"></div>
   <h2>Filter</h2>
   <div id="filterPanel"></div>
+  <h2>Material appearance</h2>
+  <div id="appearancePanel"></div>
   <h2>Hierarchy</h2>
   <input id="hierarchySearch" placeholder="Search volume, placement, path...">
   <div class="row"><button id="hierarchyClearIsolation" style="display:none">Clear isolation</button></div>
@@ -144,6 +152,7 @@ __SCREENSHOT_JS__
 __OIT_JS__
 __PICKING_JS__
 __FILTERS_JS__
+__APPEARANCE_JS__
 __TREE_JS__
 __INSPECTOR_JS__
 __COMMON_JS__
@@ -186,19 +195,35 @@ function fillSelect(id, title, values) {
 }
 
 function materialColor(name) {
-  const c = (SCENE.meta.materialColors && SCENE.meta.materialColors[name]) || [128,128,128,200];
-  return `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${Math.max(c[3] / 255, 0.35)})`;
+  return appearance.css(name);
 }
 // The shared filter panel (see assets/filters.js): search, exclude, solid type,
 // materials and invert, evaluated from placement metadata.
 const filterPanel = buildFilterPanel(document.getElementById('filterPanel'), {
   materials: Object.keys(SCENE.meta.materials).sort().map(name => ({
-    name, count: SCENE.meta.materials[name], color: materialColor(name),
+    name, count: SCENE.meta.materials[name], color: 'gray',
   })),
   solidTypes: Object.keys(SCENE.meta.solidTypes).sort(),
   onChange: () => applyFilters(),
 });
 const materialNames = filterPanel.materialNames;
+const appearance = buildAppearancePanel(document.getElementById('appearancePanel'), {
+  materials: SCENE.meta.materialColors,
+  onChange: () => applyAppearance(),
+});
+function applyAppearance() {
+  const perObject = SCENE.objects.map(o => appearance.rgba(o.material, null, o.path));
+  for (let i = 0; i < ids.length; i++) {
+    const c = perObject[ids[i]];
+    for (let k = 0; k < 4; k++) colors[i * 4 + k] = c[k] / 255;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, surfaceColBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
+  sceneHasTranslucentColors = perObject.some(c => c[3] < 255);
+  updateWireColors();
+  filterPanel.setMaterialColors(materialColor);
+}
+filterPanel.setMaterialColors(materialColor);
 
 // --- Diagnostics panel ("Accuracy Notes") ---------------------------------
 // SCENE.meta.diagnostics/diagnosticSummary already carry everything this
@@ -350,7 +375,7 @@ if (!oit.supported) {
   document.getElementById('oitNote').textContent = 'This browser cannot render to half-float targets, so translucent surfaces are drawn in file order.';
 }
 // Any colour (a material's own alpha) below 1 makes the scene translucent whatever the slider says.
-const sceneHasTranslucentColors = (() => { for (let i = 3; i < colorsRaw.length; i += 4) if (colorsRaw[i] < 255) return true; return false; })();
+let sceneHasTranslucentColors = (() => { for (let i = 3; i < colorsRaw.length; i += 4) if (colorsRaw[i] < 255) return true; return false; })();
 function setOitUniforms(pass) {
   const camera = cameraState(), eye = cameraEye(camera), target = cameraTarget(camera);
   const direction = [target[0]-eye[0], target[1]-eye[1], target[2]-eye[2]];
@@ -501,6 +526,10 @@ function updateWireColors() {
     } else {
       wireBuffers.colors[i] = 0.02; wireBuffers.colors[i + 1] = 0.04; wireBuffers.colors[i + 2] = 0.08; wireBuffers.colors[i + 3] = 0.35;
     }
+  }
+  for (let i = 0; i < wireBuffers.ids.length; i++) {
+    const object = SCENE.objects[wireBuffers.ids[i]];
+    wireBuffers.colors[i * 4 + 3] *= appearance.opacity(object.material, object.path);
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffers.colBuf);
   gl.bufferData(gl.ARRAY_BUFFER, wireBuffers.colors, gl.DYNAMIC_DRAW);
@@ -746,6 +775,7 @@ const inspector = buildInspector(document.getElementById('details'), {
 });
 
 function updateInspector(path) {
+  appearance.select(path && nodeByPath[path]?.objectId !== undefined ? path : null);
   const node = path ? nodeByPath[path] : null;
   if (!node) { inspector.clear(); return; }
   const object = node.rendered && node.objectId !== undefined ? SCENE.objects[node.objectId] : null;
@@ -783,6 +813,7 @@ function captureViewSections() {
       axes: input('coordinateAxes').checked,
       theme: document.body.classList.contains('dark') ? 'dark' : 'light',
     },
+    appearance: appearance.state(),
     clipping: getClipState(),
     filters: filterPanel.state(),
     hierarchy: {
@@ -806,6 +837,10 @@ async function applyViewSections(state, report) {
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
     if (d.theme !== undefined) { input('darkMode').checked = d.theme === 'dark'; fire('darkMode', 'change'); }
     report.applied.push('display');
+  }
+  if (state.appearance) {
+    report.unknown.push(...appearance.set(state.appearance, new Set(SCENE.objects.map(o => o.path))));
+    applyAppearance(); report.applied.push('appearance');
   }
   if (state.camera) {
     const c = state.camera;

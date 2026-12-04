@@ -167,5 +167,9 @@ function buildFilterPanel(root, {materials, solidTypes, onChange}) {
   function setCounts(counts) { lastCounts = counts; renderSummary(); }
 
   renderMaterials(); renderSummary();
-  return {state, set, reset, setCounts, materialNames};
+  function setMaterialColors(color) {
+    for (const material of materials) material.color = color(material.name);
+    renderMaterials();
+  }
+  return {state, set, reset, setCounts, materialNames, setMaterialColors};
 }

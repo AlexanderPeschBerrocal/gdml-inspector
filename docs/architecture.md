@@ -52,6 +52,15 @@ viewers: the GLSL that writes the accumulation and revealage passes, the offscre
 targets and the composite. Each viewer's draw loop runs opaque, accumulate, reveal
 and composite, and falls back to its legacy single pass when unsupported or off.
 
+`appearance.js` owns the shared material palette, colour/opacity overrides,
+placement-path opacity overrides, controls and saved-state validation. The
+exported source colours remain unchanged. Standalone rewrites its colour buffer
+on edits; lazy rewrites baked vertex colours or supplies a 4-byte-per-instance
+colour attribute with the appropriate instancing divisor. Lazy styling needs
+only the placement index, and is reapplied when chunks arrive. Resetting restores
+backend colours and frees the extra instance colour buffer. Screenshot legends
+and filter swatches read the same appearance model.
+
 The camera maths shared by both viewers (matrices, perspective or orthographic
 projection, the scale bar and the fit rule) is `camera.js`.
 
@@ -122,25 +131,16 @@ placeholders, so GDML-derived JSON inserted for one token is never rescanned for
 another (a material named `__SCENE__` used to be replaced in the standalone
 export).
 
-The standalone viewer's object picking (`assets/standalone.html`) uses a
-WebGL1 ID buffer rather than vertex sampling: every triangle's object id is
-encoded as a colour and drawn, once per click, into an offscreen
-framebuffer with depth testing enabled (the main pass runs with depth
-testing disabled, for its own unrelated translucency/draw-order reasons),
-then read back at the exact clicked pixel. This is pixel-exact and
-depth-correct, and reuses the existing per-vertex visibility buffer and
-clipping uniforms (the shared `clipDiscard()` below) so hidden/filtered/
-clipped surfaces are unpickable and don't block picking of what's behind
-them, for free. A persistent
-`selectedObjectId` drives both a highlight tint (a new `a_highlight`
-vertex attribute on the main shader) and the "Picked Object" inspector
-panel, kept in sync with the hierarchy tree's own `selectedPath` in both
-directions. The panel itself (search, expand/collapse, hide/isolate/focus,
-keyboard navigation, picking, the inspector) lives entirely in
-`assets/standalone.html`; the lazy
-viewer does not yet have an equivalent, since the lazy manifest has no
-per-placement data to build one from (see
-[limitations.md](limitations.md)).
+Both viewers use the shared `picking.js` depth-tested WebGL ID-buffer
+picker. A click selects the frontmost eligible surface at its exact pixel;
+hidden, filtered and clipped surfaces are excluded. Selection drives the
+highlight, shared `inspector.js` panel and `tree.js` hierarchy in both directions.
+Standalone metadata is embedded in the HTML. The lazy viewer fetches the compact
+placements index on demand; the inspector and focus actions fetch the selected
+chunk's detail shard for bounds and transforms. Lazy filters and hierarchy
+visibility also apply to chunks loaded later. The colour rendering pass uses
+weighted blended transparency when available, with a legacy drawing fallback;
+picking keeps its independent depth-tested pass in either case.
 
 `api`'s builders specialise only `add_volume()`, like `diff`, since its
 public `Geometry` has no hierarchy concept: it records each rendered

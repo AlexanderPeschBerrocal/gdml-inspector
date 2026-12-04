@@ -60,6 +60,7 @@ destination. `python -m gdml_inspector` supports the same options as the main CL
 | --- | --- | --- |
 | Orbit, pan, zoom, six axis views, coordinate axes | Yes | Yes |
 | Opacity | Yes | Yes |
+| Editable material colours, optional colour vision friendly palette, material/placement opacity | Yes | Yes (needs placement metadata) |
 | Clipping: shader-based phi wedge (keep/remove) plus x/y/z planes, slabs and an arbitrary plane; open (uncapped) cuts | Yes | Yes |
 | Material toggles, scoped literal search, exclude, solid-type filter, invert | Yes | Yes (from metadata, no chunk fetch; needs a v2 export) |
 | Depth-correct click picking, highlight and placement inspector | Yes | Yes (needs a v2 export) |
@@ -77,6 +78,21 @@ By default the lazy subsystem grouping uses COCOA-inspired name and shape heuris
 (`--grid-cell MM`), or your own rules in a JSON file (`--grouping-rules`); see
 [limitations](docs/limitations.md). Lazy loading reduces browser transfer/GPU work;
 Python still builds all selected chunks before serving them.
+
+## Material appearance
+
+Use **Material appearance** to choose a material and edit its colour or opacity.
+The palette selector offers backend colours or a seven-colour palette designed
+for common colour vision deficiencies. Colours repeat after seven materials;
+material names remain visible. **Reset this material** clears its overrides;
+**Reset all appearance** also restores the backend palette.
+
+Select a placement in the viewport or hierarchy to override just its opacity.
+Placement opacity takes precedence over material opacity; both replace the
+backend alpha before the global opacity slider multiplies it. An override stays
+with its placement when selection changes. Save/load view retains these settings
+across both viewers, and screenshot legends use the edited material colours.
+Lazy layers loaded later receive the same settings.
 
 ## Backends and fidelity
 

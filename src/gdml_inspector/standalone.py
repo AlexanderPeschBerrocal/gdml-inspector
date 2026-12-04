@@ -55,6 +55,7 @@ def write_html(
                 "OIT_JS": read_asset("oit.js"),
                 "PICKING_JS": read_asset("picking.js"),
                 "FILTERS_JS": read_asset("filters.js"),
+                "APPEARANCE_JS": read_asset("appearance.js"),
                 "TREE_JS": read_asset("tree.js"),
                 "INSPECTOR_JS": read_asset("inspector.js"),
                 "COMMON_JS": read_asset("common.js"),

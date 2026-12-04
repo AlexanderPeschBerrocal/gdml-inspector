@@ -40,7 +40,10 @@ uv run --no-sync pytest tests/test_*browser*.py \
     --screenshot only-on-failure --tracing retain-on-failure --output test-results
 ```
 
-- **What is covered:** both programs' shaders link with no GL error; the
+- **What is covered:** `test_appearance_browser.py` checks edited colours and
+  opacity in rendered pixels, OIT and legacy drawing, later chunks, reload,
+  instancing and CPU fallback, picking, cross-viewer saved states, invalid-state
+  rejection and screenshot legend colours; both programs' shaders link with no GL error; the
   camera presets, opacity, wireframe, axes, dark-mode, clipping, material and
   hierarchy/picking/diagnostics controls (standalone); lazy picking
   (`test_oit_browser.py` checks that transparency is order independent in both viewers and that the fallback works; `test_screenshot_browser.py` decodes the downloaded PNGs (with a small reader in
@@ -89,6 +92,15 @@ uv run --no-sync pytest tests/test_*browser*.py \
   assert only that they exist and that the cutaway differs from the overview,
   never pixel equality. Nothing is committed or pushed; publishing screenshots
   (for example into documentation) stays a reviewed, manual step.
+
+## JavaScript model checks without a browser
+
+`tests/test_appearance.py` runs the real shared appearance/state validators and
+colour upload/instance attribute functions in Node with recording controls and
+GPU calls. It checks override precedence, deterministic palettes, state round
+trips, stale identities, invalid values, encoded IDs, attribute divisors and
+buffer release. It uses `node` on PATH or Playwright's bundled Node, and skips
+when neither is installed. It does not replace the real browser pixel tests.
 
 ## Static type checking
 
@@ -167,7 +179,7 @@ pyg4ometry involved.
 | `test_provenance.py`, `test_reuse_validation.py` | Provenance block contents, `--redact-paths`, byte-for-byte reproducibility across directories and working directories, deterministic zip bundles, and every way `--reuse-assets` must refuse (edited same-name source, changed option, missing/truncated/bit-flipped chunk, old/newer schema) |
 | `test_release.py` | `scripts/release.py`/`scripts/check_release.py` exercised against a disposable copy of this repo's own working tree: a clean release round trip, dirty-tree/wrong-branch/duplicate-tag rejections (each asserted to leave zero trace), and a tampered-committed-version detection |
 | `test_pyg4ometry_backend.py` | Skipped unless the optional pyg4ometry extra is installed (dedicated CI job only): backend identity, analytic bounds, real Boolean-solid tessellation vs. the Python backend's approximation, and `--backend pyg4ometry` through both CLI entry points |
-| `test_known_limitations.py` | Desired behaviour for tracked gaps, marked as strict expected failures |
+| `test_known_limitations.py` | Regression for the formerly silent unknown-unit fallback |
 
 `conftest.py` generates small self-contained files in pytest's temporary
 directories. `helpers.py` supplies builder setup and independent geometric
@@ -195,7 +207,7 @@ Position triples are little-endian float32 and colours are RGBA bytes. Packing
 tests deliberately use coincident placements to exercise a common layer; that
 fixture is not a physical detector overlap check.
 
-## Known limitations are expected failures
+## Regressions for known limitations
 
 An active rotation matrix helper and a GDML physical placement have different
 roles. The active-helper tests use ordinary right-handed point rotations.
@@ -207,18 +219,17 @@ also provides the reference for unitless solid angles. These conventions were
 checked against the reference source, without copying its implementation or
 requiring Geant4 during testing.
 
-Two tests assert desired behaviour that the current implementation does not
-yet provide:
+The former expected failures for complete-object vertex budgets and unknown
+length units are now ordinary passing regressions. `test_limits.py` checks the
+budget contract; `test_known_limitations.py`, `test_diagnostics.py` and
+`test_cli.py` check unit diagnostics (including angle units, named/inline
+transforms, Boolean operands and strict validation in both export modes).
+There are currently no expected-failure markers in the suite.
 
-- [#7](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/7): a hard standalone vertex budget when one object would exceed it.
-- [#8](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/8): an actionable diagnostic for an unknown length unit.
-
-Those tests actually run. Each expects only an assertion failure, so unrelated
-crashes remain failures. `xfail_strict = true` makes an unexpected pass fail
-the suite: when an implementation fixes a gap, remove that test's marker and
-keep its numerical expectation as a normal regression test. Do not change the
-expected output to match a known bug. Other limitations remain documented in
-[limitations.md](limitations.md); this is not an exhaustive conformance suite.
+For future tracked gaps, use strict expected failures only when the desired
+behaviour can be stated independently. Remove the marker when fixed, retaining
+the regression. The limitations in [limitations.md](limitations.md) still
+apply; a passing suite does not establish general GDML conformance.
 
 ## Initial coverage baseline
 

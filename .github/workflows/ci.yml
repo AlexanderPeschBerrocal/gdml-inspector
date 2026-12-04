@@ -59,11 +59,11 @@ jobs:
         # Headless Chromium falls back to software WebGL on a GPU-less
         # runner; the suite fails visibly if no WebGL context can be made.
         run: >-
-          uv run --no-sync pytest tests/test_*browser*.py -v
+          uv run --no-sync pytest tests/test_*browser*.py -v --maxfail=1 --tb=short
           --screenshot only-on-failure --tracing retain-on-failure
           --output test-results
       - name: Upload failure screenshots, traces and browser logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: browser-failure-artifacts
