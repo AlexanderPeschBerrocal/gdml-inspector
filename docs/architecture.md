@@ -52,6 +52,12 @@ viewers: the GLSL that writes the accumulation and revealage passes, the offscre
 targets and the composite. Each viewer's draw loop runs opaque, accumulate, reveal
 and composite, and falls back to its legacy single pass when unsupported or off.
 
+`presentation.js` owns the shared background controls, colour conversion,
+relative luminance and contrasting foreground colours. Both fill shaders accept
+highlight ink as a uniform; wireframe ink reads the same model. Screenshot clear
+colour and foreground contrast are separate so transparent alpha recovery keeps
+identical foreground colours on its black/white passes.
+
 `appearance.js` owns the shared material palette, colour/opacity overrides,
 placement-path opacity overrides, controls and saved-state validation. The
 exported source colours remain unchanged. Standalone rewrites its colour buffer

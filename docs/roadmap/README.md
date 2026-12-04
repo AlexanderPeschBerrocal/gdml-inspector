@@ -12,7 +12,9 @@ Parsing and reference validation (#1), hierarchy (#2), filters (#3), picking
 (#4), clipping (#5), the initial rendering improvements (#6), large-scene
 export and loading (#7), diagnostics (#8), portable exports and saved views
 (#10), and glTF export (#11) are implemented. Their limits remain documented
-in [limitations.md](../limitations.md).
+in [limitations.md](../limitations.md). Material colours and material/placement
+opacity (#75) are complete; the palette remains opt-in by the issue's agreed
+compatibility policy.
 
 ## Original proposals
 
@@ -32,7 +34,7 @@ in [limitations.md](../limitations.md).
 
 ## Remaining work
 
-- [#75: Material colours and opacity](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/75), [#76: Feature edges](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76), and [#77: Backgrounds and presentation presets](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77) follow the completed initial rendering work. Material colour/opacity and placement opacity controls now exist; the colour vision friendly palette is opt-in to preserve backend colours.
+- [#76: Feature edges](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76), and [#77: Backgrounds and presentation presets](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77) follow the completed initial rendering work. Custom backgrounds are implemented; presentation presets remain the next slice.
 - [#9: Geometry comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9): semantic JSON/text reports exist; synchronised comparison views remain.
 - [#12: ROOT Explorer integration](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12): the public geometry API exists; the consumer adapter and shared parity fixtures remain cross-repository work.
 - [#13: Material overlays](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13): an external-data interface remains planned. Material computation stays in DRIFT or separate tools.

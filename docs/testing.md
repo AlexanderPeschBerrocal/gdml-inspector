@@ -40,7 +40,9 @@ uv run --no-sync pytest tests/test_*browser*.py \
     --screenshot only-on-failure --tracing retain-on-failure --output test-results
 ```
 
-- **What is covered:** `test_appearance_browser.py` checks edited colours and
+- **What is covered:** `test_background_browser.py` checks custom background
+  pixels, theme independence, wireframe/highlight contrast, cross-viewer saved
+  state, screenshot defaults and transparent alpha recovery;  `test_appearance_browser.py` checks edited colours and
   opacity in rendered pixels, OIT and legacy drawing, later chunks, reload,
   instancing and CPU fallback, picking, cross-viewer saved states, invalid-state
   rejection and screenshot legend colours; both programs' shaders link with no GL error; the
@@ -95,7 +97,10 @@ uv run --no-sync pytest tests/test_*browser*.py \
 
 ## JavaScript model checks without a browser
 
-`tests/test_appearance.py` runs the real shared appearance/state validators and
+`tests/test_appearance.py` runs both the presentation and appearance models.
+The presentation model checks theme/custom backgrounds, 4,096 contrast cases,
+capture overrides and saved-state validation. The appearance model checks the
+real shared appearance/state validators and
 colour upload/instance attribute functions in Node with recording controls and
 GPU calls. It checks override precedence, deterministic palettes, state round
 trips, stale identities, invalid values, encoded IDs, attribute divisors and

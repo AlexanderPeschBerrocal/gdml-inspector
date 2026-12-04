@@ -55,6 +55,11 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- Both viewers: custom canvas backgrounds independent of panel theme, saved in
+  view state and used by default in screenshots. Highlight and wireframe ink
+  adapts to custom/capture backgrounds. Transparent PNG recovery keeps ink
+  identical between its two render passes.
+
 - Both viewers: editable material colours, an optional seven-colour palette,
   material and per-placement opacity overrides, reset controls and cross-viewer
   saved-state support. Overrides follow placement paths across selection/filter
