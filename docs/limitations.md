@@ -6,9 +6,9 @@ trusted source before drawing conclusions from a rendered alignment; see
 [reference-validation.md](reference-validation.md) for one such comparison,
 run once against ROOT's TGeo GDML importer.
 
-The [testing guide](testing.md) distinguishes independently verified operations
-from two strict expected-failure regressions for tracked gaps. A passing base
-suite is not a claim that those gaps have been fixed.
+The [testing guide](testing.md) describes independently verified operations
+and regressions for previously tracked gaps. A passing suite is not a claim
+of general GDML conformance.
 
 ## Parsing and placements
 
@@ -30,7 +30,10 @@ suite is not a claim that those gaps have been fixed.
   `pi`) without using Python's `eval`; one that still cannot be evaluated is
   reported with a warning and falls back to its default like any other
   unparseable value. `<quantity>`/`<matrix>` defines are not supported.
-  Unknown units can silently fall back.
+  Unknown geometry length/angle units emit an `unknown-unit` error diagnostic
+  with the assumed mm/rad fallback. Ordinary inspection exports retain that
+  fallback; `--strict` rejects the input. Material density units are not
+  interpreted as geometry units.
 - Physvol placement rotation uses Geant4's inverse convention, reconciled with
   ROOT Explorer and independently confirmed against ROOT's own GDML importer
   (see [reference-validation.md](reference-validation.md)); an optional
