@@ -55,6 +55,11 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- Both viewers: Opaque, Translucent and Wireframe presentation presets, a filled
+  surfaces toggle, and saved fill/OIT/preset state. Presets reset opacity
+  overrides while preserving colours and inspection state. Wireframe-only
+  drawing keeps full-surface picking and clipping.
+
 - Both viewers: custom canvas backgrounds independent of panel theme, saved in
   view state and used by default in screenshots. Highlight and wireframe ink
   adapts to custom/capture backgrounds. Transparent PNG recovery keeps ink

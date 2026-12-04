@@ -177,8 +177,21 @@ if (!gl) alert('WebGL is not available in this browser.');
 const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
   dark: () => document.body.classList.contains('dark'),
   onChange: () => presentationChanged(),
+  onPreset: (name, current) => applyPresentationPreset(name, current),
 });
 function presentationChanged() { updateWireColors(); }
+async function applyPresentationPreset(name, current) {
+  const next = presentationPresetState(name, appearance.state(), Object.keys(SCENE.meta.materials));
+  if (!current()) return false;
+  appearance.set(next.appearance, new Set());
+  presentation.setFill(next.fill);
+  document.getElementById('opacity').value = next.opacity;
+  document.getElementById('wireframe').checked = next.wireframe;
+  document.getElementById('oit').checked = next.oit && oit.supported;
+  applyAppearance();
+  if (next.wireframe) buildWireBuffers();
+  return true;
+}
 document.getElementById('sourceName').textContent = SCENE.meta.sourceFile || (SCENE.meta.source || '').split('/').pop();
 document.getElementById('objCount').textContent = SCENE.meta.objects.toLocaleString();
 document.getElementById('triCount').textContent = SCENE.meta.triangles.toLocaleString();
@@ -220,7 +233,7 @@ const filterPanel = buildFilterPanel(document.getElementById('filterPanel'), {
 const materialNames = filterPanel.materialNames;
 const appearance = buildAppearancePanel(document.getElementById('appearancePanel'), {
   materials: SCENE.meta.materialColors,
-  onChange: () => applyAppearance(),
+  onChange: () => { presentation.customize(); return applyAppearance(); },
 });
 function applyAppearance() {
   const perObject = SCENE.objects.map(o => appearance.rgba(o.material, null, o.path));
@@ -578,10 +591,10 @@ function drawSurfaces(pass) {
 function drawFrame() {
   resize();
   const opacity = +document.getElementById('opacity').value/100;
-  const useOit = oit.supported && document.getElementById('oit').checked && (opacity < 0.999 || sceneHasTranslucentColors);
+  const useOit = presentation.fill() && oit.supported && document.getElementById('oit').checked && (opacity < 0.999 || sceneHasTranslucentColors);
   lastFrameUsedOit = useOit;
   if (useOit) oit.begin(canvas.width, canvas.height); else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  clearCanvas();
+  gl.depthMask(true); clearCanvas();
   const mvp = cameraMvp();
   if (useOit) {
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
@@ -589,12 +602,17 @@ function drawFrame() {
     oit.beginAccumulate(); drawSurfaces(2);
     oit.beginReveal(); drawSurfaces(3);
     oit.composite();
-  } else {
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  } else if (presentation.fill()) {
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const opaque = opacity >= .999 && !sceneHasTranslucentColors;
+    if (opaque) gl.enable(gl.DEPTH_TEST); else gl.disable(gl.DEPTH_TEST);
+    gl.depthMask(opaque);
     drawSurfaces(0);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
   gl.useProgram(prog); gl.uniform1f(uPass, 0); gl.uniformMatrix4fv(uMvp, false, mvp);
+  gl.uniform4fv(uHighlightColor, presentation.colors(captureStyleBackground).highlight);
+  uploadClip(gl, clipLoc, clipData);
   if (document.getElementById('wireframe').checked) {
     const wire = buildWireBuffers();
     setAttrib(locPos, wire.posBuf, 3);
@@ -819,6 +837,8 @@ function captureViewSections() {
     projection: {type: projection, fovDeg: CAMERA_FOV_DEG},
     display: {
       background: presentation.state(),
+      fill: presentation.fill(), preset: presentation.preset(),
+      oit: document.getElementById('oit').checked,
       opacity: +input('opacity').value,
       wireframe: input('wireframe').checked,
       axes: input('coordinateAxes').checked,
@@ -843,6 +863,8 @@ async function applyViewSections(state, report) {
   if (state.layers) report.ignored.push('layers');
   if (state.display) {
     const d = state.display;
+    if (d.fill !== undefined) presentation.setFill(d.fill);
+    if (d.oit !== undefined) input('oit').checked = d.oit && oit.supported;
     if (d.opacity !== undefined) { input('opacity').value = d.opacity; fire('opacity', 'input'); }
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe; fire('wireframe', 'change'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
@@ -908,6 +930,8 @@ async function applyViewSections(state, report) {
     if (state.hierarchy.search) applyHierarchySearch();
     report.applied.push('hierarchy');
   }
+  if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
+  else presentation.customize();
 }
 
 // --- Screenshot export (see assets/screenshot.js) ---
@@ -945,6 +969,8 @@ buildScreenshotPanel(document.getElementById('screenshotPanel'), {
   },
   dark: () => presentation.dark(),
 }, (SCENE.meta.sourceFile || 'detector').replace(/\.[^.]+$/, ''));
+
+for (const id of ['opacity', 'wireframe', 'oit']) document.getElementById(id).addEventListener(id === 'opacity' ? 'input' : 'change', () => presentation.customize());
 
 buildViewStatePanel(document.getElementById('viewStatePanel'), {
   viewer: 'standalone',
