@@ -93,7 +93,7 @@ def test_presets_round_trip_across_viewers_and_manual_edits_are_custom(
     partial = {
         "format": state["format"],
         "version": state["version"],
-        "viewer": target,
+        "viewer": restored["viewer"],
         "camera": state["camera"],
     }
     report = page.evaluate("state => loadViewState(state, 'camera only')", partial)
