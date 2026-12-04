@@ -42,4 +42,54 @@ for (const background of [null, [], {mode: 'custom', color: 'red'}, {mode: 'url'
   assert.equal(validateViewState({...envelope, display: {background}}, []).ok, false);
 }
 assert.equal(validateViewState({...envelope, display: {theme: 'light'}}, []).ok, true);
-console.log('Background modes, 4096 contrast checks, capture overrides and saved-state validation passed.');
+const original = {
+  palette: 'accessible', materials: [{name: 'Iron', color: '#123456', opacity: .1}],
+  placements: [{path: 'world/a', opacity: .2}],
+};
+for (const [name, expected] of [
+  ['opaque', {opacity: 100, wireframe: false, fill: true, oit: false}],
+  ['translucent', {opacity: 45, wireframe: false, fill: true, oit: true}],
+  ['wireframe', {opacity: 100, wireframe: true, fill: false, oit: false}],
+]) {
+  const {appearance, ...display} = presentationPresetState(name, original, ['Silicon', 'Iron']);
+  assert.deepEqual(display, expected);
+  assert.deepEqual(appearance, {palette: 'accessible', materials: [
+    {name: 'Iron', color: '#123456', opacity: 1}, {name: 'Silicon', opacity: 1},
+  ], placements: []});
+  const saved = validateViewState({...envelope, display: {...display, preset: name}}, []);
+  assert.equal(saved.ok, true);
+  assert.deepEqual(saved.state.display, {...display, preset: name});
+}
+assert.equal(original.materials[0].opacity, .1);
+assert.equal(original.placements[0].opacity, .2);
+for (const display of [{fill: 'yes'}, {oit: 'yes'}, {preset: 'unknown'}]) {
+  assert.equal(validateViewState({...envelope, display}, []).ok, false);
+}
+
+async function checkPresetControls() {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const model = buildPresentationPanel(root, {
+    dark: () => false, onChange() {},
+    async onPreset(name, current) { await pending; return current(); },
+  });
+  controls.get('#presentationPreset').value = 'opaque';
+  const applying = controls.get('#presentationPreset').onchange();
+  model.customize(); release(); await applying;
+  assert.equal(model.preset(), 'custom'); // a pending preset cannot overwrite a later edit
+  controls.get('#presentationPreset').value = 'wireframe';
+  await controls.get('#presentationPreset').onchange();
+  assert.equal(model.preset(), 'wireframe');
+  model.setFill(false);
+  assert.equal(model.fill(), false);
+  controls.get('#fillSurfaces').checked = true;
+  controls.get('#fillSurfaces').onchange();
+  assert.equal(model.preset(), 'custom');
+  assert.equal(model.fill(), true);
+  let calls = 0;
+  buildPresentationPanel(root, {dark: () => false, onChange() {}, onPreset() { calls++; }, canWireframe: false});
+  controls.get('#presentationPreset').value = 'wireframe';
+  await controls.get('#presentationPreset').onchange();
+  assert.equal(calls, 0);
+}
+checkPresetControls().then(() => console.log('Backgrounds, contrast, presets, cancellation and saved-state validation passed.')).catch(error => { console.error(error); process.exitCode = 1; });

@@ -41,7 +41,10 @@ jobs:
 
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The 335-case baseline takes 26 minutes on software WebGL; presentation
+    # presets add 18 cases. Keep headroom for runner variance, with pytest
+    # still stopping at the first failure.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Install the project uv version

@@ -27,9 +27,34 @@ function presentationColors(state, dark, override = null) {
     highlight: adaptive ? [...ink, 1] : [1, .82, .2, .5],
   };
 }
-function buildPresentationPanel(root, {dark, onChange}) {
+const PRESENTATION_PRESETS = {
+  opaque: {opacity: 100, wireframe: false, fill: true, oit: false},
+  translucent: {opacity: 45, wireframe: false, fill: true, oit: true},
+  wireframe: {opacity: 100, wireframe: true, fill: false, oit: false},
+};
+function presentationPresetState(name, appearance, materials) {
+  if (!Object.hasOwn(PRESENTATION_PRESETS, name)) throw new Error('Unknown presentation preset');
+  const overrides = new Map(appearance.materials.map(m => [m.name, m]));
+  return {
+    ...PRESENTATION_PRESETS[name],
+    appearance: {
+      palette: appearance.palette,
+      materials: [...materials].sort().map(name => ({...overrides.get(name), name, opacity: 1})),
+      placements: [],
+    },
+  };
+}
+function buildPresentationPanel(root, {dark, onChange, onPreset, presetsSupported = true, canWireframe = true}) {
   let state = {mode: 'theme', color: '#ffffff'};
+  let fill = true, preset = 'custom', operation = 0;
   root.innerHTML = `
+    <label for="presentationPreset">Presentation preset</label>
+    <select id="presentationPreset" ${presetsSupported ? '' : 'disabled'}>
+      <option value="custom">Custom</option><option value="opaque">Opaque</option>
+      <option value="translucent">Translucent</option><option value="wireframe" ${canWireframe ? '' : 'disabled'}>Wireframe</option>
+    </select>
+    <label class="row"><input type="checkbox" id="fillSurfaces" checked> Filled surfaces</label>
+    <div class="muted">Presets reset opacity overrides and preserve colours, camera, clipping, filters and selection.${presetsSupported ? '' : ' Re-export this older geometry to enable presets.'}${canWireframe ? '' : ' Wireframe-only drawing is unavailable in this browser.'}</div>
     <label for="viewBackground">View background</label>
     <select id="viewBackground"><option value="theme">Follow panel theme</option><option value="custom">Custom colour</option></select>
     <label class="row" for="viewBackgroundColour">Colour <input type="color" id="viewBackgroundColour" value="#ffffff"></label>
@@ -39,16 +64,33 @@ function buildPresentationPanel(root, {dark, onChange}) {
     $('viewBackground').value = state.mode;
     $('viewBackgroundColour').value = state.color;
     $('viewBackgroundColour').disabled = state.mode === 'theme';
+    $('fillSurfaces').checked = fill;
+    $('presentationPreset').value = preset;
   }
   function changed() { sync(); onChange(); }
   $('viewBackground').onchange = () => { state.mode = $('viewBackground').value; changed(); };
   $('viewBackgroundColour').oninput = () => { state.color = $('viewBackgroundColour').value; changed(); };
   $('resetBackground').onclick = () => { state = {mode: 'theme', color: '#ffffff'}; changed(); };
+  function customize() { operation++; preset = 'custom'; sync(); }
+  $('fillSurfaces').onchange = () => { fill = $('fillSurfaces').checked; customize(); onChange(); };
+  $('presentationPreset').onchange = async () => {
+    const name = $('presentationPreset').value;
+    if (name === 'custom') { customize(); return; }
+    if (!presetsSupported || (name === 'wireframe' && !canWireframe)) { sync(); return; }
+    const ticket = ++operation;
+    if (await onPreset(name, () => ticket === operation) !== false && ticket === operation) preset = name;
+    sync();
+  };
   sync();
   return {
     state: () => ({...state}),
     set(value) { state = {...value}; sync(); },
     colors: override => presentationColors(state, dark(), override),
     dark: () => presentationInk(presentationColors(state, dark()).background)[0] === 1,
+    fill: () => fill,
+    preset: () => preset,
+    customize,
+    setFill(value) { fill = value; sync(); },
+    setPreset(value) { operation++; preset = value; sync(); },
   };
 }
