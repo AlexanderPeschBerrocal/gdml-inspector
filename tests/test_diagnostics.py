@@ -1,5 +1,7 @@
 """Structured diagnostics: aggregation, serialization, and every emitted code."""
 
+import pytest
+
 from gdml_inspector.geometry import (
     Scene,
     diagnostics_list,
@@ -9,6 +11,87 @@ from gdml_inspector.geometry import (
 )
 
 from .helpers import lazy_builder, scene_builder
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+@pytest.mark.parametrize(
+    ("solid", "placement", "define", "construct", "attribute", "unit", "fallback"),
+    [
+        (
+            '<box name="shape" x="2" y="4" z="6" lunit="furlong"/>',
+            "",
+            "",
+            "box",
+            "lunit",
+            "furlong",
+            "mm",
+        ),
+        (
+            '<tube name="shape" rmax="2" z="4" aunit="turn"/>',
+            "",
+            "",
+            "tube",
+            "aunit",
+            "turn",
+            "rad",
+        ),
+        (
+            '<box name="shape" x="2" y="4" z="6"/>',
+            '<position x="2" unit="feet"/>',
+            "",
+            "position",
+            "unit",
+            "feet",
+            "mm",
+        ),
+        (
+            '<box name="shape" x="2" y="4" z="6"/>',
+            '<rotationref ref="r"/>',
+            '<rotation name="r" z="2" unit="turn"/>',
+            "rotation",
+            "unit",
+            "turn",
+            "rad",
+        ),
+        (
+            '<box name="operand" x="2" y="4" z="6"/><union name="shape"><first ref="operand"/><second ref="operand"/><firstrotation z="2" unit="turn"/></union>',
+            "",
+            "",
+            "firstrotation",
+            "unit",
+            "turn",
+            "rad",
+        ),
+    ],
+)
+def test_unknown_geometry_units_are_errors_in_both_exporters(
+    single_volume, lazy, solid, placement, define, construct, attribute, unit, fallback
+):
+    path = single_volume(solid, placement=placement, define=define)
+    builder = lazy_builder(path) if lazy else scene_builder(path)
+    if lazy:
+        builder.build_chunks()
+    else:
+        builder.build()
+    entries = [
+        d
+        for d in diagnostics_list(builder.scene.diagnostics)
+        if d["code"] == "unknown-unit"
+    ]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert (entry["severity"], entry["category"], entry["construct"]) == (
+        "error",
+        "numeric",
+        construct,
+    )
+    assert f"{attribute}={unit!r}" in entry["message"]
+    assert f"assuming {fallback}" in entry["message"]
+
+
+def test_material_density_units_are_not_geometry_unit_errors(single_volume):
+    scene = scene_builder(single_volume()).build()
+    assert not scene["meta"]["diagnostics"]
 
 
 def test_repeated_diagnostics_aggregate_by_code_construct_and_identifier():

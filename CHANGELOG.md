@@ -50,6 +50,14 @@ checkout. The version is bumped exclusively via `scripts/release.py`
 [docs/releasing.md](docs/releasing.md) for the full, reviewed release
 process (issue #22) this now builds on top of this policy.
 
+## [Unreleased]
+
+### Fixed
+
+- Unknown geometry length and angle units now emit an `unknown-unit` error
+  diagnostic, including the construct, attribute and assumed mm/rad fallback.
+  Inspection exports remain available; `--strict` rejects these inputs.
+
 ## [0.3.0] - 2026-11-08
 
 ### Added

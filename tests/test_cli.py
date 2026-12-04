@@ -9,6 +9,30 @@ from gdml_inspector import cli
 
 
 @pytest.mark.parametrize("mode", [[], ["--lazy"]])
+def test_unknown_units_fail_strict_validation_and_are_reported(
+    mode, single_volume, tmp_path
+):
+    path = single_volume('<box name="shape" x="2" y="4" z="6" lunit="furlong"/>')
+    report = tmp_path / "units.json"
+    output = tmp_path / "out.html"
+    args = [
+        *mode,
+        str(path),
+        "--backend",
+        "python",
+        "--report",
+        str(report),
+        "--out",
+        str(output),
+    ]
+    assert cli.main([*args, "--validate-only", "--strict"]) == 5
+    assert not output.exists()
+    assert json.loads(report.read_text())[0]["code"] == "unknown-unit"
+    assert cli.main(args) == 0
+    assert output.is_file()
+
+
+@pytest.mark.parametrize("mode", [[], ["--lazy"]])
 def test_missing_input_returns_nonzero(tmp_path, mode):
     assert cli.main([*mode, str(tmp_path / "missing.gdml")]) == 2
 
