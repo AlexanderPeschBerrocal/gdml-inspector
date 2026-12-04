@@ -450,8 +450,8 @@ hidden".
     when something is translucent (opacity below 100 % or a colour alpha below 255).
   - The checkbox is a display preference and is not saved in a view state.
   - Picking is unaffected (it still selects the frontmost surface).
-- Not done yet (issue #6): per-selection opacity or colours, a configurable
-  on-screen background, and a way to tell real solid edges from triangle diagonals.
+- Not done yet: per-selection opacity or colours (#75), a way to tell real solid
+  edges from triangle diagonals (#76), and a configurable on-screen background (#77).
 
 ## Rendering and size limits
 

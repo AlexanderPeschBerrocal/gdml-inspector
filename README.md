@@ -1,4 +1,6 @@
-# GDML Inspector
+<h1 align="center">
+  <img src="docs/assets/logo-wordmark.svg" alt="GDML Inspector" width="480">
+</h1>
 
 Inspect and share Geant4 GDML geometries in the browser.
 

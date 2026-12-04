@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>GDML Inspector</title>
+  <rect width="512" height="512" rx="112" fill="#1e1b2e"/>
+  <g fill="none" stroke="#a78bfa" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="132,168 68,256 132,344"/>
+    <polyline points="380,168 444,256 380,344"/>
+  </g>
+  <polygon points="256,172 329,214 256,256 183,214" fill="#ddd6fe"/>
+  <polygon points="183,214 256,256 256,340 183,298" fill="#8b5cf6"/>
+  <polygon points="256,256 329,214 329,298 256,340" fill="#5b21b6"/>
+</svg>

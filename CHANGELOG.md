@@ -54,6 +54,9 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- Both viewers: the GDML Inspector icon as the browser-tab favicon, embedded as an
+  inline SVG data URI so exports stay single-file and offline. The README shows the
+  logo, and the icon sources are in `docs/assets/`.
 - Both viewers: weighted blended order-independent transparency (checkbox, on by
   default), so overlapping translucent surfaces no longer depend on draw order.
   Falls back to the previous drawing when half-float targets are unavailable.
