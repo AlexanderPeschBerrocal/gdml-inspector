@@ -1589,7 +1589,7 @@ async function applyViewSections(state, report) {
   }
   requestRender();
   if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
-  else presentation.customize();
+  else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
 }
 // --- Screenshot export (see assets/screenshot.js) ---
 // A screenshot shows what is loaded and visible; the caption says how much that is.

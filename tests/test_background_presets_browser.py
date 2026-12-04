@@ -90,6 +90,15 @@ def test_presets_round_trip_across_viewers_and_manual_edits_are_custom(
         assert restored["display"][field] == state["display"][field]
     assert restored["appearance"] == state["appearance"]
     assert page.input_value("#presentationPreset") == name
+    partial = {
+        "format": state["format"],
+        "version": state["version"],
+        "viewer": target,
+        "camera": state["camera"],
+    }
+    report = page.evaluate("state => loadViewState(state, 'camera only')", partial)
+    assert report["errors"] == []
+    assert page.input_value("#presentationPreset") == name
     set_range(page, "#opacity", 33)
     assert page.input_value("#presentationPreset") == "custom"
     preset(page, name)

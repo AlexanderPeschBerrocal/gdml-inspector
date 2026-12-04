@@ -931,7 +931,7 @@ async function applyViewSections(state, report) {
     report.applied.push('hierarchy');
   }
   if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
-  else presentation.customize();
+  else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
 }
 
 // --- Screenshot export (see assets/screenshot.js) ---
