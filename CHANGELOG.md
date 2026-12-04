@@ -55,6 +55,13 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- Both viewers: editable material colours, an optional seven-colour palette,
+  material and per-placement opacity overrides, reset controls and cross-viewer
+  saved-state support. Overrides follow placement paths across selection/filter
+  changes and lazy chunk reloads. Filter swatches and screenshot legends use
+  edited material colours. Instanced lazy rendering adds a colour attribute only
+  while needed and accounts for it in the GPU budget.
+
 - Both viewers: the GDML Inspector icon as the browser-tab favicon, embedded as an
   inline SVG data URI so exports stay single-file and offline. The README shows the
   logo, and the icon sources are in `docs/assets/`.
@@ -247,9 +254,6 @@ process (issue #22) this now builds on top of this policy.
 - Unknown geometry length and angle units now emit an `unknown-unit` error
   diagnostic, including the construct, attribute and assumed mm/rad fallback.
   Inspection exports remain available; `--strict` rejects these inputs.
-
-
-
 - HTML templates were filled by sequential string replacement, so GDML-derived
   JSON inserted for one placeholder was then scanned for the next: a material
   or placement named like a placeholder (for example `__SCENE__`) was replaced
@@ -260,6 +264,7 @@ process (issue #22) this now builds on top of this policy.
   containing HTML-special characters could inject markup into the
   generated viewer; the lazy viewer already escaped its own equivalents
   correctly. Fixed by applying the same escaping standalone-wide.
+
 ## [0.3.0] - 2026-11-08
 
 ### Added

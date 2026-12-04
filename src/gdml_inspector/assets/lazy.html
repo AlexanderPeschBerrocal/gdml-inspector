@@ -96,6 +96,12 @@ input[type=range] { width: 100%; }
 .tree-action-btn { margin: 0; padding: 2px 6px; font-size: 10px; }
 .small-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
 #detailsEmpty { color: var(--muted); font-size: 12px; }
+#appearancePanel { font-size: 12px; }
+#appearancePanel select, #appearancePanel input[type=range] { width: 100%; }
+#appearancePanel .row { display: flex; align-items: center; gap: 7px; }
+#appearancePanel input[type=checkbox] { width: auto; flex: none; }
+#appearancePanel input[type=color] { width: 46px; height: 30px; padding: 2px; flex: none; }
+#appearanceSelection { overflow-wrap: anywhere; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -180,6 +186,8 @@ input[type=range] { width: 100%; }
 
   <h2>Filter</h2>
   <div id="filterPanel"></div>
+  <h2>Material appearance</h2>
+  <div id="appearancePanel"></div>
   <h2>Warnings</h2>
   <div class="row">
     <select id="diagnosticSeverity"></select>
@@ -205,6 +213,7 @@ __SCREENSHOT_JS__
 __OIT_JS__
 __PICKING_JS__
 __FILTERS_JS__
+__APPEARANCE_JS__
 __TREE_JS__
 __INSPECTOR_JS__
 __COMMON_JS__
@@ -488,6 +497,10 @@ async function fetchChunk(chunk, token, forceReload) {
         throw mismatch;
       }
     }
+    if (appearance.active()) {
+      if (!await ensurePlacements()) throw new Error('Appearance needs the placement metadata; retry after it is available.');
+      if (token !== state.token) return;
+    }
     const view=new DataView(data);
     const magic=String.fromCharCode(...new Uint8Array(data,0,8));
     if (magic!=='GDMLCHN1') throw new Error(`Bad chunk magic in ${chunk.url}`);
@@ -506,6 +519,7 @@ async function fetchChunk(chunk, token, forceReload) {
     const hasIds=version>=2 && idOff<endOff;
     state.buffers=bakedBuffers(positions,colors,hasIds ? new Uint8Array(data,idOff,vertices*4) : null,vertices);
     }
+    if (appearance.active()) uploadAppearance(state.buffers);
     uploadVisibility(state.buffers);
     state.loaded=true; state.visible=selectedLayers.has(chunk.baseKey); state.bytes=data.byteLength;
     state.lastUsed=++useClock;
@@ -516,6 +530,7 @@ async function fetchChunk(chunk, token, forceReload) {
     refreshInspector();
   } catch (error) {
     if (token!==state.token || (error && error.name==='AbortError')) return; // cancelled, not a failure
+    if (state.buffers && !state.loaded) { releaseChunkBuffers(state.buffers); state.buffers = null; }
     state.error=String(error);
     const hint=error && error.digest ? '' : '\nUse --serve or another HTTP server; file:// cannot fetch lazy chunks.';
     updateStatus(`Could not load ${chunk.url}.\n${error}${hint}`, 'error');
@@ -525,10 +540,13 @@ async function fetchChunk(chunk, token, forceReload) {
   }
 }
 
+function releaseChunkBuffers(buffers) {
+  for (const name of ['pos','color','mat','id','vis']) if (buffers[name]) gl.deleteBuffer(buffers[name]);
+}
 function unloadChunk(chunk) {
   const state=states[chunk.key];
   if (!state.loaded || !state.buffers) return;
-  for (const name of ['pos','color','mat','id','vis']) if (state.buffers[name]) gl.deleteBuffer(state.buffers[name]);
+  releaseChunkBuffers(state.buffers);
   state.loaded=false; state.buffers=null; state.bytes=0;
   refreshInspector();
 }
@@ -735,7 +753,7 @@ const instClipLoc=clipLocations(gl,programInst);
 // or -1, id, vis}). Instance attributes advance once per instance and are
 // restored to per-vertex stepping afterwards.
 function drawInstancedChunk(buffers, L) {
-  const instanced=[L.m0,L.m1,L.m2,L.id,L.vis].filter(l => l>=0);
+  const instanced=[L.m0,L.m1,L.m2,L.id,L.vis,...(buffers.color ? [L.color] : [])].filter(l => l>=0);
   for (const mesh of buffers.meshes) {
     if (!mesh.instCount) continue;
     gl.bindBuffer(gl.ARRAY_BUFFER,buffers.pos); gl.enableVertexAttribArray(L.pos); gl.vertexAttribPointer(L.pos,3,gl.FLOAT,false,0,mesh.first*12);
@@ -744,7 +762,14 @@ function drawInstancedChunk(buffers, L) {
     [L.m0,L.m1,L.m2].forEach((loc,row) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,4,gl.FLOAT,false,48,mesh.instFirst*48+row*16); });
     gl.bindBuffer(gl.ARRAY_BUFFER,buffers.id); gl.enableVertexAttribArray(L.id); gl.vertexAttribPointer(L.id,4,gl.UNSIGNED_BYTE,true,0,mesh.instFirst*4);
     if (L.vis>=0) { gl.bindBuffer(gl.ARRAY_BUFFER,buffers.vis); gl.enableVertexAttribArray(L.vis); gl.vertexAttribPointer(L.vis,1,gl.UNSIGNED_BYTE,false,0,mesh.instFirst); }
-    if (L.color>=0) { gl.disableVertexAttribArray(L.color); gl.vertexAttrib4f(L.color,mesh.rgba[0]/255,mesh.rgba[1]/255,mesh.rgba[2]/255,mesh.rgba[3]/255); }
+    if (L.color>=0) {
+      if (buffers.color) {
+        gl.bindBuffer(gl.ARRAY_BUFFER,buffers.color); gl.enableVertexAttribArray(L.color);
+        gl.vertexAttribPointer(L.color,4,gl.UNSIGNED_BYTE,true,0,mesh.instFirst*4);
+      } else {
+        gl.disableVertexAttribArray(L.color); gl.vertexAttrib4f(L.color,mesh.rgba[0]/255,mesh.rgba[1]/255,mesh.rgba[2]/255,mesh.rgba[3]/255);
+      }
+    }
     for (const loc of instanced) instExt.vertexAttribDivisorANGLE(loc,1);
     instExt.drawArraysInstancedANGLE(gl.TRIANGLES,0,mesh.count,mesh.instCount);
     for (const loc of instanced) instExt.vertexAttribDivisorANGLE(loc,0);
@@ -875,7 +900,7 @@ function render() {
     oit.composite();
   } else {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(opacity>=0.999);
+    gl.depthMask(opacity>=0.999 && !drawable.some(st => st.buffers.translucent));
     drawGeometry(0,opacity,mvp,drawable);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -933,10 +958,48 @@ document.getElementById('hideAll').onclick=async()=>{ for(const check of documen
 // The shared filter panel (see assets/filters.js). Filters are evaluated from
 // placements.json, never from chunks, so they work for layers that are not
 // loaded; the first change fetches that file (digest-checked) if needed.
+const appearance = buildAppearancePanel(document.getElementById('appearancePanel'), {
+  materials: MANIFEST.materialColors,
+  supported: pickingSupported,
+  onChange: () => applyAppearance(),
+});
+function uploadAppearance(buffers) {
+  if (!placements || !buffers.ids) return;
+  if (buffers.kind === 'instanced' && !appearance.active()) {
+    if (buffers.color) {
+      gl.deleteBuffer(buffers.color); buffers.color = null;
+      buffers.gpuBytes -= buffers.ids.length * 4;
+    }
+    buffers.translucent = buffers.meshes.some(mesh => mesh.rgba[3] < 255);
+    return;
+  }
+  const perObject = new Map(), colors = new Uint8Array(buffers.ids.length * 4);
+  for (let i = 0; i < buffers.ids.length; i++) {
+    const id = buffers.ids[i] - 1;
+    if (!perObject.has(id)) {
+      const object = placements.objects[id];
+      perObject.set(id, object ? appearance.rgba(object.material, null, object.path) : [128, 128, 128, 255]);
+    }
+    colors.set(perObject.get(id), i * 4);
+  }
+  if (!buffers.color) {
+    buffers.color = gl.createBuffer();
+    buffers.gpuBytes += colors.byteLength;
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffers.color);
+  gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
+  buffers.translucent = hasTranslucentColors(colors);
+}
+async function applyAppearance() {
+  filterPanel.setMaterialColors(name => appearance.css(name));
+  if (!placements && !appearance.active()) return;
+  if (!await ensurePlacements()) return;
+  for (const state of Object.values(states)) if (state.loaded) uploadAppearance(state.buffers);
+  enforceBudget(); updateStats(); requestRender();
+}
 const filterPanel = buildFilterPanel(document.getElementById('filterPanel'), {
   materials: Object.entries(MANIFEST.materials).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, count]) => {
-    const c = MANIFEST.materialColors[name] || [128, 128, 128, 255];
-    return {name, count, color: `rgba(${c[0]},${c[1]},${c[2]},${Math.max(c[3] / 255, .35)})`};
+    return {name, count, color: appearance.css(name)};
   }),
   solidTypes: Object.keys(MANIFEST.solidTypes || {}).sort(),
   onChange: () => filtersChanged(),
@@ -1105,6 +1168,7 @@ function objectGeometryShown(object) {
   return MANIFEST.chunks.some(c => c.baseKey === object.chunk && states[c.key].loaded && states[c.key].visible);
 }
 function refreshInspector() {
+  appearance.select(selectedObjectId !== null ? selectedPath : null);
   if (!placements || selectedPath === null) { inspector.clear(); return; }
   const node = placements.nodeByPath[selectedPath];
   if (!node) { inspector.clear(); return; }
@@ -1121,7 +1185,7 @@ function refreshInspector() {
 }
 function clearSelection() {
   selectedObjectId = null; selectedPath = null;
-  inspector.clear(); requestRender();
+  appearance.select(null); inspector.clear(); requestRender();
   if (hierarchyTree) hierarchyTree.refreshStates();
 }
 async function selectObjectId(id) {
@@ -1363,6 +1427,7 @@ function captureViewSections() {
       theme: isDark() ? 'dark' : 'light',
       releaseHidden: document.getElementById('releaseHidden').checked,
     },
+    appearance: appearance.state(),
     clipping: getClipState(),
     hierarchy: {
       hiddenPaths: placements ? [...hierarchyHidden].map(id => placements.objects[id].path).sort() : [],
@@ -1391,6 +1456,17 @@ async function applyViewSections(state, report) {
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe && Boolean(derivativesExt); fire('wireframe', 'change'); }
     if (d.theme !== undefined) { input('darkMode').checked = d.theme === 'dark'; fire('darkMode', 'change'); }
     report.applied.push('display');
+  }
+  if (state.appearance) {
+    if (!pickingSupported) report.ignored.push('appearance');
+    else {
+      const needsMetadata = state.appearance.palette !== 'backend' || state.appearance.materials.length || state.appearance.placements.length;
+      const loaded = placements || (needsMetadata ? await ensurePlacements() : {objects: []});
+      if (loaded) {
+        report.unknown.push(...appearance.set(state.appearance, new Set(loaded.objects.map(o => o.path))));
+        await applyAppearance(); report.applied.push('appearance');
+      } else report.ignored.push('appearance');
+    }
   }
   if (state.camera) {
     const c = state.camera;
@@ -1502,7 +1578,7 @@ buildScreenshotPanel(document.getElementById('screenshotPanel'), {
   // Materials of what is shown. Needs the placement metadata; without it every material is listed.
   async materials() {
     const loaded=await ensurePlacements();
-    const colour=name => { const c=MANIFEST.materialColors[name]||[128,128,128,255]; return `rgba(${c[0]},${c[1]},${c[2]},${Math.max(c[3]/255,.35)})`; };
+    const colour=name => appearance.css(name);
     if (!loaded) return Object.keys(MANIFEST.materials).sort().map(name => ({name,color:colour(name)}));
     const layers=new Set(MANIFEST.chunks.filter(c => states[c.key].loaded && states[c.key].visible).map(c => c.baseKey));
     const used=new Set();

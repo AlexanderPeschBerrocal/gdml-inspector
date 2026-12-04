@@ -32,7 +32,7 @@ in [limitations.md](../limitations.md).
 
 ## Remaining work
 
-- [#75: Material colours and opacity](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/75), [#76: Feature edges](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76), and [#77: Backgrounds and presentation presets](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77) follow the completed initial rendering work.
+- [#75: Material colours and opacity](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/75), [#76: Feature edges](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76), and [#77: Backgrounds and presentation presets](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77) follow the completed initial rendering work. Material colour/opacity and placement opacity controls now exist; the colour vision friendly palette is opt-in to preserve backend colours.
 - [#9: Geometry comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9): semantic JSON/text reports exist; synchronised comparison views remain.
 - [#12: ROOT Explorer integration](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12): the public geometry API exists; the consumer adapter and shared parity fixtures remain cross-repository work.
 - [#13: Material overlays](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13): an external-data interface remains planned. Material computation stays in DRIFT or separate tools.

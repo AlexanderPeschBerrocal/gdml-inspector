@@ -40,7 +40,10 @@ uv run --no-sync pytest tests/test_*browser*.py \
     --screenshot only-on-failure --tracing retain-on-failure --output test-results
 ```
 
-- **What is covered:** both programs' shaders link with no GL error; the
+- **What is covered:** `test_appearance_browser.py` checks edited colours and
+  opacity in rendered pixels, OIT and legacy drawing, later chunks, reload,
+  instancing and CPU fallback, picking, cross-viewer saved states, invalid-state
+  rejection and screenshot legend colours; both programs' shaders link with no GL error; the
   camera presets, opacity, wireframe, axes, dark-mode, clipping, material and
   hierarchy/picking/diagnostics controls (standalone); lazy picking
   (`test_oit_browser.py` checks that transparency is order independent in both viewers and that the fallback works; `test_screenshot_browser.py` decodes the downloaded PNGs (with a small reader in
@@ -89,6 +92,15 @@ uv run --no-sync pytest tests/test_*browser*.py \
   assert only that they exist and that the cutaway differs from the overview,
   never pixel equality. Nothing is committed or pushed; publishing screenshots
   (for example into documentation) stays a reviewed, manual step.
+
+## JavaScript model checks without a browser
+
+`tests/test_appearance.py` runs the real shared appearance/state validators and
+colour upload/instance attribute functions in Node with recording controls and
+GPU calls. It checks override precedence, deterministic palettes, state round
+trips, stale identities, invalid values, encoded IDs, attribute divisors and
+buffer release. It uses `node` on PATH or Playwright's bundled Node, and skips
+when neither is installed. It does not replace the real browser pixel tests.
 
 ## Static type checking
 

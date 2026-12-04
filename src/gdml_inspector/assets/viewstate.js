@@ -45,7 +45,7 @@ function validateViewState(raw, bbox) {
   if (doc.viewer !== 'standalone' && doc.viewer !== 'lazy') {
     errors.push(`"viewer" must be "standalone" or "lazy", got ${JSON.stringify(doc.viewer)}.`);
   }
-  const known = ['format', 'version', 'viewer', 'savedFor', 'camera', 'projection', 'display', 'clipping', 'filters', 'hierarchy', 'layers'];
+  const known = ['format', 'version', 'viewer', 'savedFor', 'camera', 'projection', 'display', 'appearance', 'clipping', 'filters', 'hierarchy', 'layers'];
   for (const key of Object.keys(doc)) if (!known.includes(key)) warnings.push(`Ignored unknown entry "${key}".`);
 
   const state = {format: VIEW_STATE_FORMAT, version: VIEW_STATE_VERSION, viewer: doc.viewer};
@@ -82,6 +82,10 @@ function validateViewState(raw, bbox) {
       || (d.theme !== undefined && d.theme !== 'light' && d.theme !== 'dark');
     if (bad) errors.push('"display" has an invalid opacity (number), wireframe/axes/releaseHidden (booleans) or theme ("light"/"dark").');
     else state.display = Object.fromEntries(['opacity', 'wireframe', 'axes', 'releaseHidden', 'theme'].filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+  }
+  if (doc.appearance !== undefined) {
+    if (!validateAppearance(doc.appearance)) errors.push('"appearance" needs a known palette, unique material names with hex colours / opacity in [0,1], and unique placement paths with opacity in [0,1].');
+    else state.appearance = JSON.parse(JSON.stringify(doc.appearance));
   }
   if (doc.clipping !== undefined) {
     if (!doc.clipping || typeof doc.clipping !== 'object') errors.push('"clipping" must be an object.');
@@ -151,7 +155,7 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
       <button type="button" id="viewLoad">Load view</button>
     </div>
     <input type="file" id="viewFile" accept=".json,application/json" hidden>
-    <div class="clip-note" id="viewMessage" role="status">Saves camera, filters, selection, clipping and theme to a <code>.view.json</code> file.</div>`;
+    <div class="clip-note" id="viewMessage" role="status">Saves camera, filters, selection, clipping, theme and appearance to a <code>.view.json</code> file.</div>`;
   const message = document.getElementById('viewMessage');
 
   function snapshot() { return viewStateEnvelope(viewer, capture(), saved); }

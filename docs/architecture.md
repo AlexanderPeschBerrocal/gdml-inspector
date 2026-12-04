@@ -52,6 +52,15 @@ viewers: the GLSL that writes the accumulation and revealage passes, the offscre
 targets and the composite. Each viewer's draw loop runs opaque, accumulate, reveal
 and composite, and falls back to its legacy single pass when unsupported or off.
 
+`appearance.js` owns the shared material palette, colour/opacity overrides,
+placement-path opacity overrides, controls and saved-state validation. The
+exported source colours remain unchanged. Standalone rewrites its colour buffer
+on edits; lazy rewrites baked vertex colours or supplies a 4-byte-per-instance
+colour attribute with the appropriate instancing divisor. Lazy styling needs
+only the placement index, and is reapplied when chunks arrive. Resetting restores
+backend colours and frees the extra instance colour buffer. Screenshot legends
+and filter swatches read the same appearance model.
+
 The camera maths shared by both viewers (matrices, perspective or orthographic
 projection, the scale bar and the fit rule) is `camera.js`.
 
