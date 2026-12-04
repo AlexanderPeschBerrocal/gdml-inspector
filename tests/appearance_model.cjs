@@ -8,6 +8,27 @@ const assets = process.argv[2];
 vm.runInThisContext(fs.readFileSync(path.join(assets, 'appearance.js'), 'utf8'));
 vm.runInThisContext(fs.readFileSync(path.join(assets, 'viewstate.js'), 'utf8'));
 
+// Evaluate the actual capability/panel declarations in their source order.
+// A read of a later const aborts lazy startup before any controls are created.
+const lazy = fs.readFileSync(path.join(assets, 'lazy.html'), 'utf8');
+const capability = lazy.match(/^const pickingSupported = .*;$/m);
+const appearance = lazy.match(/^const appearance = buildAppearancePanel\([^]*?^}\);/m);
+assert.ok(capability && appearance);
+const startup = [capability, appearance].sort((a, b) => a.index - b.index).map(m => m[0]).join('\n');
+for (const [manifest, supported] of [
+  [{placements: {}, chunkFormat: 2}, true],
+  [{placements: {}, chunkFormat: 3}, true],
+  [{chunkFormat: 1}, false],
+]) {
+  let actual;
+  vm.runInNewContext(startup, {
+    MANIFEST: {...manifest, materialColors: {}},
+    document: {getElementById() { return {}; }},
+    buildAppearancePanel(root, options) { actual = options.supported; return {}; },
+  });
+  assert.equal(actual, supported);
+}
+
 global.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
 function panel(materials) {
   const controls = new Map();

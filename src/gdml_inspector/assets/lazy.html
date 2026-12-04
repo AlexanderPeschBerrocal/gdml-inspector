@@ -958,6 +958,7 @@ document.getElementById('hideAll').onclick=async()=>{ for(const check of documen
 // The shared filter panel (see assets/filters.js). Filters are evaluated from
 // placements.json, never from chunks, so they work for layers that are not
 // loaded; the first change fetches that file (digest-checked) if needed.
+const pickingSupported = Boolean(MANIFEST.placements) && (MANIFEST.chunkFormat || 1) >= 2;
 const appearance = buildAppearancePanel(document.getElementById('appearancePanel'), {
   materials: MANIFEST.materialColors,
   supported: pickingSupported,
@@ -1037,7 +1038,6 @@ function updateFilterCounts() {
 // fetched and digest-checked on first use rather than at page load.
 const picker = createPicker(gl, {visibility: true, instanced: canInstance()});
 const approximatedSolids = new Set(MANIFEST.diagnostics.filter(d => d.category === 'unsupported').map(d => d.identifier));
-const pickingSupported = Boolean(MANIFEST.placements) && (MANIFEST.chunkFormat || 1) >= 2;
 const inspector = buildInspector(document.getElementById('details'), {
   emptyText: pickingSupported
     ? 'Click a point in the detector view.'

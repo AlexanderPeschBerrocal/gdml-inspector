@@ -14,6 +14,11 @@ KINDS = ["standalone", "baked", "instanced", "fallback"]
 POINT = [-50, 0, 0]
 PIXEL = """point => {
   if (typeof drawFrame === 'function') drawFrame(); else render();
+  if (point === null) {
+    const color = new Uint8Array(4);
+    gl.readPixels(2,2,1,1,gl.RGBA,gl.UNSIGNED_BYTE,color);
+    return [...color];
+  }
   const m = cameraMvp(), [x,y,z] = point;
   const w = m[3]*x+m[7]*y+m[11]*z+m[15];
   const px = Math.floor(((m[0]*x+m[4]*y+m[8]*z+m[12])/w*.5+.5)*canvas.width);
@@ -79,6 +84,7 @@ def test_material_and_placement_edits_change_pixels_and_keep_picking(
 ):
     page = open_scene(watched_page.page, served, request, kind)
     page.set_checked("#oit", oit)
+    background = page.evaluate(PIXEL, None)
     before = page.evaluate(PIXEL, POINT)
     colour(page, "#ff0000")
     page.check("#materialOpacityOverride")
@@ -93,7 +99,7 @@ def test_material_and_placement_edits_change_pixels_and_keep_picking(
     set_range(page, "#placementOpacity", 0)
     page.evaluate("applyAppearance()")
     page.evaluate("clearSelection()")
-    assert page.evaluate(PIXEL, POINT)[:3] == [255, 255, 255]
+    assert page.evaluate(PIXEL, POINT) == background
     # The override stays on the placement when filters clear selection.
     page.fill("#search", "hcal")
     page.click("#resetFilters")
