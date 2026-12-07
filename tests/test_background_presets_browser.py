@@ -15,6 +15,17 @@ PRESETS = {
     "wireframe": {"opacity": 100, "wireframe": True, "fill": False, "oit": False},
 }
 
+_PIXEL_NEIGHBORHOOD = """point => {
+  if (typeof drawFrame === 'function') drawFrame(); else render();
+  const m=cameraMvp(), [x,y,z]=point;
+  const w=m[3]*x+m[7]*y+m[11]*z+m[15];
+  const px=Math.floor(((m[0]*x+m[4]*y+m[8]*z+m[12])/w*.5+.5)*canvas.width);
+  const py=Math.floor(((m[1]*x+m[5]*y+m[9]*z+m[13])/w*.5+.5)*canvas.height);
+  const colors=new Uint8Array(3*3*4);
+  gl.readPixels(px-1,py-1,3,3,gl.RGBA,gl.UNSIGNED_BYTE,colors);
+  return [...colors];
+}"""
+
 
 def preset(page, name):
     page.select_option("#presentationPreset", name)
@@ -36,15 +47,15 @@ def test_feature_edges_omit_face_diagonals_and_all_mode_restores_them(
     page.evaluate(
         "viewCenter=[0,0,100]; dist=30; panX=panY=0; if (typeof requestRender==='function') requestRender()"
     )
-    fill_diagonal = page.evaluate(PIXEL, [0, 0, 100])
-    fill_crease = page.evaluate(PIXEL, [10, 0, 100])
+    fill_diagonal = page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100])
+    fill_crease = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 100])
     page.check("#wireframe")
     next_frames(page)
-    assert page.evaluate(PIXEL, [0, 0, 100]) == fill_diagonal
-    assert page.evaluate(PIXEL, [10, 0, 100]) != fill_crease
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100]) == fill_diagonal
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 100]) != fill_crease
     page.select_option("#wireframeMode", "all")
     next_frames(page)
-    assert page.evaluate(PIXEL, [0, 0, 100]) != fill_diagonal
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100]) != fill_diagonal
     assert page.evaluate("gl.getError()") == 0
     watched_page.assert_clean()
 
