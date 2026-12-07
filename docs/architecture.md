@@ -53,7 +53,12 @@ targets and the composite. Each viewer's draw loop runs opaque, accumulate, reve
 and composite, and falls back to its legacy single pass when unsupported or off.
 
 `presentation.js` owns the shared background controls, colour conversion,
-relative luminance and contrasting foreground colours. Both fill shaders accept
+relative luminance, contrasting foreground colours and presentation presets.
+Preset definitions reset opacity overrides while retaining colours; adapters
+apply them to the shared appearance model. Fill is skipped in standalone and
+selected by a fragment uniform in lazy rendering, which discards face interiors
+while retaining barycentric edge fragments. Picking remains a separate surface
+pass in both modes. Both fill shaders accept
 highlight ink as a uniform; wireframe ink reads the same model. Screenshot clear
 colour and foreground contrast are separate so transparent alpha recovery keeps
 identical foreground colours on its black/white passes.

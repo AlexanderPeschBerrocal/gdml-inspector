@@ -103,6 +103,19 @@ background. Save/load view retains the setting across both viewers. Screenshots
 use **Current view** by default; white, black and transparent remain explicit
 options. **Reset background** returns to the panel theme.
 
+## Presentation presets
+
+**Opaque**, **Translucent**, and **Wireframe** set fill visibility, wireframe,
+opacity and transparency drawing together. Opaque uses 100% opacity; Translucent
+uses 45% and enables order-independent transparency when available; Wireframe
+hides filled surfaces. All three clear placement opacity overrides and set
+material opacity to 100%, while preserving material colours, background, camera,
+clipping, filters and selection. Manual display/appearance edits mark the preset
+as **Custom**. Save/load view retains the result across viewers.
+
+The **Filled surfaces** checkbox also works independently. Picking still uses
+the solid's full surface in wireframe-only mode.
+
 ## Backends and fidelity
 
 `--backend python` uses the bundled parser and approximate mesher.

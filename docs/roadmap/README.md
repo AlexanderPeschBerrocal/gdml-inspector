@@ -34,7 +34,7 @@ compatibility policy.
 
 ## Remaining work
 
-- [#76: Feature edges](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76), and [#77: Backgrounds and presentation presets](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77) follow the completed initial rendering work. Custom backgrounds are implemented; presentation presets remain the next slice.
+- [#76: Feature edges](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76), and [#77: Backgrounds and presentation presets](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77) follow the completed initial rendering work. Custom backgrounds and presentation presets are implemented in the two #77 slices.
 - [#9: Geometry comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9): semantic JSON/text reports exist; synchronised comparison views remain.
 - [#12: ROOT Explorer integration](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12): the public geometry API exists; the consumer adapter and shared parity fixtures remain cross-repository work.
 - [#13: Material overlays](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13): an external-data interface remains planned. Material computation stays in DRIFT or separate tools.

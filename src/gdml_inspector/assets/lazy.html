@@ -230,13 +230,28 @@ const canvas = document.getElementById('canvas'); // must follow the manifest li
   const status = showSchemaStatus(schemaStatus(MANIFEST.schemaVersion));
   if (status.level === 'future') throw new Error(status.message);
 }
+const pickingSupported = Boolean(MANIFEST.placements) && (MANIFEST.chunkFormat || 1) >= 2;
 const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
 if (!gl) throw new Error('WebGL is not available in this browser.');
 const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
   dark: () => !document.body.classList.contains('light'),
   onChange: () => presentationChanged(),
+  onPreset: (name, current) => applyPresentationPreset(name, current),
+  presetsSupported: pickingSupported,
+  canWireframe: Boolean(gl.getExtension('OES_standard_derivatives')),
 });
 function presentationChanged() { requestRender(); }
+async function applyPresentationPreset(name, current) {
+  if (!await ensurePlacements() || !current()) return false;
+  const next = presentationPresetState(name, appearance.state(), Object.keys(MANIFEST.materials));
+  appearance.set(next.appearance, new Set());
+  presentation.setFill(next.fill);
+  document.getElementById('opacity').value = next.opacity;
+  document.getElementById('wireframe').checked = next.wireframe;
+  document.getElementById('oit').checked = next.oit && oit.supported;
+  await applyAppearance();
+  requestRender(); return true;
+}
 
 document.getElementById('source').textContent = `${MANIFEST.sourceFile} · ${MANIFEST.backend}/${MANIFEST.quality}`;
 document.getElementById('totalObjects').textContent = MANIFEST.objects.toLocaleString();
@@ -665,22 +680,30 @@ const fragmentShader=shader(gl.FRAGMENT_SHADER, `
 #endif
 ` + CLIP_FRAGMENT_PRECISION + `
 varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary;
-uniform float u_opacity; uniform float u_wire; uniform vec4 u_wire_color; uniform vec4 u_highlight_color;
+uniform float u_opacity; uniform float u_fill; uniform float u_wire; uniform vec4 u_wire_color; uniform vec4 u_highlight_color;
 ` + CLIP_GLSL + OIT_GLSL + `
 void main() {
   if (v_vis<0.5) discard;
   if (clipDiscard(v_world)) discard;
   vec3 rgb=mix(v_color.rgb,u_highlight_color.rgb,u_highlight_color.a*v_highlight);
+  float edge=0.0;
 #ifdef GL_OES_standard_derivatives
   if (u_wire>0.5) {
     vec3 width=fwidth(v_bary);
     vec3 line=smoothstep(vec3(0.0),width*1.5,v_bary);
-    float edge=1.0-min(min(line.x,line.y),line.z);
+    edge=1.0-min(min(line.x,line.y),line.z);
     rgb=mix(rgb,u_wire_color.rgb,edge*u_wire_color.a);
   }
 #endif
+  float alpha=v_color.a*u_opacity;
+  if (u_fill<0.5) {
+    if (u_wire<0.5 || edge<0.01) discard;
+    rgb=mix(u_wire_color.rgb,u_highlight_color.rgb,u_highlight_color.a*v_highlight);
+    alpha*=edge*u_wire_color.a;
+  }
+  if (alpha<0.01) discard;
   vec4 written;
-  if (!oitOutput(v_world,vec4(rgb,v_color.a*u_opacity),written)) discard;
+  if (!oitOutput(v_world,vec4(rgb,alpha),written)) discard;
   gl_FragColor=written;
 }
 `);
@@ -688,7 +711,7 @@ const program=gl.createProgram(); gl.attachShader(program,vertexShader); gl.atta
 if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
 const locations={
   pos:gl.getAttribLocation(program,'a_pos'), color:gl.getAttribLocation(program,'a_color'), id:gl.getAttribLocation(program,'a_id'), vis:gl.getAttribLocation(program,'a_vis'), bary:gl.getAttribLocation(program,'a_bary'),
-  wire:gl.getUniformLocation(program,'u_wire'), wireColor:gl.getUniformLocation(program,'u_wire_color'), highlightColor:gl.getUniformLocation(program,'u_highlight_color'),
+  fill:gl.getUniformLocation(program,'u_fill'), wire:gl.getUniformLocation(program,'u_wire'), wireColor:gl.getUniformLocation(program,'u_wire_color'), highlightColor:gl.getUniformLocation(program,'u_highlight_color'),
   pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'),
   selected:gl.getUniformLocation(program,'u_selected'),
   mvp:gl.getUniformLocation(program,'u_mvp'), opacity:gl.getUniformLocation(program,'u_opacity'),
@@ -722,6 +745,7 @@ function bindBary(loc, byteOffset, vertices) {
 }
 function setWireUniforms(L, on) {
   gl.uniform1f(L.wire, on ? 1 : 0);
+  gl.uniform1f(L.fill, presentation.fill() ? 1 : 0);
   const style = presentation.colors(captureStyleBackground);
   gl.uniform4fv(L.wireColor, style.wire); gl.uniform4fv(L.highlightColor, style.highlight);
 }
@@ -754,7 +778,7 @@ const instLocations={
   pos:gl.getAttribLocation(programInst,'a_pos'), m0:gl.getAttribLocation(programInst,'a_m0'), m1:gl.getAttribLocation(programInst,'a_m1'),
   m2:gl.getAttribLocation(programInst,'a_m2'), color:gl.getAttribLocation(programInst,'a_color'), id:gl.getAttribLocation(programInst,'a_id'),
   vis:gl.getAttribLocation(programInst,'a_vis'), bary:gl.getAttribLocation(programInst,'a_bary'),
-  wire:gl.getUniformLocation(programInst,'u_wire'), wireColor:gl.getUniformLocation(programInst,'u_wire_color'), highlightColor:gl.getUniformLocation(programInst,'u_highlight_color'),
+  fill:gl.getUniformLocation(programInst,'u_fill'), wire:gl.getUniformLocation(programInst,'u_wire'), wireColor:gl.getUniformLocation(programInst,'u_wire_color'), highlightColor:gl.getUniformLocation(programInst,'u_highlight_color'),
   pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'),
   selected:gl.getUniformLocation(programInst,'u_selected'),
   mvp:gl.getUniformLocation(programInst,'u_mvp'), opacity:gl.getUniformLocation(programInst,'u_opacity'),
@@ -896,11 +920,11 @@ function render() {
   renderPending=false; resize();
   const opacity=+document.getElementById('opacity').value/100;
   const drawable=MANIFEST.chunks.map(c => states[c.key]).filter(st => st.loaded && st.visible && st.buffers);
-  const useOit=oit.supported && document.getElementById('oit').checked && (opacity<0.999 || drawable.some(st => st.buffers.translucent));
+  const useOit=presentation.fill() && oit.supported && document.getElementById('oit').checked && (opacity<0.999 || drawable.some(st => st.buffers.translucent));
   lastFrameUsedOit=useOit;
   if (useOit) oit.begin(canvas.width,canvas.height); else gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.clearColor(...presentation.colors(captureBackground).background, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   const mvp=cameraMvp();
   gl.enable(gl.DEPTH_TEST);
   if (useOit) {
@@ -911,7 +935,7 @@ function render() {
     oit.composite();
   } else {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    gl.depthMask(opacity>=0.999 && !drawable.some(st => st.buffers.translucent));
+    gl.depthMask(presentation.fill() && opacity>=0.999 && !drawable.some(st => st.buffers.translucent));
     drawGeometry(0,opacity,mvp,drawable);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -922,7 +946,7 @@ function render() {
     gl.uniform1f(locations.opacity,1);
     uploadClip(gl,clipLoc,null);
     gl.uniform1f(locations.selected,0);
-    gl.uniform1f(locations.wire,0);
+    gl.uniform1f(locations.wire,0); gl.uniform1f(locations.fill,1);
     gl.disableVertexAttribArray(locations.bary); gl.vertexAttrib4f(locations.bary,0,0,0,1);
     gl.bindBuffer(gl.ARRAY_BUFFER,axisPosBuffer); gl.enableVertexAttribArray(locations.pos); gl.vertexAttribPointer(locations.pos,3,gl.FLOAT,false,0,0);
     gl.bindBuffer(gl.ARRAY_BUFFER,axisColorBuffer); gl.enableVertexAttribArray(locations.color); gl.vertexAttribPointer(locations.color,4,gl.UNSIGNED_BYTE,true,0,0);
@@ -969,11 +993,10 @@ document.getElementById('hideAll').onclick=async()=>{ for(const check of documen
 // The shared filter panel (see assets/filters.js). Filters are evaluated from
 // placements.json, never from chunks, so they work for layers that are not
 // loaded; the first change fetches that file (digest-checked) if needed.
-const pickingSupported = Boolean(MANIFEST.placements) && (MANIFEST.chunkFormat || 1) >= 2;
 const appearance = buildAppearancePanel(document.getElementById('appearancePanel'), {
   materials: MANIFEST.materialColors,
   supported: pickingSupported,
-  onChange: () => applyAppearance(),
+  onChange: () => { presentation.customize(); return applyAppearance(); },
 });
 function uploadAppearance(buffers) {
   if (!placements || !buffers.ids) return;
@@ -1433,6 +1456,8 @@ function captureViewSections() {
     projection: {type: projection, fovDeg: CAMERA_FOV_DEG},
     display: {
       background: presentation.state(),
+      fill: presentation.fill(), preset: presentation.preset(),
+      oit: document.getElementById('oit').checked,
       opacity: +document.getElementById('opacity').value,
       axes: document.getElementById('coordinateAxes').checked,
       wireframe: document.getElementById('wireframe').checked,
@@ -1462,6 +1487,12 @@ async function applyViewSections(state, report) {
   const fire = (id, type) => input(id).dispatchEvent(new Event(type, {bubbles: true}));
   if (state.display) {
     const d = state.display;
+    if (d.fill !== undefined) {
+      const unavailable = !d.fill && d.wireframe && !derivativesExt;
+      presentation.setFill(unavailable ? true : d.fill);
+      if (unavailable) report.warnings.push('Wireframe-only drawing is unavailable; showing filled surfaces.');
+    }
+    if (d.oit !== undefined) input('oit').checked = d.oit && oit.supported;
     if (d.opacity !== undefined) { input('opacity').value = d.opacity; fire('opacity', 'input'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
     if (d.releaseHidden !== undefined) input('releaseHidden').checked = d.releaseHidden;
@@ -1557,6 +1588,8 @@ async function applyViewSections(state, report) {
     else { clearSelection(); report.unknown.push({kind: 'selected placement', value: path}); }
   }
   requestRender();
+  if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
+  else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
 }
 // --- Screenshot export (see assets/screenshot.js) ---
 // A screenshot shows what is loaded and visible; the caption says how much that is.
@@ -1600,6 +1633,8 @@ buildScreenshotPanel(document.getElementById('screenshotPanel'), {
   },
   dark: () => presentation.dark(),
 }, (MANIFEST.sourceFile||'detector').replace(/\.[^.]+$/, ''));
+
+for (const id of ['opacity', 'wireframe', 'oit']) document.getElementById(id).addEventListener(id === 'opacity' ? 'input' : 'change', () => presentation.customize());
 
 buildViewStatePanel(document.getElementById('viewStatePanel'), {
   viewer: 'lazy',
