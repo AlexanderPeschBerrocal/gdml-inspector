@@ -274,7 +274,7 @@ opacity overrides in an optional `appearance` section.
 - **Across viewers:** a view loaded in the other viewer applies what both
   share (camera, projection, opacity, appearance, axes, clipping, filters, hierarchy) and
   says what it ignored (layers in standalone).
-- **Not saved:** the diagnostics filters, the OIT checkbox and the scroll
+- **Not saved:** the diagnostics filters and the scroll
   position of the hierarchy tree. Lazy layer names come from this
   tool's heuristic classification, so a changed classification can make a layer
   unknown; it is reported as such.
@@ -371,6 +371,22 @@ opacity overrides in an optional `appearance` section.
   pyg4ometry itself.
 
 ## Presentation (both viewers)
+
+- **Presets** share one definition in both viewers: Opaque = fill on, wireframe
+  off, 100% opacity and OIT off; Translucent = fill on, wireframe off, 45% opacity
+  and OIT on when available; Wireframe = fill off, wireframe on, 100% opacity
+  and OIT off. Each sets material opacity to 100% and removes placement opacity
+  overrides while retaining colour overrides and the palette. Camera, clipping,
+  filters, hierarchy visibility, selection and background are unchanged.
+- Fill visibility and the OIT checkbox are now saved with the preset name in
+  view-state version 1. Manual changes to opacity, fill, wireframe, OIT or
+  appearance mark the preset Custom. Older saved views leave new fields alone;
+  earlier viewer exports need to be regenerated to support wireframe-only views.
+  Picking still tests full solid surfaces even when only their lines are drawn.
+- Lazy wireframe-only mode needs `OES_standard_derivatives`; its preset is
+  disabled without that extension. A saved wireframe-only view loaded without
+  the extension falls back to fill with a warning. Presets need placement
+  metadata to reset material opacity; older v1 lazy exports disable them.
 
 - **Background** can follow the panel theme (the default) or use a custom hex
   colour, independently of the theme. It round-trips through the optional
@@ -489,10 +505,10 @@ opacity overrides in an optional `appearance` section.
     half-float (or float) render targets. Without them, or with the checkbox off,
     the old order-dependent drawing is used and the panel says so. It is only used
     when something is translucent (opacity below 100 % or a colour alpha below 255).
-  - The checkbox is a display preference and is not saved in a view state.
+  - The checkbox is saved with the other display preferences.
   - Picking is unaffected (it still selects the frontmost surface).
 - Not done yet: per-placement colour overrides, a way to tell real solid edges
-  from triangle diagonals (#76), and presentation presets (#77).
+  from triangle diagonals (#76).
 
 ## Rendering and size limits
 
