@@ -128,12 +128,15 @@ python -m pip install '.[pyg4ometry]'
 gdml-inspector detector.gdml --backend pyg4ometry --serve
 ```
 
-The pure Python backend meshes `box`, `tube`, `cutTube`, and `cone`. Boolean
+The pure Python backend meshes `box`, `tube`, `cutTube`, `cone`, `trd`, `trap`,
+`polycone`, `polyhedra`, and `torus`. Boolean
 `union`/`subtraction`/`intersection` apply an optional `firstposition`/
 `firstrotation` to their first operand; union combines meshes without
 removing interior faces, and subtraction/intersection approximate the result
 by their (transformed) first operand with warnings. Unsupported solids are
-skipped with warnings. Placement traversal handles nested `physvol` volumes
+skipped with warnings. These tessellations are visual approximations, not a
+claim of full Geant4 solid fidelity; Boolean clipping is only available when
+the selected backend succeeds. Placement traversal handles nested `physvol` volumes
 and `assembly` groups, with positions, rotations, and scales given inline or
 resolved by name through `positionref`/`rotationref`/`scaleref`. A cyclic
 volume/assembly reference, or nesting beyond 256 levels, raises an actionable

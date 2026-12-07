@@ -76,6 +76,19 @@ NUMERIC_EXPRESSION_KEYS = {
     "highX",
     "highY",
     "highZ",
+    "dz",
+    "theta",
+    "phi",
+    "alpha1",
+    "alpha2",
+    "x1",
+    "x2",
+    "x3",
+    "x4",
+    "y1",
+    "y2",
+    "rtor",
+    "numsides",
 }
 _EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
@@ -458,7 +471,218 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
             angle(attrs, "deltaphi", 360),
             segments,
         )
+    if kind in {"polycone", "polyhedra"}:
+        planes = [p for p in el if tag_name(p) == "zplane"]
+        if len(planes) < 2:
+            return []
+        sides = (
+            max(3, int(f(attrs, "numsides", 0))) if kind == "polyhedra" else segments
+        )
+        start = angle(attrs, "startphi")
+        delta = angle(attrs, "deltaphi", 360)
+        n = max(3, int(math.ceil(sides * min(1.0, abs(delta) / (2 * math.pi)))))
+        has_inner = any(length(p.attrib, "rmin") > 0 for p in planes)
+        # GDML polyhedra defines the first vertex plane; polycone uses smooth
+        # azimuthal rings. Keep shared loft logic and close partial sectors.
+        rings: list[list[Vec3]] = []
+        for plane in planes:
+            plane_attrs = dict(plane.attrib)
+            plane_attrs.setdefault(
+                "lunit", attrs.get("lunit") or attrs.get("unit") or ""
+            )
+            z = length(plane_attrs, "z")
+            rmin, rmax = length(plane_attrs, "rmin"), length(plane_attrs, "rmax")
+            for radius in ([rmin] if has_inner else []) + [rmax]:
+                rings.append(
+                    [
+                        (
+                            radius * math.cos(start + delta * i / n),
+                            radius * math.sin(start + delta * i / n),
+                            z,
+                        )
+                        for i in range(n + 1)
+                    ]
+                )
+        tris: list[Triangle] = []
+        # Each plane contributes inner then outer (or outer only); connect
+        # corresponding radii across adjacent z planes.
+        per_plane = 2 if has_inner else 1
+        for pidx in range(len(planes) - 1):
+            a0, b0 = pidx * per_plane, (pidx + 1) * per_plane
+            for ri in range(per_plane):
+                ra, rb = rings[a0 + ri], rings[b0 + ri]
+                for i in range(n):
+                    quad = (ra[i], ra[i + 1], rb[i + 1], rb[i])
+                    add_quad(tris, *(quad[::-1] if has_inner and ri == 0 else quad))
+        # Cap each end, including annuli when an inner radius is present.
+        for base in (0, (len(planes) - 1) * per_plane):
+            outer = rings[base + per_plane - 1]
+            inner = rings[base] if per_plane == 2 else None
+            for i in range(n):
+                if inner is None:
+                    center = (0.0, 0.0, outer[0][2])
+                    add_tri(tris, center, outer[i], outer[i + 1])
+                else:
+                    add_quad(tris, inner[i], outer[i], outer[i + 1], inner[i + 1])
+        if abs(delta) < 2 * math.pi * 0.999:
+            for pidx in range(len(planes) - 1):
+                for end_idx in (0, n):
+                    a = pidx * per_plane
+                    b = (pidx + 1) * per_plane
+                    outer0, outer1 = (
+                        rings[a + per_plane - 1][end_idx],
+                        rings[b + per_plane - 1][end_idx],
+                    )
+                    if has_inner:
+                        inner0, inner1 = rings[a][end_idx], rings[b][end_idx]
+                        add_quad(tris, inner0, outer0, outer1, inner1)
+                    else:
+                        axis0 = (0.0, 0.0, outer0[2])
+                        axis1 = (0.0, 0.0, outer1[2])
+                        add_quad(tris, axis0, outer0, outer1, axis1)
+        return tris
+    if kind == "torus":
+        major = length(attrs, "rtor")
+        rmin, rmax = length(attrs, "rmin"), length(attrs, "rmax")
+        nphi = max(8, segments)
+        ntheta = max(
+            8,
+            int(
+                math.ceil(
+                    segments
+                    * min(1.0, abs(angle(attrs, "deltaphi", 360)) / (2 * math.pi))
+                )
+            ),
+        )
+        start, delta = angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
+        torus_tris: list[Triangle] = []
+        swept: dict[float, list[list[Vec3]]] = {}
+        # Outer and inner swept surfaces, with end caps for partial toruses.
+        for radius, reverse in ((rmax, False), *([(rmin, True)] if rmin > 0 else [])):
+            torus_grid = [
+                [
+                    (
+                        (major + radius * math.cos(2 * math.pi * j / nphi))
+                        * math.cos(start + delta * i / ntheta),
+                        (major + radius * math.cos(2 * math.pi * j / nphi))
+                        * math.sin(start + delta * i / ntheta),
+                        radius * math.sin(2 * math.pi * j / nphi),
+                    )
+                    for j in range(nphi + 1)
+                ]
+                for i in range(ntheta + 1)
+            ]
+            swept[radius] = torus_grid
+            for i in range(ntheta):
+                for j in range(nphi):
+                    quad = (
+                        torus_grid[i][j],
+                        torus_grid[i][j + 1],
+                        torus_grid[i + 1][j + 1],
+                        torus_grid[i + 1][j],
+                    )
+                    add_quad(torus_tris, *(quad[::-1] if reverse else quad))
+        if abs(delta) < 2 * math.pi * 0.999:
+            outer_grid = swept[rmax]
+            inner_grid = swept.get(rmin) if rmin > 0 else None
+            for end in (0, ntheta):
+                if inner_grid is None:
+                    center = (
+                        major * math.cos(start + delta * end / ntheta),
+                        major * math.sin(start + delta * end / ntheta),
+                        0.0,
+                    )
+                    for j in range(nphi):
+                        if end == 0:
+                            add_tri(
+                                torus_tris,
+                                center,
+                                outer_grid[end][j],
+                                outer_grid[end][j + 1],
+                            )
+                        else:
+                            add_tri(
+                                torus_tris,
+                                center,
+                                outer_grid[end][j + 1],
+                                outer_grid[end][j],
+                            )
+                else:
+                    for j in range(nphi):
+                        torus_quad = (
+                            inner_grid[end][j],
+                            outer_grid[end][j],
+                            outer_grid[end][j + 1],
+                            inner_grid[end][j + 1],
+                        )
+                        add_quad(
+                            torus_tris,
+                            *(torus_quad if end == 0 else torus_quad[::-1]),
+                        )
+        return torus_tris
+    if kind == "trd":
+        dz = length(attrs, "z") / 2
+        x1, x2 = length(attrs, "x1") / 2, length(attrs, "x2") / 2
+        y1, y2 = length(attrs, "y1") / 2, length(attrs, "y2") / 2
+        return _mesh_hexahedron(
+            [
+                (-x1, -y1, -dz),
+                (x1, -y1, -dz),
+                (x1, y1, -dz),
+                (-x1, y1, -dz),
+                (-x2, -y2, dz),
+                (x2, -y2, dz),
+                (x2, y2, dz),
+                (-x2, y2, dz),
+            ]
+        )
+    if kind == "trap":
+        dz = length(attrs, "dz")
+        theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
+        cx, cy = (
+            dz * math.tan(theta) * math.cos(phi),
+            dz * math.tan(theta) * math.sin(phi),
+        )
+        vertices: list[Vec3] = []
+        for z, xa, xb, yy, alpha in (
+            (
+                -dz,
+                length(attrs, "x1"),
+                length(attrs, "x2"),
+                length(attrs, "y1"),
+                angle(attrs, "alpha1"),
+            ),
+            (
+                dz,
+                length(attrs, "x3"),
+                length(attrs, "x4"),
+                length(attrs, "y2"),
+                angle(attrs, "alpha2"),
+            ),
+        ):
+            shiftx = (z / dz) * cx if dz else 0.0
+            shifty = (z / dz) * cy if dz else 0.0
+            for y, halfx in ((-yy, xa / 2), (yy, xb / 2)):
+                sx = shiftx + y * math.tan(alpha)
+                vertices.extend(
+                    ((sx - halfx, y + shifty, z), (sx + halfx, y + shifty, z))
+                )
+        return _mesh_hexahedron(vertices)
     return []
+
+
+def _mesh_hexahedron(v: Sequence[Vec3]) -> list[Triangle]:
+    tris: list[Triangle] = []
+    for a, b, c, d in (
+        (0, 1, 3, 2),
+        (4, 6, 7, 5),
+        (0, 4, 5, 1),
+        (1, 5, 7, 3),
+        (3, 7, 6, 2),
+        (2, 6, 4, 0),
+    ):
+        add_quad(tris, v[a], v[b], v[c], v[d])
+    return tris
 
 
 def color_for_material(name: str) -> tuple[int, int, int, int]:
@@ -484,7 +708,8 @@ def semantic_path(path: str) -> str:
 # Solid attributes solid_params() reads as lengths vs. angles; together this
 # is exactly NUMERIC_EXPRESSION_KEYS, split by which unit conversion applies.
 _SOLID_LENGTH_PARAM_KEYS = NUMERIC_EXPRESSION_KEYS - {"startphi", "deltaphi"}
-_SOLID_ANGLE_PARAM_KEYS = {"startphi", "deltaphi"}
+_SOLID_ANGLE_PARAM_KEYS = {"startphi", "deltaphi", "theta", "phi", "alpha1", "alpha2"}
+_SOLID_LENGTH_PARAM_KEYS -= _SOLID_ANGLE_PARAM_KEYS | {"numsides"}
 
 
 def solid_params(el: ET.Element) -> dict[str, float]:
@@ -502,6 +727,8 @@ def solid_params(el: ET.Element) -> dict[str, float]:
             params[key] = length(attrs, key)
         elif key in _SOLID_ANGLE_PARAM_KEYS:
             params[key] = angle(attrs, key)
+        elif key == "numsides":
+            params[key] = f(attrs, key)
     return params
 
 
@@ -1003,7 +1230,17 @@ class GDMLSceneBuilder:
                 f"GDML solid nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
             )
         kind = tag_name(el)
-        if kind in {"box", "tube", "cutTube", "cone"}:
+        if kind in {
+            "box",
+            "tube",
+            "cutTube",
+            "cone",
+            "trd",
+            "trap",
+            "polycone",
+            "polyhedra",
+            "torus",
+        }:
             tris = mesh_solid_primitive(el, self.segments)
         elif kind in {"subtraction", "intersection", "union"}:
             child_ancestors = ancestors | {ref}
@@ -1026,16 +1263,20 @@ class GDMLSceneBuilder:
                     euler_xyz(*parse_vec(child(el, "rotation"), ANGLE_UNITS)),
                 )
                 tris = tris + transform_mesh(tris2, m)
-            else:
-                self.scene.diagnose(
-                    "boolean-approximated",
-                    "warning",
-                    "unsupported",
-                    kind,
-                    f"{kind} solid {ref} approximated by first operand {first_ref}",
-                    identifier=ref,
-                    backend=self.backend_name,
-                )
+            approximation = (
+                "both operand surfaces without Boolean clipping"
+                if kind == "union"
+                else f"first operand {first_ref}"
+            )
+            self.scene.diagnose(
+                "boolean-approximated",
+                "warning",
+                "unsupported",
+                kind,
+                f"{kind} solid {ref} approximated by {approximation}; Boolean meshing is unavailable in the {self.backend_name} backend.",
+                identifier=ref,
+                backend=self.backend_name,
+            )
             kind = f"{kind}/{subkind}"
         else:
             tris = []

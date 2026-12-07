@@ -231,6 +231,25 @@ def test_unsupported_solid_is_reported_as_skipped(single_volume):
     assert any("Unsupported solid type sphere" in w for w in scene["meta"]["warnings"])
 
 
+@pytest.mark.parametrize(
+    "solid",
+    [
+        '<trd name="shape" x1="2" x2="4" y1="6" y2="8" z="10"/>',
+        '<trap name="shape" x1="2" x2="2" x3="2" x4="2" y1="3" y2="3" z="5" dz="5" theta="0" phi="0" alpha1="0" alpha2="0"/>',
+        '<polycone name="shape" startphi="0" deltaphi="360"><zplane z="-2" rmin="0" rmax="2"/><zplane z="2" rmin="0" rmax="3"/></polycone>',
+        '<polyhedra name="shape" numsides="6" startphi="0" deltaphi="360"><zplane z="-1" rmin="0" rmax="2"/><zplane z="1" rmin="0" rmax="2"/></polyhedra>',
+        '<torus name="shape" rmin="1" rmax="2" rtor="5" startphi="0" deltaphi="360"/>',
+    ],
+)
+def test_common_cms_solids_are_dispatched_by_the_python_backend(single_volume, solid):
+    scene = scene_builder(single_volume(solid)).build()
+    assert scene["meta"]["objects"] == 1
+    assert scene["meta"]["vertices"] > 0
+    assert not any(
+        d["code"] == "unsupported-solid-type" for d in scene["meta"]["diagnostics"]
+    )
+
+
 def test_replicavol_is_reported_and_the_mother_still_renders(write_gdml):
     # Replicas fill their mother, so it is still drawn as an approximation.
     path = write_gdml(
@@ -398,6 +417,19 @@ def test_union_first_operand_transform_is_applied_before_combining(single_volume
     assert scene["meta"]["bbox"] == pytest.approx([-6, -2, -3, 2, 2, 3])
 
 
+def test_union_applies_rotations_to_both_operands(single_volume):
+    path = single_volume("""
+<box name="a" x="2" y="4" z="6" lunit="mm"/>
+<box name="b" x="2" y="4" z="6" lunit="mm"/>
+<union name="shape"><first ref="a"/>
+  <firstrotation z="90" unit="deg"/>
+  <second ref="b"/><position x="10" unit="mm"/>
+  <rotation z="90" unit="deg"/>
+</union>""")
+    scene = scene_builder(path).build()
+    assert scene["meta"]["bbox"] == pytest.approx([-2, -1, -3, 12, 1, 3])
+
+
 def test_subtraction_first_operand_transform_is_applied_before_approximation(
     single_volume,
 ):
@@ -410,3 +442,16 @@ def test_subtraction_first_operand_transform_is_applied_before_approximation(
 </subtraction>""")
     scene = scene_builder(path).build()
     assert scene["meta"]["bbox"] == pytest.approx([4, -2, -3, 6, 2, 3])
+
+
+def test_subtraction_first_operand_rotation_is_applied_before_approximation(
+    single_volume,
+):
+    path = single_volume("""
+<box name="a" x="2" y="4" z="6" lunit="mm"/>
+<box name="b" x="1" y="1" z="1" lunit="mm"/>
+<subtraction name="shape"><first ref="a"/>
+  <firstrotation z="90" unit="deg"/><second ref="b"/>
+</subtraction>""")
+    scene = scene_builder(path).build()
+    assert scene["meta"]["bbox"] == pytest.approx([-2, -1, -3, 2, 1, 3])

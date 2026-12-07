@@ -50,6 +50,28 @@ def test_pyg4ometry_backend_tessellates_a_boolean_solid_unlike_the_python_approx
     assert meta["warnings"] == []
 
 
+def test_pyg4ometry_reader_failure_falls_back_to_python_with_reason(
+    single_volume, monkeypatch
+):
+    import pyg4ometry.gdml
+
+    path = single_volume('<box name="shape" x="2" y="4" z="6" lunit="mm"/>')
+
+    def broken_reader(*args, **kwargs):
+        raise KeyError("dangling Boolean operand")
+
+    monkeypatch.setattr(pyg4ometry.gdml, "Reader", broken_reader)
+    scene = pyg4ometry_builder(path).build()
+    assert scene["meta"]["backend"] == "pyg4ometry"
+    assert scene["meta"]["objects"] == 1
+    assert scene["meta"]["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])
+    assert any(
+        "KeyError: 'dangling Boolean operand'" in warning
+        and "using the Python solid mesher" in warning
+        for warning in scene["meta"]["warnings"]
+    )
+
+
 def test_standalone_cli_actually_selects_the_pyg4ometry_backend(single_volume, capsys):
     path = single_volume('<box name="shape" x="2" y="4" z="6" lunit="mm"/>')
     exit_code = standalone.main(

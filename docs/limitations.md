@@ -12,8 +12,15 @@ of general GDML conformance.
 
 ## Parsing and placements
 
-- Pure Python supports numeric `box`, `tube`, `cutTube`, `cone`, and approximate
-  Boolean meshing. Other solid types are skipped with warnings.
+- Pure Python tessellates numeric `box`, `tube`, `cutTube`, `cone`, `trd`,
+  `trap`, `polycone`, `polyhedra`, and `torus` solids. These are surface
+  approximations; partial/degenerate configurations may need additional
+  validation against Geant4. `union` concatenates operand surfaces without
+  clipping, while `subtraction` and `intersection` show the transformed first
+  operand. All three are explicitly reported as approximations. Other solid
+  types are skipped with warnings. The optional pyg4ometry backend can mesh
+  additional solids and perform Boolean operations, but failures may fall back
+  to the Python approximation and are reported in diagnostics.
 - Ordinary nested `volume`/`physvol` placements and `assembly` groups are
   traversed, with an assembly's physvols placed relative to its own placement.
   `replicavol`/`paramvol`/`divisionvol`/`file` daughters are reported with a
@@ -50,6 +57,21 @@ of general GDML conformance.
   actionable error instead of exhausting the Python call stack.
 - The optional pyg4ometry backend can improve solid meshes while still using
   these local placement rules. A successful export is not a fidelity guarantee.
+
+### Solid support and fidelity
+
+| GDML solid or operation | Python backend | pyg4ometry backend |
+| --- | --- | --- |
+| `box`, `trd`, `trap`, `polyhedra` | Planar boundaries are represented directly by triangles | Tessellated by pyg4ometry when supported and meshing succeeds |
+| `tube`, `cutTube`, `cone`, `polycone`, `torus` | Curved surfaces are faceted; `polycone` steps and partial sections are approximations | Tessellated by pyg4ometry when supported and meshing succeeds |
+| `union` | Both transformed operand surfaces are shown without clipping overlapping faces | Boolean mesh is attempted; a failure falls back with diagnostics |
+| `subtraction`, `intersection` | Only the transformed first operand is shown, with an approximation diagnostic | Boolean mesh is attempted; a failure falls back with diagnostics |
+| Other solid tags | Omitted with an `unsupported-solid-type` diagnostic | Reader/mesher support varies; fallback or unsupported results are diagnosed |
+
+All curved-surface rows are tessellations, not analytic surfaces. The optional
+backend's support is determined by the installed pyg4ometry version and each
+solid's meshing result; it is not a guarantee that every Geant4 solid or
+Boolean will succeed.
 
 ## Diagnostics
 
