@@ -45,7 +45,7 @@ def test_feature_edges_omit_face_diagonals_and_all_mode_restores_them(
 ):
     page = open_scene(watched_page.page, served, request, kind)
     page.evaluate(
-        "viewCenter=[0,0,100]; dist=30; panX=panY=0; if (typeof requestRender==='function') requestRender()"
+        "viewCenter=[0,0,100]; dist=30; yaw=0.35; pitch=0.15; panX=panY=0; if (typeof requestRender==='function') requestRender()"
     )
     fill_diagonal = page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100])
     fill_crease = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 100])
