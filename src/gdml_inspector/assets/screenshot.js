@@ -125,7 +125,9 @@ async function captureScreenshot(hooks, options) {
   const ctx = out.getContext('2d', {willReadFrequently: options.background === 'transparent'});
   const colours = {white: [1, 1, 1], black: [0, 0, 0]};
   const grab = background => {
-    hooks.drawAt(width, height, {background, axes: options.axes});
+    // Both alpha-recovery passes must draw identical foreground colours.
+    const contrastBackground = options.background === 'transparent' ? null : background;
+    hooks.drawAt(width, height, {background, contrastBackground, axes: options.axes});
     const copy = document.createElement('canvas');
     copy.width = width; copy.height = height;
     copy.getContext('2d').drawImage(hooks.canvas, 0, 0);
@@ -179,7 +181,7 @@ function buildScreenshotPanel(root, hooks, stem) {
       <span>×</span>
       <input id="shotHeight" type="number" min="16" max="${limit}" value="${Math.min(1080, limit)}" style="width:74px"></div>
     <div class="row"><label>Background</label>
-      <select id="shotBackground"><option value="theme">Current theme</option><option value="white">White</option><option value="black">Black</option><option value="transparent">Transparent</option></select></div>
+      <select id="shotBackground"><option value="theme">Current view</option><option value="white">White</option><option value="black">Black</option><option value="transparent">Transparent</option></select></div>
     <div class="row"><label><input id="shotScale" type="checkbox" checked> Scale bar</label>
       <label><input id="shotAxes" type="checkbox"> Axes</label></div>
     <div class="row"><label><input id="shotCaption" type="checkbox" checked> Caption</label>

@@ -79,10 +79,12 @@ function validateViewState(raw, bbox) {
     const d = doc.display;
     const bad = !d || (d.opacity !== undefined && !viewIsNumber(d.opacity))
       || ['wireframe', 'axes', 'releaseHidden'].some(k => d[k] !== undefined && typeof d[k] !== 'boolean')
-      || (d.theme !== undefined && d.theme !== 'light' && d.theme !== 'dark');
-    if (bad) errors.push('"display" has an invalid opacity (number), wireframe/axes/releaseHidden (booleans) or theme ("light"/"dark").');
-    else state.display = Object.fromEntries(['opacity', 'wireframe', 'axes', 'releaseHidden', 'theme'].filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+      || (d.theme !== undefined && d.theme !== 'light' && d.theme !== 'dark')
+      || (d.background !== undefined && !validateBackground(d.background));
+    if (bad) errors.push('"display" has an invalid opacity (number), wireframe/axes/releaseHidden (booleans) theme ("light"/"dark") or background (theme/custom plus hex colour).');
+    else state.display = Object.fromEntries(['opacity', 'wireframe', 'axes', 'releaseHidden', 'theme', 'background'].filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   }
+  if (state.display?.background) state.display.background = {...state.display.background};
   if (doc.appearance !== undefined) {
     if (!validateAppearance(doc.appearance)) errors.push('"appearance" needs a known palette, unique material names with hex colours / opacity in [0,1], and unique placement paths with opacity in [0,1].');
     else state.appearance = JSON.parse(JSON.stringify(doc.appearance));

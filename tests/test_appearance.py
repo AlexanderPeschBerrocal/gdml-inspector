@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 
-def test_appearance_model_and_saved_state_validation():
+@pytest.mark.parametrize("script", ["appearance_model.cjs", "presentation_model.cjs"])
+def test_shared_viewer_models_and_saved_state_validation(script):
     node = shutil.which("node")
     if node is None:
         playwright = importlib.util.find_spec("playwright")
@@ -22,7 +23,7 @@ def test_appearance_model_and_saved_state_validation():
     result = subprocess.run(
         [
             node,
-            str(root / "tests/appearance_model.cjs"),
+            str(root / "tests" / script),
             str(root / "src/gdml_inspector/assets"),
         ],
         capture_output=True,
