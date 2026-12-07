@@ -59,12 +59,12 @@ def test_wireframe_and_highlight_contrast_against_custom_background(
         "viewCenter = [0,0,100]; dist = 30; panX = panY = 0; if (typeof requestRender === 'function') requestRender()"
     )
     next_frames(page)
-    plain = page.evaluate(PIXEL, [10, 0, 100])
+    plain = page.evaluate(PIXEL, [0, 0, 100])
     # This test checks wireframe ink contrast, independent of edge filtering.
     page.select_option("#wireframeMode", "all")
     page.check("#wireframe")
     next_frames(page)
-    edged = page.evaluate(PIXEL, [10, 0, 100])
+    edged = page.evaluate(PIXEL, [0, 0, 100])
     assert sum(plain[:3]) > sum(edged[:3]) + 90
     page.uncheck("#wireframe")
     select(page, "world/front", kind)
