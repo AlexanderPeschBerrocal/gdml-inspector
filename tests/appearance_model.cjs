@@ -131,6 +131,7 @@ const context = vm.createContext({
   placements: {objects: [{material: 'Iron', path: 'world/a'}, {material: 'Iron', path: 'world/b'}]},
   hasTranslucentColors: colors => colors.some((v, i) => i % 4 === 3 && v < 255),
   bindBary() {},
+  bindFeatureEdges() {},
   instExt: {
     vertexAttribDivisorANGLE: (...args) => calls.push(['divisor', ...args]),
     drawArraysInstancedANGLE: (...args) => calls.push(['draw', ...args]),

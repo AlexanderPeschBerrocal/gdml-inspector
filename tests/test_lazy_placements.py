@@ -135,7 +135,8 @@ def test_manifest_records_the_placements_asset(lazy_export):
     assert entry["sha256"] == hashlib.sha256(data).hexdigest()
     assert entry["bytes"] == len(data)
     assert entry["objects"] == manifest["objects"]
-    assert manifest["chunkFormat"] == 2
+    assert manifest["chunkFormat"] >= 4
+    assert manifest["featureEdges"] is True
 
 
 def test_objects_are_described_exactly_as_the_single_file_export_does(

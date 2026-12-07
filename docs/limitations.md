@@ -427,18 +427,23 @@ opacity overrides in an optional `appearance` section.
 - **Wireframe overlay and light/dark theme** are in both viewers with the same
   controls, and both are saved in and restored from view-state files. The lazy
   viewer starts dark (its original look) and the standalone viewer light.
-- The overlay draws **every triangle edge**, including the diagonals that split
-  a flat face, not only the solid's real edges; telling the two apart (by dihedral
-  angle) is not done. Lines are about 1.5 px wide, tinted white on the dark theme
-  and near-black on the light one, over the fill.
-- The two viewers draw the overlay differently: standalone with a line buffer per
-  triangle edge, lazy inside the fill shader from barycentric coordinates and
-  screen-space derivatives (`OES_standard_derivatives`, available in nearly every
-  WebGL1 browser; the checkbox is disabled with an explanation where it is not).
-  The lazy approach needs one 4-byte-per-vertex buffer shared by all chunks and no
-  extra geometry, and clipping, hiding, instancing and highlight apply to the
-  lines automatically. Line weight and tint are close but not pixel-identical
-  between the viewers.
+- The wireframe control offers **Feature edges** and **All triangle edges**.
+  Feature mode keeps boundary edges and shared edges whose face-normal angle is
+  at least 30 degrees; coplanar triangulation diagonals and shallow facet seams
+  are omitted. The threshold is fixed, not user-configurable. The viewer can
+  switch modes and saves the choice in view-state files.
+- The standalone exporter embeds one packed 3-bit mask per triangle. Lazy chunk
+  formats v4 (baked) and v5 (instanced) carry one packed mask per vertex; the
+  three vertices of a triangle repeat the mask. Lazy v1-v3 exports remain
+  readable and show all triangle edges, with a notice that feature data needs a
+  re-export. Their saved feature-mode preference also falls back to all edges.
+- The two viewers still draw lines differently: standalone builds line buffers
+  for selected edges, while lazy draws them in the fill shader from barycentric
+  coordinates and screen-space derivatives (`OES_standard_derivatives`). The
+  checkbox remains disabled where that extension is unavailable. Lazy feature
+  masks add one byte per unique mesh vertex in instanced chunks or one byte per
+  drawn vertex in baked chunks. Hiding, clipping, instancing and highlight
+  continue to affect the overlay through the normal draw path.
 - **Projection** (both viewers, `camera.js`): perspective (45 degree field of
   view) or orthographic. Switching never moves the eye: the orthographic view is
   sized so the plane through the camera target shows exactly what the perspective

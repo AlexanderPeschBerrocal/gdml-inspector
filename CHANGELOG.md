@@ -55,6 +55,11 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- Both viewers: a saved wireframe mode for feature edges or all triangle edges.
+  The feature mode keeps boundaries and creases of at least 30 degrees, while
+  omitting flat-face diagonals and shallow seams. Lazy formats v4/v5 store the
+  masks; older exports remain readable and fall back to all edges.
+
 - Both viewers: Opaque, Translucent and Wireframe presentation presets, a filled
   surfaces toggle, and saved fill/OIT/preset state. Presets reset opacity
   overrides while preserving colours and inspection state. Wireframe-only

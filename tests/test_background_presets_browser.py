@@ -29,6 +29,27 @@ def inspection_state(page):
 
 
 @pytest.mark.parametrize("kind", KINDS)
+def test_feature_edges_omit_face_diagonals_and_all_mode_restores_them(
+    watched_page, served, request, kind
+):
+    page = open_scene(watched_page.page, served, request, kind)
+    page.evaluate(
+        "viewCenter=[0,0,100]; dist=30; panX=panY=0; if (typeof requestRender==='function') requestRender()"
+    )
+    fill_diagonal = page.evaluate(PIXEL, [0, 0, 100])
+    fill_crease = page.evaluate(PIXEL, [10, 0, 100])
+    page.check("#wireframe")
+    next_frames(page)
+    assert page.evaluate(PIXEL, [0, 0, 100]) == fill_diagonal
+    assert page.evaluate(PIXEL, [10, 0, 100]) != fill_crease
+    page.select_option("#wireframeMode", "all")
+    next_frames(page)
+    assert page.evaluate(PIXEL, [0, 0, 100]) != fill_diagonal
+    assert page.evaluate("gl.getError()") == 0
+    watched_page.assert_clean()
+
+
+@pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("name", PRESETS)
 def test_presets_change_pixels_and_preserve_inspection_state(
     watched_page, served, request, kind, name, tmp_path
@@ -48,9 +69,11 @@ def test_presets_change_pixels_and_preserve_inspection_state(
     page.evaluate("applyAppearance()")
     before = inspection_state(page)
     preset(page, name)
+    page.select_option("#wireframeMode", "all")
     assert inspection_state(page) == before
     state = page.evaluate("saveViewState()")
     assert state["display"]["preset"] == name
+    assert state["display"]["wireframeMode"] == "all"
     for key, value in PRESETS[name].items():
         assert state["display"][key] == value
     assert state["appearance"]["placements"] == []
@@ -60,7 +83,7 @@ def test_presets_change_pixels_and_preserve_inspection_state(
     inside = page.evaluate(PIXEL, [5, -5, 100])
     if name == "wireframe":
         assert inside == empty
-        assert page.evaluate(PIXEL, [0, 0, 100]) != empty
+        assert page.evaluate(PIXEL, [10, 0, 100]) != empty
         (width, height, channels, rows), _ = take(page, tmp_path, background="theme")
         x, y = output_pixel(page, [5, -5, 100], width, height)
         assert pixel(rows, channels, x, y)[:3] == pytest.approx(empty[:3], abs=1)
@@ -81,12 +104,13 @@ def test_presets_round_trip_across_viewers_and_manual_edits_are_custom(
 ):
     page = open_scene(watched_page.page, served, request, source)
     preset(page, name)
+    page.select_option("#wireframeMode", "all")
     state = page.evaluate("saveViewState()")
     page = open_scene(page, served, request, target)
     report = page.evaluate("state => loadViewState(state, 'preset')", state)
     assert report["errors"] == []
     restored = page.evaluate("saveViewState()")
-    for field in ["fill", "preset", "oit", "wireframe", "opacity"]:
+    for field in ["fill", "preset", "oit", "wireframe", "wireframeMode", "opacity"]:
         assert restored["display"][field] == state["display"][field]
     assert restored["appearance"] == state["appearance"]
     assert page.input_value("#presentationPreset") == name

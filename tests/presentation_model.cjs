@@ -42,6 +42,9 @@ for (const background of [null, [], {mode: 'custom', color: 'red'}, {mode: 'url'
   assert.equal(validateViewState({...envelope, display: {background}}, []).ok, false);
 }
 assert.equal(validateViewState({...envelope, display: {theme: 'light'}}, []).ok, true);
+assert.equal(validateViewState({...envelope, display: {wireframeMode: 'feature'}}, []).ok, true);
+assert.equal(validateViewState({...envelope, display: {wireframeMode: 'all'}}, []).ok, true);
+assert.equal(validateViewState({...envelope, display: {wireframeMode: 'diagonals'}}, []).ok, false);
 const original = {
   palette: 'accessible', materials: [{name: 'Iron', color: '#123456', opacity: .1}],
   placements: [{path: 'world/a', opacity: .2}],

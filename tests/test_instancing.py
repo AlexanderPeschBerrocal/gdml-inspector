@@ -32,19 +32,22 @@ def decode_instanced(data):
     magic, version, meshes, instances, vertices, pos, mat, ids, end = (
         struct.unpack_from("<8s8I", data)
     )
-    assert (magic, version, end) == (b"GDMLCHN1", 3, len(data))
+    assert (magic, version, end) == (b"GDMLCHN1", 5, len(data))
     table = [MESH.unpack_from(data, 40 + i * 20) for i in range(meshes)]
     positions = struct.unpack_from(f"<{vertices * 3}f", data, pos)
     matrices = struct.unpack_from(f"<{instances * 12}f", data, mat)
     id_values = struct.unpack_from(f"<{instances}I", data, ids)
-    assert pos == 40 + 20 * meshes and mat == pos + 12 * vertices
+    assert pos == 40 + 20 * meshes and mat == pos + 13 * vertices
+    edge_flags = data[pos + 12 * vertices : mat]
+    assert len(edge_flags) == vertices
     assert ids == mat + 48 * instances and end == ids + 4 * instances
     return table, positions, matrices, id_values
 
 
 def decode_baked(data):
     magic, version, vertices, pos, color, ids, end = struct.unpack_from("<8s6I", data)
-    assert (magic, version, end) == (b"GDMLCHN1", 2, len(data))
+    assert (magic, version, end) == (b"GDMLCHN1", 4, len(data))
+    assert end - ids == vertices * 5
     return (
         struct.unpack_from(f"<{vertices * 3}f", data, pos),
         data[color:ids],
@@ -146,7 +149,7 @@ def test_each_distinct_mesh_is_stored_once_and_instances_are_grouped(
     total_meshes = sum(m for m, _v, _i in sizes.values())
     total_instances = sum(i for _m, _v, i in sizes.values())
     assert (total_meshes, total_instances) == (2, 10)  # one box + one tube, ten objects
-    assert manifest["chunkFormat"] == 3
+    assert manifest["chunkFormat"] == 5
     assert all(c["meshes"] >= 1 for c in manifest["chunks"])
 
 
@@ -279,7 +282,7 @@ def test_an_unknown_instancing_mode_is_rejected(capsys):
 def test_auto_keeps_a_chunk_baked_when_instancing_would_not_save_enough():
     from array import array
 
-    # Two instances of a two-triangle mesh: 272 bytes baked, 236 instanced.
+    # Two instances of a two-triangle mesh, including feature-edge bytes.
     chunk = lazy.Chunk(subsystem="s", layer="l", part=1)
     triangle = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
     chunk.mesh_tris = [[triangle, triangle]]
@@ -289,11 +292,11 @@ def test_auto_keeps_a_chunk_baked_when_instancing_would_not_save_enough():
     chunk.instance_matrices = array("f", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] * 2)
     chunk.positions = array("f", [0.0] * 36)
     chunk.object_count = 2
-    assert lazy.baked_size(chunk) == 272 and lazy.instanced_size(chunk) == 236
+    assert lazy.baked_size(chunk) == 284 and lazy.instanced_size(chunk) == 242
     assert lazy.use_instancing(chunk, "auto") is False
     assert lazy.use_instancing(chunk, "always") is True
     assert lazy.use_instancing(chunk, "off") is False
-    # Three instances (392 baked, 288 instanced) cross the 75% line.
+    # Three instances cross the 75% line.
     chunk.instance_mesh.append(0)
     chunk.instance_ids.append(3)
     chunk.instance_matrices.extend([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0])

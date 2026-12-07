@@ -24,6 +24,7 @@ from urllib.parse import quote, unquote
 from . import __version__
 from . import geometry as base
 from ._assets import read_asset, render_template
+from .feature_edges import feature_edge_masks
 from .grouping import (
     GROUPING_STRATEGIES,
     Grouping,
@@ -45,16 +46,19 @@ from .server import serve_file
 from .viewstate import load_view_state, stale_warning
 
 MAGIC = b"GDMLCHN1"
-# 1: positions + colours. 2: adds one uint32 per vertex (objectId + 1, 0 = no
-# object) in the id section the v1 header already reserved. The viewer reads
-# both; the writer emits 2 whenever a chunk carries ids.
-FORMAT_VERSION = 2
-# 3: instanced. One copy of each distinct mesh (local coordinates, one colour)
+# 1: positions + colours; 2 adds one uint32 per vertex (objectId + 1).
+# 3: instanced meshes plus per-placement transforms/ids.
+# 4/5 add one feature-edge bit mask per vertex/mesh vertex, respectively.
+LEGACY_BAKED_ID_VERSION = 2
+LEGACY_INSTANCED_VERSION = 3
+FORMAT_VERSION = 4
+# 5: instanced, including one feature-edge flag per mesh vertex. One copy of
+# each distinct mesh (local coordinates, one colour)
 # plus, per placement, a 3x4 matrix and its object id; the viewer draws each
 # mesh once per instance. Written only for a chunk where that is clearly
 # smaller (--instancing auto) or always (--instancing always); otherwise the
-# baked v2 layout above is used, so a chunk of one-off shapes costs nothing.
-INSTANCED_VERSION = 3
+# baked layout above is used, so a chunk of one-off shapes costs nothing.
+INSTANCED_VERSION = 5
 HEADER = struct.Struct("<8s6I")
 # magic, version, meshes, instances, mesh vertices, positions offset, matrices
 # offset, ids offset, end offset; the mesh table follows the header directly.
@@ -158,12 +162,16 @@ class Chunk:
     positions: array = field(default_factory=lambda: array("f"))
     colors: array = field(default_factory=lambda: array("B"))
     ids: array = field(default_factory=lambda: array("I"))
+    # One packed edge mask (bits for triangle edges 0-1, 1-2, 2-0) per vertex;
+    # the three vertices of a triangle carry the same mask for WebGL1.
+    feature_edges: bytearray = field(default_factory=bytearray)
     # Instanced description of the same objects (see write_instanced_chunk):
     # one entry per distinct (solid, colour) in `mesh_keys`, and per object its
     # mesh index, id + 1 and 3x4 matrix. Kept beside the baked arrays so the
     # layout is chosen when the chunk is written.
     mesh_keys: dict[tuple[str, tuple[int, ...]], int] = field(default_factory=dict)
     mesh_tris: list[list] = field(default_factory=list)
+    mesh_feature_edges: list[bytes] = field(default_factory=list)
     mesh_rgba: list[tuple[int, ...]] = field(default_factory=list)
     instance_mesh: array = field(default_factory=lambda: array("I"))
     instance_ids: array = field(default_factory=lambda: array("I"))
@@ -210,6 +218,7 @@ class LazyBuilderMixin:
     world: str
     volumes: dict[str, base.VolumeDef]
     solid_mesh: Callable[..., tuple[list[base.Triangle], str]]
+    feature_edge_cache: dict[str, bytes]
     parse: Callable[[], None]
     traverse: Callable[..., None]
     provenance: Callable[..., dict[str, object]]
@@ -293,8 +302,10 @@ class LazyBuilderMixin:
         chunk.positions = array("f")
         chunk.colors = array("B")
         chunk.ids = array("I")
+        chunk.feature_edges = bytearray()
         chunk.mesh_keys = {}
         chunk.mesh_tris = []
+        chunk.mesh_feature_edges = []
         chunk.mesh_rgba = []
         chunk.instance_mesh = array("I")
         chunk.instance_ids = array("I")
@@ -354,12 +365,22 @@ class LazyBuilderMixin:
         chunk.positions.extend(positions)
         chunk.colors.extend(array("B", rgba) * vertex_count)
         chunk.ids.extend(array("I", [object_id + 1]) * vertex_count)
+        edge_masks = self.feature_edge_cache.get(volume.solid)
+        if edge_masks is None:
+            edge_masks = feature_edge_masks(tris)
+            self.feature_edge_cache[volume.solid] = edge_masks
+        for mask in edge_masks:
+            chunk.feature_edges.extend((mask,) * 3)
         mesh_key = (volume.solid, tuple(rgba))
         mesh_index = chunk.mesh_keys.get(mesh_key)
+        mesh_flag_bytes = 0
         if mesh_index is None:
             mesh_index = len(chunk.mesh_tris)
             chunk.mesh_keys[mesh_key] = mesh_index
             chunk.mesh_tris.append(tris)
+            mesh_flags = bytes(mask for mask in edge_masks for _ in range(3))
+            chunk.mesh_feature_edges.append(mesh_flags)
+            mesh_flag_bytes = len(mesh_flags)
             chunk.mesh_rgba.append(tuple(rgba))
         chunk.instance_mesh.append(mesh_index)
         chunk.instance_ids.append(object_id + 1)
@@ -367,7 +388,9 @@ class LazyBuilderMixin:
             array("f", [value for row in matrix[:3] for value in row])
         )
         chunk.object_count += 1
-        self.open_bytes += vertex_count * (12 + 4 + 4) + (4 + 4 + 48)
+        self.open_bytes += (
+            vertex_count * (12 + 4 + 4 + 1) + (4 + 4 + 48) + mesh_flag_bytes
+        )
         bbox_union(chunk.bbox_min, chunk.bbox_max, lo, hi)
         bbox_union(self.global_bbox_min, self.global_bbox_max, lo, hi)
         self.material_counts[material] += 1
@@ -423,12 +446,13 @@ def instanced_size(chunk: Chunk) -> int:
         INSTANCED_HEADER.size
         + INSTANCED_MESH.size * len(chunk.mesh_tris)
         + 12 * mesh_vertices
+        + mesh_vertices
         + (48 + 4) * len(chunk.instance_mesh)
     )
 
 
 def baked_size(chunk: Chunk) -> int:
-    return HEADER.size + chunk.vertex_count * (12 + 4 + 4)
+    return HEADER.size + chunk.vertex_count * (12 + 4 + 4 + 1)
 
 
 def use_instancing(chunk: Chunk, mode: str) -> bool:
@@ -449,6 +473,7 @@ def encode_instanced_chunk(chunk: Chunk) -> bytes:
     _meshes, members = instanced_layout(chunk)
     table = bytearray()
     positions = array("f")
+    feature_edges = bytearray()
     matrices = array("f")
     ids = array("I")
     first_instance = 0
@@ -466,20 +491,24 @@ def encode_instanced_chunk(chunk: Chunk) -> bytes:
             len(indices),
         )
         positions.extend(flat)
+        if len(chunk.mesh_feature_edges) == len(chunk.mesh_tris):
+            feature_edges.extend(chunk.mesh_feature_edges[mesh_index])
         for index in indices:
             matrices.extend(chunk.instance_matrices[index * 12 : index * 12 + 12])
             ids.append(chunk.instance_ids[index])
         first_instance += len(indices)
     position_bytes = base.little_endian_bytes(positions)
+    has_feature_edges = len(feature_edges) == len(positions) // 3
+    edge_bytes = bytes(feature_edges) if has_feature_edges else b""
     matrix_bytes = base.little_endian_bytes(matrices)
     id_bytes = base.little_endian_bytes(ids)
     position_offset = INSTANCED_HEADER.size + len(table)
-    matrix_offset = position_offset + len(position_bytes)
+    matrix_offset = position_offset + len(position_bytes) + len(edge_bytes)
     id_offset = matrix_offset + len(matrix_bytes)
     total_size = id_offset + len(id_bytes)
     header = INSTANCED_HEADER.pack(
         MAGIC,
-        INSTANCED_VERSION,
+        INSTANCED_VERSION if has_feature_edges else LEGACY_INSTANCED_VERSION,
         len(members),
         len(ids),
         len(positions) // 3,
@@ -488,21 +517,25 @@ def encode_instanced_chunk(chunk: Chunk) -> bytes:
         id_offset,
         total_size,
     )
-    return header + bytes(table) + position_bytes + matrix_bytes + id_bytes
+    return header + bytes(table) + position_bytes + edge_bytes + matrix_bytes + id_bytes
 
 
 def chunk_memory(chunk: Chunk) -> int:
     """Bytes of array storage a part holds (zero once it is written)."""
-    return sum(
-        a.itemsize * len(a)
-        for a in (
-            chunk.positions,
-            chunk.colors,
-            chunk.ids,
-            chunk.instance_mesh,
-            chunk.instance_ids,
-            chunk.instance_matrices,
+    return (
+        sum(
+            a.itemsize * len(a)
+            for a in (
+                chunk.positions,
+                chunk.colors,
+                chunk.ids,
+                chunk.instance_mesh,
+                chunk.instance_ids,
+                chunk.instance_matrices,
+            )
         )
+        + len(chunk.feature_edges)
+        + sum(map(len, chunk.mesh_feature_edges))
     )
 
 
@@ -514,20 +547,26 @@ def encode_chunk(chunk: Chunk, instancing: str) -> tuple[bytes, str, int | None]
     colors = base.little_endian_bytes(chunk.colors)
     has_ids = chunk.vertex_count > 0 and len(chunk.ids) == chunk.vertex_count
     ids = base.little_endian_bytes(chunk.ids) if has_ids else b""
+    has_feature_edges = has_ids and len(chunk.feature_edges) == chunk.vertex_count
+    edge_bytes = bytes(chunk.feature_edges) if has_feature_edges else b""
     position_offset = HEADER.size
     color_offset = position_offset + len(positions)
     id_offset = color_offset + len(colors)
-    total_size = id_offset + len(ids)
+    total_size = id_offset + len(ids) + len(edge_bytes)
     header = HEADER.pack(
         MAGIC,
-        FORMAT_VERSION if has_ids else 1,
+        FORMAT_VERSION
+        if has_feature_edges
+        else LEGACY_BAKED_ID_VERSION
+        if has_ids
+        else 1,
         chunk.vertex_count,
         position_offset,
         color_offset,
         id_offset,
         total_size,
     )
-    return header + positions + colors + ids, "baked", None
+    return header + positions + colors + ids + edge_bytes, "baked", None
 
 
 def write_chunk(chunk: Chunk, path: Path, instancing: str = "auto") -> int:
@@ -755,6 +794,7 @@ def write_assets(
         "chunkFormat": INSTANCED_VERSION
         if any(c["layout"] == "instanced" for c in chunk_entries)
         else FORMAT_VERSION,
+        "featureEdges": True,
         "placements": placements,
         "provenance": builder.provenance(
             chunkVertices=builder.chunk_vertices,

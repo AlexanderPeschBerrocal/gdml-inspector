@@ -41,12 +41,15 @@ load before it is recorded as "did not load".
 | load (s) | browser: time until the page is usable (standalone: tree rendered; lazy: **Load all** finished) |
 | fps | browser: frames per second while the camera rotates; **software WebGL here, see below** |
 | JS heap (MiB) | browser: `performance.memory.usedJSHeapSize` after loading (approximate) |
-| est. GPU (MiB) | lazy: loaded vertices x 21 B (position 12, colour 4, object id 4, visibility 1) |
+| est. GPU (MiB) | lazy: layout-aware buffer estimate. Current baked chunks use 22 B/vertex; instanced chunks use 13 B/unique mesh vertex plus 53 B/instance. Active appearance overrides add 4 B/instance. |
 
 ## Baseline
 
 The baseline below predates instancing: its lazy rows are what `--instancing off`
 produces today.
+
+Its GPU estimates also predate feature-edge masks; see the measurement below for
+the current overhead.
 
 Measured on one Linux machine (64 cores, 124 GB RAM, Python 3.12.16), exports
 with `--quality fast`, browser metrics from headless Chromium using **software
@@ -89,6 +92,27 @@ dominates the output and is the next thing to split (slice 4). Frame rates on
 software WebGL were no better (the synthetic scene went from 3 to 1 frames per
 second): software rasterisation pays for the extra matrix work per vertex, so a
 real GPU measurement is still needed before claiming a rendering speed-up.
+
+### Feature-edge mask overhead
+
+Compared the parent of the feature-edge change against the new implementation
+on the same Linux x86_64 machine (Python 3.12.16, Python backend, `--quality
+fast`, instancing `auto`, one run per case, no browser). Export times and peak
+RSS varied slightly between processes; the extra output bytes are the stable
+cost to watch.
+
+| scene | mode | before time / RSS / output | with masks time / RSS / output |
+| --- | --- | ---: | ---: |
+| synthetic-small (2,000 placements, 40 logical) | standalone | 0.9 s / 101.2 MiB / 10.0 MiB | 0.8 s / 99.5 MiB / 10.0 MiB |
+| synthetic-small (2,000 placements, 40 logical) | lazy | 0.6 s / 37.5 MiB / 1.1 MiB | 0.6 s / 37.0 MiB / 1.1 MiB |
+| synthetic-medium (20,000 placements, 100 logical) | standalone | 7.2 s / 747.1 MiB / 101.5 MiB | 7.2 s / 749.1 MiB / 102.4 MiB |
+| synthetic-medium (20,000 placements, 100 logical) | lazy | 4.7 s / 122.0 MiB / 7.3 MiB | 5.0 s / 124.3 MiB / 7.4 MiB |
+
+The classifier is cached per solid. The mask adds one byte per triangle in the
+standalone HTML (base64 encoded), one byte per vertex in baked lazy chunks, or
+one byte per unique mesh vertex in instanced chunks. These runs show about
+0.9 MiB extra output for the medium standalone scene and 0.1 MiB for lazy
+instancing; peak RSS and time stayed within run-to-run noise.
 
 ### Effect of splitting the placements metadata
 

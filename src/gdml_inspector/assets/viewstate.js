@@ -79,11 +79,12 @@ function validateViewState(raw, bbox) {
     const d = doc.display;
     const bad = !d || (d.opacity !== undefined && !viewIsNumber(d.opacity))
       || ['wireframe', 'axes', 'releaseHidden', 'fill', 'oit'].some(k => d[k] !== undefined && typeof d[k] !== 'boolean')
+      || (d.wireframeMode !== undefined && !['feature', 'all'].includes(d.wireframeMode))
       || (d.theme !== undefined && d.theme !== 'light' && d.theme !== 'dark')
       || (d.background !== undefined && !validateBackground(d.background))
       || (d.preset !== undefined && !['custom', 'opaque', 'translucent', 'wireframe'].includes(d.preset));
-    if (bad) errors.push('"display" has an invalid opacity (number), wireframe/axes/releaseHidden/fill/oit (booleans) theme ("light"/"dark") or background (theme/custom plus hex colour), or preset (custom/opaque/translucent/wireframe).');
-    else state.display = Object.fromEntries(['opacity', 'wireframe', 'axes', 'releaseHidden', 'theme', 'background', 'fill', 'oit', 'preset'].filter(k => d[k] !== undefined).map(k => [k, d[k]]));
+    if (bad) errors.push('"display" has an invalid opacity (number), wireframe/axes/releaseHidden/fill/oit (booleans), wireframeMode ("feature"/"all"), theme ("light"/"dark") or background (theme/custom plus hex colour), or preset (custom/opaque/translucent/wireframe).');
+    else state.display = Object.fromEntries(['opacity', 'wireframe', 'wireframeMode', 'axes', 'releaseHidden', 'theme', 'background', 'fill', 'oit', 'preset'].filter(k => d[k] !== undefined).map(k => [k, d[k]]));
   }
   if (state.display?.background) state.display.background = {...state.display.background};
   if (doc.appearance !== undefined) {

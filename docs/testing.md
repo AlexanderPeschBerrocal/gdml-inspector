@@ -40,7 +40,12 @@ uv run --no-sync pytest tests/test_*browser*.py \
     --screenshot only-on-failure --tracing retain-on-failure --output test-results
 ```
 
-- **What is covered:** `test_background_presets_browser.py` checks all three presets in
+- **What is covered:** `test_feature_edges.py` checks a tessellated box has exactly
+  12 feature edges, a tube keeps its rims without shallow axial seams, and open
+  boundaries remain visible. `test_lazy_presentation_browser.py` checks feature
+  mode omits a box-face diagonal, all-edge mode restores it, saved modes cross
+  viewers, and legacy lazy exports show all edges with a compatibility notice.
+  `test_background_presets_browser.py` checks all three presets in
   standalone, baked, instanced and CPU fallback modes, preserved inspection
   state, wireframe-only pixels/screenshots and cross-viewer restoration;  `test_background_browser.py` checks custom background
   pixels, theme independence, wireframe/highlight contrast, cross-viewer saved
@@ -208,12 +213,13 @@ their tolerances. Edge closure uses nine-decimal seam matching for those
 fixtures. It does not establish outward triangle winding, exact CSG behaviour,
 or a globally valid detector geometry.
 
-The chunk tests decode the v1 protocol independently of the production header
-constant: `<8s6I` is a 32-byte header with magic `GDMLCHN1`, version, vertex
-count, position offset, colour offset, end/ID offset, and total byte size.
-Position triples are little-endian float32 and colours are RGBA bytes. Packing
-tests deliberately use coincident placements to exercise a common layer; that
-fixture is not a physical detector overlap check.
+The chunk tests decode the v1/v2/v4 baked and v3/v5 instanced protocols
+independently of the production header constant. Baked formats use `<8s6I>`;
+instanced formats use `<8s8I>` followed by a mesh table. Formats v4/v5 append
+one edge-mask byte per baked/unique-mesh vertex after the IDs or positions,
+respectively. Position triples are little-endian float32 and colours are RGBA
+bytes. Packing tests deliberately use coincident placements to exercise a common
+layer; that fixture is not a physical detector overlap check.
 
 ## Regressions for known limitations
 

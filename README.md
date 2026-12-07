@@ -65,7 +65,7 @@ destination. `python -m gdml_inspector` supports the same options as the main CL
 | Clipping: shader-based phi wedge (keep/remove) plus x/y/z planes, slabs and an arbitrary plane; open (uncapped) cuts | Yes | Yes |
 | Material toggles, scoped literal search, exclude, solid-type filter, invert | Yes | Yes (from metadata, no chunk fetch; needs a v2 export) |
 | Depth-correct click picking, highlight and placement inspector | Yes | Yes (needs a v2 export) |
-| Wireframe overlay and light/dark theme | Yes | Yes |
+| Feature-edge or all-triangle wireframe and light/dark theme | Yes | Yes (lazy feature edges need a v4/v5 export; older exports show all edges) |
 | Perspective/orthographic projection, scale bar, fit all/selection | Yes | Yes |
 | PNG screenshot at an explicit size (scale bar, caption, legend, transparent background) | Yes | Yes |
 | Order-independent transparency for overlapping translucent surfaces | Yes | Yes |

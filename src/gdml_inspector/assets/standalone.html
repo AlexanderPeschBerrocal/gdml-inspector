@@ -112,6 +112,7 @@ input[type=checkbox] { width: auto; }
   <label title="Blends translucent surfaces without regard to draw order (weighted blended OIT); off draws them in file order"><input id="oit" type="checkbox" checked> Order-independent transparency</label>
   <div id="oitNote" class="muted"></div>
   <label><input id="wireframe" type="checkbox"> Wireframe overlay</label>
+  <label>Wireframe edges<select id="wireframeMode"><option value="feature">Feature edges (30°)</option><option value="all">All triangle edges</option></select></label>
   <label><input id="coordinateAxes" type="checkbox" checked> Coordinate axes</label>
   <div class="axis-key"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span></div>
   <label><input id="darkMode" type="checkbox"> Dark mode</label>
@@ -508,34 +509,44 @@ function updateAxisLabels(mvp, enabled) {
 function buildWireBuffers() {
   if (wireBuffers) return wireBuffers;
   const triCount = positions.length / 9;
-  const linePositions = new Float32Array(triCount * 18);
-  const lineColors = new Float32Array(triCount * 24);
-  const lineIds = new Uint32Array(triCount * 6);
-  const lineVisible = new Float32Array(triCount * 6);
+  const maxLines = triCount * 3;
+  const linePositions = new Float32Array(maxLines * 6);
+  const lineColors = new Float32Array(maxLines * 8);
+  const lineIds = new Uint32Array(maxLines * 2);
+  const lineVisible = new Float32Array(maxLines * 2);
+  const masks = SCENE.featureEdges ? Uint8Array.from(atob(SCENE.featureEdges), ch => ch.charCodeAt(0)) : null;
+  const allEdges = document.getElementById('wireframeMode').value === 'all';
   let p = 0, c = 0, n = 0;
   for (let i = 0; i < positions.length; i += 9) {
     const objId = ids[i / 3];
-    const edges = [0,1, 1,2, 2,0];
-    for (let e = 0; e < edges.length; e++) {
-      const v = i + edges[e] * 3;
+    const mask = allEdges || !masks ? 7 : masks[i / 9];
+    const edges = [[0,1,1],[1,2,2],[2,0,4]];
+    for (const [a, b, bit] of edges) {
+      if (!(mask & bit)) continue;
+      const v = i + a * 3, w = i + b * 3;
       linePositions[p++] = positions[v];
       linePositions[p++] = positions[v + 1];
       linePositions[p++] = positions[v + 2];
-      if (themeIsDark()) { lineColors[c++] = 1; lineColors[c++] = 1; lineColors[c++] = 1; lineColors[c++] = 0.42; }
-      else { lineColors[c++] = 0.02; lineColors[c++] = 0.04; lineColors[c++] = 0.08; lineColors[c++] = 0.35; }
-      lineIds[n] = objId;
-      lineVisible[n] = objectVisible[objId];
-      n++;
+      linePositions[p++] = positions[w];
+      linePositions[p++] = positions[w + 1];
+      linePositions[p++] = positions[w + 2];
+      const color=themeIsDark() ? [1,1,1,0.42] : [0.02,0.04,0.08,0.35];
+      lineColors.set([...color,...color], c); c += 8;
+      lineIds[n] = lineIds[n+1] = objId;
+      lineVisible[n] = lineVisible[n+1] = objectVisible[objId];
+      n += 2;
     }
   }
+  const usedPositions=linePositions.subarray(0,p), usedColors=lineColors.subarray(0,c);
+  const usedIds=lineIds.subarray(0,n), usedVisible=lineVisible.subarray(0,n);
   wireBuffers = {
-    positions: linePositions,
-    colors: lineColors,
-    ids: lineIds,
-    visible: lineVisible,
-    posBuf: makeBuffer(linePositions, gl.STATIC_DRAW),
-    colBuf: makeBuffer(lineColors),
-    visBuf: makeBuffer(lineVisible),
+    positions: usedPositions,
+    colors: usedColors,
+    ids: usedIds,
+    visible: usedVisible,
+    posBuf: makeBuffer(usedPositions, gl.STATIC_DRAW),
+    colBuf: makeBuffer(usedColors),
+    visBuf: makeBuffer(usedVisible),
     // The wireframe overlay never highlights the selected object itself
     // (only the main surface tints); this buffer stays all-zero so the
     // shared a_highlight attribute has a correctly-sized source to read.
@@ -661,6 +672,10 @@ document.getElementById('viewXZNeg').onclick = () => setCamera(0, -Math.PI/2, [0
 document.getElementById('viewYZPos').onclick = () => setCamera(Math.PI/2, 0, [0,0,1]);
 document.getElementById('viewYZNeg').onclick = () => setCamera(-Math.PI/2, 0, [0,0,1]);
 document.getElementById('wireframe').addEventListener('change', () => { if (document.getElementById('wireframe').checked) buildWireBuffers(); });
+document.getElementById('wireframeMode').addEventListener('change', () => {
+  if (wireBuffers) for (const key of ['posBuf','colBuf','visBuf','highlightBuf']) gl.deleteBuffer(wireBuffers[key]);
+  wireBuffers=null; if (document.getElementById('wireframe').checked) buildWireBuffers();
+});
 document.getElementById('darkMode').addEventListener('change', e => {
   document.body.classList.toggle('dark', e.target.checked);
   updateWireColors();
@@ -841,6 +856,7 @@ function captureViewSections() {
       oit: document.getElementById('oit').checked,
       opacity: +input('opacity').value,
       wireframe: input('wireframe').checked,
+      wireframeMode: input('wireframeMode').value,
       axes: input('coordinateAxes').checked,
       theme: document.body.classList.contains('dark') ? 'dark' : 'light',
     },
@@ -867,6 +883,7 @@ async function applyViewSections(state, report) {
     if (d.oit !== undefined) input('oit').checked = d.oit && oit.supported;
     if (d.opacity !== undefined) { input('opacity').value = d.opacity; fire('opacity', 'input'); }
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe; fire('wireframe', 'change'); }
+    if (d.wireframeMode !== undefined) { input('wireframeMode').value = d.wireframeMode; fire('wireframeMode', 'change'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
     if (d.theme !== undefined) { input('darkMode').checked = d.theme === 'dark'; fire('darkMode', 'change'); }
     if (d.background !== undefined) { presentation.set(d.background); presentationChanged(); }
