@@ -665,8 +665,9 @@ object.
   reason on hover and a **Retry** button, "Retry failed chunks" retries all, and
   other layers carry on. A retry bypasses the HTTP cache so a bad cached
   response is not served again.
-- Memory accounting: the "GPU buffers (est.)" tile counts 21 bytes per vertex
-  of a baked chunk (position 12, colour 4, object id 4, visibility 1) and the
+- Memory accounting: the "GPU buffers (est.)" tile counts 22 bytes per vertex
+  of a baked chunk (position 12, colour 4, object id 4, visibility 1,
+  feature-edge mask 1) and the
   meshes plus 53 bytes per placement of an instanced one; the browser also
   keeps a private copy of each loaded chunk's ids (4 bytes per vertex).
 - "GPU budget (MiB)" (0 = unlimited) evicts hidden-but-loaded layers, least

@@ -358,16 +358,16 @@ def test_gpu_estimate_matches_the_loaded_buffers(watched_page, served, lazy_scen
     page = open_lazy(watched_page, served, lazy_scene_dir)
     page.click("#loadAll")
     page.wait_for_function("Object.values(states).every(s => s.loaded)")
-    # A baked chunk costs 21 bytes per vertex; an instanced chunk its meshes
+    # A baked chunk costs 22 bytes per vertex; an instanced chunk its meshes
     # plus 53 bytes per instance, which is less than baking every instance.
     rows = page.evaluate(
         "Object.values(states).map(s => [s.buffers.kind, s.buffers.count, s.buffers.gpuBytes])"
     )
     for kind, vertices, gpu in rows:
         if kind == "baked":
-            assert gpu == vertices * 21
+            assert gpu == vertices * 22
         else:
-            assert 0 < gpu < vertices * 21
+            assert 0 < gpu < vertices * 22
     assert page.evaluate("gpuBytes()") == sum(gpu for _k, _v, gpu in rows)
     assert page.inner_text("#loadedGpu").split()[0] != "0"
 
