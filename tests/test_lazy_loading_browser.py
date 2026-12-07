@@ -208,8 +208,8 @@ def test_rapid_toggling_never_leaks_buffers_or_leaves_hidden_geometry_loaded(
     for selected, loaded, visible in snapshot:
         assert loaded == selected == visible
     loaded_chunks = sum(1 for _s, loaded, _v in snapshot if loaded)
-    # Four buffers per loaded chunk: position, colour, id and visibility.
-    assert live_buffers(page) == baseline + 4 * loaded_chunks
+    # Five buffers per loaded chunk: position, colour, id, edge flags and visibility.
+    assert live_buffers(page) == baseline + 5 * loaded_chunks
     for key in KEYS:
         page.evaluate(f"setLayer({json.dumps(key)}, false)")
     wait_idle(page)
@@ -358,16 +358,16 @@ def test_gpu_estimate_matches_the_loaded_buffers(watched_page, served, lazy_scen
     page = open_lazy(watched_page, served, lazy_scene_dir)
     page.click("#loadAll")
     page.wait_for_function("Object.values(states).every(s => s.loaded)")
-    # A baked chunk costs 21 bytes per vertex; an instanced chunk its meshes
+    # A baked chunk costs 22 bytes per vertex; an instanced chunk its meshes
     # plus 53 bytes per instance, which is less than baking every instance.
     rows = page.evaluate(
         "Object.values(states).map(s => [s.buffers.kind, s.buffers.count, s.buffers.gpuBytes])"
     )
     for kind, vertices, gpu in rows:
         if kind == "baked":
-            assert gpu == vertices * 21
+            assert gpu == vertices * 22
         else:
-            assert 0 < gpu < vertices * 21
+            assert 0 < gpu < vertices * 22
     assert page.evaluate("gpuBytes()") == sum(gpu for _k, _v, gpu in rows)
     assert page.inner_text("#loadedGpu").split()[0] != "0"
 

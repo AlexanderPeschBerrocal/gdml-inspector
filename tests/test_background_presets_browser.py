@@ -15,6 +15,17 @@ PRESETS = {
     "wireframe": {"opacity": 100, "wireframe": True, "fill": False, "oit": False},
 }
 
+_PIXEL_NEIGHBORHOOD = """point => {
+  if (typeof drawFrame === 'function') drawFrame(); else render();
+  const m=cameraMvp(), [x,y,z]=point;
+  const w=m[3]*x+m[7]*y+m[11]*z+m[15];
+  const px=Math.floor(((m[0]*x+m[4]*y+m[8]*z+m[12])/w*.5+.5)*canvas.width);
+  const py=Math.floor(((m[1]*x+m[5]*y+m[9]*z+m[13])/w*.5+.5)*canvas.height);
+  const colors=new Uint8Array(3*3*4);
+  gl.readPixels(px-1,py-1,3,3,gl.RGBA,gl.UNSIGNED_BYTE,colors);
+  return [...colors];
+}"""
+
 
 def preset(page, name):
     page.select_option("#presentationPreset", name)
@@ -26,6 +37,29 @@ def inspection_state(page):
     return page.evaluate(
         "(() => { const s = saveViewState(); return {camera:s.camera, projection:s.projection, clipping:s.clipping, filters:s.filters, hierarchy:s.hierarchy, background:s.display.background}; })()"
     )
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_feature_edges_omit_face_diagonals_and_all_mode_restores_them(
+    watched_page, served, request, kind
+):
+    page = open_scene(watched_page.page, served, request, kind)
+    page.evaluate(
+        "viewCenter=[0,0,100]; dist=30; yaw=0.35; pitch=0.15; panX=panY=0; if (typeof requestRender==='function') requestRender()"
+    )
+    # Sample the front face itself. In the angled view, an interior point at
+    # z=100 projects away from the face and its diagonal.
+    fill_diagonal = page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 103])
+    fill_crease = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 103])
+    page.check("#wireframe")
+    next_frames(page)
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 103]) == fill_diagonal
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 103]) != fill_crease
+    page.select_option("#wireframeMode", "all")
+    next_frames(page)
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 103]) != fill_diagonal
+    assert page.evaluate("gl.getError()") == 0
+    watched_page.assert_clean()
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -48,9 +82,11 @@ def test_presets_change_pixels_and_preserve_inspection_state(
     page.evaluate("applyAppearance()")
     before = inspection_state(page)
     preset(page, name)
+    page.select_option("#wireframeMode", "all")
     assert inspection_state(page) == before
     state = page.evaluate("saveViewState()")
     assert state["display"]["preset"] == name
+    assert state["display"]["wireframeMode"] == "all"
     for key, value in PRESETS[name].items():
         assert state["display"][key] == value
     assert state["appearance"]["placements"] == []
@@ -60,7 +96,7 @@ def test_presets_change_pixels_and_preserve_inspection_state(
     inside = page.evaluate(PIXEL, [5, -5, 100])
     if name == "wireframe":
         assert inside == empty
-        assert page.evaluate(PIXEL, [0, 0, 100]) != empty
+        assert page.evaluate(PIXEL, [10, 0, 100]) != empty
         (width, height, channels, rows), _ = take(page, tmp_path, background="theme")
         x, y = output_pixel(page, [5, -5, 100], width, height)
         assert pixel(rows, channels, x, y)[:3] == pytest.approx(empty[:3], abs=1)
@@ -81,12 +117,13 @@ def test_presets_round_trip_across_viewers_and_manual_edits_are_custom(
 ):
     page = open_scene(watched_page.page, served, request, source)
     preset(page, name)
+    page.select_option("#wireframeMode", "all")
     state = page.evaluate("saveViewState()")
     page = open_scene(page, served, request, target)
     report = page.evaluate("state => loadViewState(state, 'preset')", state)
     assert report["errors"] == []
     restored = page.evaluate("saveViewState()")
-    for field in ["fill", "preset", "oit", "wireframe", "opacity"]:
+    for field in ["fill", "preset", "oit", "wireframe", "wireframeMode", "opacity"]:
         assert restored["display"][field] == state["display"][field]
     assert restored["appearance"] == state["appearance"]
     assert page.input_value("#presentationPreset") == name

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import base64
 import hashlib
 import math
 import operator
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from . import __version__
+from .feature_edges import feature_edge_masks
 
 if TYPE_CHECKING:
     from typing_extensions import NotRequired
@@ -657,6 +659,7 @@ class Scene:
     positions: list[float] = field(default_factory=list)
     colors: list[int] = field(default_factory=list)
     ids: list[int] = field(default_factory=list)
+    feature_edges: bytearray = field(default_factory=bytearray)
     objects: list[ObjectDict] = field(default_factory=list)
     diagnostics: dict[tuple[str, str, str], Diagnostic] = field(default_factory=dict)
     bbox_min: list[float] = field(default_factory=lambda: [float("inf")] * 3)
@@ -763,6 +766,7 @@ class SceneDict(TypedDict):
     positions: list[float]
     colors: list[int]
     ids: list[int]
+    featureEdges: str
     objects: list[ObjectDict]
 
 
@@ -798,6 +802,7 @@ class GDMLSceneBuilder:
         self.constants: dict[str, float] = {"pi": math.pi}
         self.world = ""
         self.mesh_cache: dict[str, tuple[list[Triangle], str]] = {}
+        self.feature_edge_cache: dict[str, bytes] = {}
         # Set when add_volume() rejects an object that would break the object
         # or vertex budget; traversal then stops (see _admit_object()).
         self.budget_stop: dict[str, object] | None = None
@@ -1056,6 +1061,11 @@ class GDMLSceneBuilder:
             return
         obj_id = len(self.scene.objects)
         rgba = color_for_material(volume.material)
+        edge_masks = self.feature_edge_cache.get(volume.solid)
+        if edge_masks is None:
+            edge_masks = feature_edge_masks(tris)
+            self.feature_edge_cache[volume.solid] = edge_masks
+        self.scene.feature_edges.extend(edge_masks)
         first = len(self.scene.positions) // 3
         lo = [float("inf")] * 3
         hi = [float("-inf")] * 3
@@ -1346,5 +1356,6 @@ class GDMLSceneBuilder:
             "positions": self.scene.positions,
             "colors": self.scene.colors,
             "ids": self.scene.ids,
+            "featureEdges": base64.b64encode(self.scene.feature_edges).decode("ascii"),
             "objects": self.scene.objects,
         }

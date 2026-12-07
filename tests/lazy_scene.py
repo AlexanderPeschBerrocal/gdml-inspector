@@ -1,9 +1,11 @@
 """Shared scene and helpers for the lazy-viewer browser tests."""
 
+import hashlib
 import json
 import re
 import shutil
 import struct
+from urllib.parse import unquote
 
 from .browser_helpers import VIEWPORT, next_frames
 
@@ -152,8 +154,52 @@ def downgrade_to_v1(export):
     manifest = json.loads(match.group(1))
     manifest.pop("placements")
     manifest.pop("chunkFormat")
+    manifest.pop("featureEdges", None)
     for entry in manifest["chunks"]:
         entry.pop("sha256", None)
+    html.write_text(
+        text[: match.start(1)] + json.dumps(manifest) + text[match.end(1) :],
+        encoding="utf-8",
+    )
+
+
+def downgrade_to_v3(export):
+    """Strip v5 edge masks and rewrite an all-instanced export as v3."""
+    for chunk in export.glob("*.assets/*.bin"):
+        data = chunk.read_bytes()
+        magic, version, meshes, instances, vertices, pos, mat, ids, end = struct.unpack(
+            "<8s8I", data[:40]
+        )
+        assert version == 5
+        old_mat = pos + vertices * 12
+        old_ids = old_mat + instances * 48
+        body = data[:old_mat] + data[mat:ids] + data[ids:end]
+        chunk.write_bytes(
+            struct.pack(
+                "<8s8I",
+                magic,
+                3,
+                meshes,
+                instances,
+                vertices,
+                pos,
+                old_mat,
+                old_ids,
+                len(body),
+            )
+            + body[40:]
+        )
+    html = export / "v.html"
+    text = html.read_text(encoding="utf-8")
+    match = re.search(r"const MANIFEST = (.*?);\nconst canvas = ", text, re.DOTALL)
+    manifest = json.loads(match.group(1))
+    manifest["chunkFormat"] = 3
+    manifest.pop("featureEdges", None)
+    for entry in manifest["chunks"]:
+        path = export / unquote(entry["url"])
+        data = path.read_bytes()
+        entry["sha256"] = hashlib.sha256(data).hexdigest()
+        entry["bytes"] = len(data)
     html.write_text(
         text[: match.start(1)] + json.dumps(manifest) + text[match.end(1) :],
         encoding="utf-8",

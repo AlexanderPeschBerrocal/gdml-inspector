@@ -198,9 +198,9 @@ def test_instanced_chunks_use_less_gpu_memory_and_free_every_buffer(
         "Object.values(states).reduce((n, s) => n + s.buffers.count, 0)"
     )
     baked_page = open_scene(watched_page, served, lazy_scene_baked_dir)
-    assert baked_page.evaluate("gpuBytes()") == logical * 21
+    assert baked_page.evaluate("gpuBytes()") == logical * 22
     assert inst_gpu > 0
-    # Buffers: position, matrices, ids, visibility per instanced chunk.
+    # Buffers: position, matrices, ids, edge flags and visibility per chunk.
     page = watched_page.page
     page.goto(f"{served(lazy_scene_instanced_dir)}/v.html")
     page.wait_for_selector("input[data-layer-key]")
@@ -209,7 +209,7 @@ def test_instanced_chunks_use_less_gpu_memory_and_free_every_buffer(
     page.click("#loadAll")
     page.wait_for_function("Object.values(states).every(s => s.loaded)")
     chunks = page.evaluate("MANIFEST.chunks.length")
-    assert page.evaluate("window.__live.size") == baseline + 4 * chunks
+    assert page.evaluate("window.__live.size") == baseline + 5 * chunks
     page.click("#hideAll")
     page.wait_for_function("Object.values(states).every(s => !s.loaded)")
     assert page.evaluate("window.__live.size") == baseline

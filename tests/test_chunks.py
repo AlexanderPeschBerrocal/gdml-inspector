@@ -50,7 +50,16 @@ def test_lazy_export_chunk_contents_and_reuse(tmp_path, monkeypatch, example_gdm
     args = [str(example_gdml), "--backend", "python", "--out", str(output)]
     assert (
         cli.main(
-            ["--lazy", *args, "--chunk-vertices", "600", "--default-load", "Tracker"]
+            [
+                "--lazy",
+                *args,
+                "--chunk-vertices",
+                "600",
+                "--default-load",
+                "Tracker",
+                "--instancing",
+                "off",
+            ]
         )
         == 0
     )
@@ -58,7 +67,7 @@ def test_lazy_export_chunk_contents_and_reuse(tmp_path, monkeypatch, example_gdm
     assert manifest["objects"] == 5
     assert manifest["defaultLoad"] == ["Tracker"]
     assert manifest["chunks"]
-    assert manifest["chunkFormat"] == 2
+    assert manifest["chunkFormat"] == 4 and manifest["featureEdges"] is True
     before = {}
     seen_ids = set()
     for chunk in manifest["chunks"]:
@@ -67,14 +76,20 @@ def test_lazy_export_chunk_contents_and_reuse(tmp_path, monkeypatch, example_gdm
         magic, version, count, positions, colors, id_start, total = struct.unpack_from(
             "<8s6I", binary
         )
-        assert magic == b"GDMLCHN1" and version == 2
+        assert magic == b"GDMLCHN1" and version == 4
         assert count == chunk["vertices"]
         assert positions == 32
         assert colors - positions == count * 3 * 4
         assert id_start - colors == count * 4
-        assert total - id_start == count * 4  # one uint32 object id per vertex
+        assert total - id_start == count * 5  # uint32 object id + one edge mask
         assert total == len(binary) == chunk["bytes"]
         ids = struct.unpack_from(f"<{count}I", binary, id_start)
+        edge_masks = binary[id_start + count * 4 :]
+        assert len(edge_masks) == count
+        assert all(
+            edge_masks[i] == edge_masks[i + 1] == edge_masks[i + 2]
+            for i in range(0, count, 3)
+        )
         assert all(value >= 1 for value in ids), "0 is reserved for 'no object'"
         # The three vertices of a triangle, and every vertex of an object,
         # share one id, and an object's vertices are contiguous in its chunk.

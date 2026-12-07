@@ -37,8 +37,9 @@ decide when to stop and how to report it, since lazy's vertices never touch
 `self.scene` and so can't be counted the same way. `diff`'s builders
 specialise only `add_volume()`/`to_dict()`, to additionally record each
 object's placement matrix and a solids-by-ref parameter table; they inherit
-the shared walk unchanged. Lazy chunks come in two layouts: baked (format v1/v2, world-space triangles)
-and instanced (format v3: distinct meshes plus per-placement matrices and ids).
+the shared walk unchanged. Lazy chunks come in two layouts: baked (formats
+v1/v2/v4, world-space triangles) and instanced (formats v3/v5: distinct meshes
+plus per-placement matrices and ids; v4/v5 add feature-edge masks).
 `encode_chunk()` picks one per chunk from the `--instancing` mode; the builder
 keeps both descriptions of each chunk until the part is closed (full, or released
 early by `--memory-budget`), when its bytes are written to a spill directory and
@@ -58,8 +59,12 @@ Preset definitions reset opacity overrides while retaining colours; adapters
 apply them to the shared appearance model. Fill is skipped in standalone and
 selected by a fragment uniform in lazy rendering, which discards face interiors
 while retaining barycentric edge fragments. Picking remains a separate surface
-pass in both modes. Both fill shaders accept
-highlight ink as a uniform; wireframe ink reads the same model. Screenshot clear
+pass in both modes. The feature-edge classifier runs once per solid from shared
+mesh edges and face-normal angles; both viewers also retain an all-triangle-edges
+mode. Standalone embeds packed masks, while lazy chunk formats v4/v5 append one
+mask byte per vertex. Older lazy formats remain readable and fall back to all
+edges. Both fill shaders accept highlight ink as a uniform; wireframe ink reads
+the same model. Screenshot clear
 colour and foreground contrast are separate so transparent alpha recovery keeps
 identical foreground colours on its black/white passes.
 
