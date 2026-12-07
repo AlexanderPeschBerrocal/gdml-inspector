@@ -176,7 +176,16 @@ def downgrade_to_v3(export):
         body = data[:old_mat] + data[mat:ids] + data[ids:end]
         chunk.write_bytes(
             struct.pack(
-                "<8s8I", magic, 3, meshes, instances, vertices, pos, old_mat, old_ids, len(body)
+                "<8s8I",
+                magic,
+                3,
+                meshes,
+                instances,
+                vertices,
+                pos,
+                old_mat,
+                old_ids,
+                len(body),
             )
             + body[40:]
         )
