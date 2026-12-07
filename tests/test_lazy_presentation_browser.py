@@ -62,6 +62,10 @@ def pixel(page, point):
     return page.evaluate(_PIXEL_AT, point)
 
 
+def brightness(colors):
+    return sum(value for index, value in enumerate(colors) if index % 4 != 3)
+
+
 def set_wireframe(page, on):
     page.set_checked("#wireframe", on)
     next_frames(page)
@@ -188,17 +192,18 @@ def test_dark_mode_changes_the_page_and_the_canvas_background(
 
 def test_the_wire_colour_follows_the_theme(watched_page, served, lazy_scene_baked_dir):
     page = open_scene(watched_page, served, lazy_scene_baked_dir)
+    page.evaluate("yaw = 0.35; pitch = 0.15; requestRender()")
     set_wireframe(page, True)
     page.uncheck("#darkMode")
     next_frames(page)
-    light_fill = pixel(page, FRONT_OFF_EDGE)
-    light_edge = pixel(page, FRONT_SOLID_EDGE)
-    assert sum(light_edge[:3]) < sum(light_fill[:3])  # dark lines on a light theme
+    light_fill = page.evaluate(_PIXEL_NEIGHBORHOOD, [5, -5, 103])
+    light_edge = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 103])
+    assert brightness(light_edge) < brightness(light_fill)  # dark ink on light fill
     page.check("#darkMode")
     next_frames(page)
-    dark_fill = pixel(page, FRONT_OFF_EDGE)
-    dark_edge = pixel(page, FRONT_SOLID_EDGE)
-    assert sum(dark_edge[:3]) > sum(dark_fill[:3])  # light lines on a dark theme
+    dark_fill = page.evaluate(_PIXEL_NEIGHBORHOOD, [5, -5, 103])
+    dark_edge = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 103])
+    assert brightness(dark_edge) > brightness(dark_fill)  # light ink on dark fill
 
 
 def test_saved_views_round_trip_wireframe_and_theme_without_ignoring_them(
