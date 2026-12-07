@@ -22,6 +22,16 @@ _PIXEL_AT = """([wx, wy, wz]) => {
   gl.readPixels(Math.floor((tx/tw*0.5+0.5)*canvas.width), Math.floor((ty/tw*0.5+0.5)*canvas.height), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   return Array.from(px);
 }"""
+_PIXEL_NEIGHBORHOOD = """([wx, wy, wz]) => {
+  render();
+  const m=cameraMvp();
+  const tw=m[3]*wx+m[7]*wy+m[11]*wz+m[15];
+  const px=Math.floor(((m[0]*wx+m[4]*wy+m[8]*wz+m[12])/tw*.5+.5)*canvas.width);
+  const py=Math.floor(((m[1]*wx+m[5]*wy+m[9]*wz+m[13])/tw*.5+.5)*canvas.height);
+  const colors=new Uint8Array(3*3*4);
+  gl.readPixels(px-1,py-1,3,3,gl.RGBA,gl.UNSIGNED_BYTE,colors);
+  return [...colors];
+}"""
 _CORNER = """() => { render(); const p = new Uint8Array(4); gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); return Array.from(p); }"""
 
 FRONT_CENTRE = [0, 0, 100]  # on the diagonal of the front box's face
@@ -67,17 +77,22 @@ def test_wireframe_draws_triangle_edges_over_the_fill(
     page = open_scene(
         watched_page, served, request.getfixturevalue(fixture), expand=expand
     )
-    fill_centre, fill_off = pixel(page, FRONT_CENTRE), pixel(page, FRONT_OFF_EDGE)
-    fill_solid_edge = pixel(page, FRONT_SOLID_EDGE)
+    # View the front/right crease away from the silhouette, and sample the
+    # actual front face so pixel coverage is stable under perspective.
+    page.evaluate("yaw = 0.35; pitch = 0.15; requestRender()")
+    centre, off_edge, solid_edge = [0, 0, 103], [5, -5, 103], [10, 0, 103]
+    fill_centre = page.evaluate(_PIXEL_NEIGHBORHOOD, centre)
+    fill_off = page.evaluate(_PIXEL_NEIGHBORHOOD, off_edge)
+    fill_solid_edge = page.evaluate(_PIXEL_NEIGHBORHOOD, solid_edge)
     set_wireframe(page, True)
-    assert pixel(page, FRONT_CENTRE) == fill_centre  # feature mode omits the diagonal
-    assert pixel(page, FRONT_SOLID_EDGE) != fill_solid_edge
-    assert pixel(page, FRONT_OFF_EDGE) == fill_off  # the face interior is untouched
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, centre) == fill_centre
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, solid_edge) != fill_solid_edge
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, off_edge) == fill_off
     page.select_option("#wireframeMode", "all")
     next_frames(page)
-    assert pixel(page, FRONT_CENTRE) != fill_centre
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, centre) != fill_centre
     set_wireframe(page, False)
-    assert pixel(page, FRONT_CENTRE) == fill_centre
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, centre) == fill_centre
     assert watched_page.problems == []
 
 
