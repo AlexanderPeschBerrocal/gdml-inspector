@@ -555,11 +555,11 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
             ),
         )
         start, delta = angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
-        tris: list[Triangle] = []
+        torus_tris: list[Triangle] = []
         swept: dict[float, list[list[Vec3]]] = {}
         # Outer and inner swept surfaces, with end caps for partial toruses.
         for radius, reverse in ((rmax, False), *([(rmin, True)] if rmin > 0 else [])):
-            grid = [
+            torus_grid = [
                 [
                     (
                         (major + radius * math.cos(2 * math.pi * j / nphi))
@@ -572,21 +572,21 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
                 ]
                 for i in range(ntheta + 1)
             ]
-            swept[radius] = grid
+            swept[radius] = torus_grid
             for i in range(ntheta):
                 for j in range(nphi):
                     quad = (
-                        grid[i][j],
-                        grid[i][j + 1],
-                        grid[i + 1][j + 1],
-                        grid[i + 1][j],
+                        torus_grid[i][j],
+                        torus_grid[i][j + 1],
+                        torus_grid[i + 1][j + 1],
+                        torus_grid[i + 1][j],
                     )
-                    add_quad(tris, *(quad[::-1] if reverse else quad))
+                    add_quad(torus_tris, *(quad[::-1] if reverse else quad))
         if abs(delta) < 2 * math.pi * 0.999:
-            outer = swept[rmax]
-            inner = swept.get(rmin) if rmin > 0 else None
+            outer_grid = swept[rmax]
+            inner_grid = swept.get(rmin) if rmin > 0 else None
             for end in (0, ntheta):
-                if inner is None:
+                if inner_grid is None:
                     center = (
                         major * math.cos(start + delta * end / ntheta),
                         major * math.sin(start + delta * end / ntheta),
@@ -594,19 +594,32 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
                     )
                     for j in range(nphi):
                         if end == 0:
-                            add_tri(tris, center, outer[end][j], outer[end][j + 1])
+                            add_tri(
+                                torus_tris,
+                                center,
+                                outer_grid[end][j],
+                                outer_grid[end][j + 1],
+                            )
                         else:
-                            add_tri(tris, center, outer[end][j + 1], outer[end][j])
+                            add_tri(
+                                torus_tris,
+                                center,
+                                outer_grid[end][j + 1],
+                                outer_grid[end][j],
+                            )
                 else:
                     for j in range(nphi):
-                        quad = (
-                            inner[end][j],
-                            outer[end][j],
-                            outer[end][j + 1],
-                            inner[end][j + 1],
+                        torus_quad = (
+                            inner_grid[end][j],
+                            outer_grid[end][j],
+                            outer_grid[end][j + 1],
+                            inner_grid[end][j + 1],
                         )
-                        add_quad(tris, *(quad if end == 0 else quad[::-1]))
-        return tris
+                        add_quad(
+                            torus_tris,
+                            *(torus_quad if end == 0 else torus_quad[::-1]),
+                        )
+        return torus_tris
     if kind == "trd":
         dz = length(attrs, "z") / 2
         x1, x2 = length(attrs, "x1") / 2, length(attrs, "x2") / 2
