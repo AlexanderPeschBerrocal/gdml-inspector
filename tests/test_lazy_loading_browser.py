@@ -208,8 +208,8 @@ def test_rapid_toggling_never_leaks_buffers_or_leaves_hidden_geometry_loaded(
     for selected, loaded, visible in snapshot:
         assert loaded == selected == visible
     loaded_chunks = sum(1 for _s, loaded, _v in snapshot if loaded)
-    # Four buffers per loaded chunk: position, colour, id and visibility.
-    assert live_buffers(page) == baseline + 4 * loaded_chunks
+    # Five buffers per loaded chunk: position, colour, id, edge flags and visibility.
+    assert live_buffers(page) == baseline + 5 * loaded_chunks
     for key in KEYS:
         page.evaluate(f"setLayer({json.dumps(key)}, false)")
     wait_idle(page)
