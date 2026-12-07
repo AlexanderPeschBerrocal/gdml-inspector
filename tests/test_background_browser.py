@@ -60,6 +60,8 @@ def test_wireframe_and_highlight_contrast_against_custom_background(
     )
     next_frames(page)
     plain = page.evaluate(PIXEL, [10, 0, 100])
+    # This test checks wireframe ink contrast, independent of edge filtering.
+    page.select_option("#wireframeMode", "all")
     page.check("#wireframe")
     next_frames(page)
     edged = page.evaluate(PIXEL, [10, 0, 100])
