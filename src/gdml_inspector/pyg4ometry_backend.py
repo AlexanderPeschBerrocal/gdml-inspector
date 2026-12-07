@@ -431,17 +431,33 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             ) from exc
 
         try:
-            reader = pyg4_gdml.Reader(
-                str(self.gdml), reduceNISTMaterialsToPredefined=True
+            try:
+                reader = pyg4_gdml.Reader(
+                    str(self.gdml), reduceNISTMaterialsToPredefined=True
+                )
+            except TypeError:
+                reader = pyg4_gdml.Reader(str(self.gdml))
+            registry = reader.getRegistry()
+            solid_dict = getattr(registry, "solidDict", None)
+            if solid_dict is None:
+                raise RuntimeError(
+                    "Could not find pyg4ometry registry.solidDict after reading GDML."
+                )
+        except Exception as exc:
+            self.pyg4ometry_read_error = exc
+            self.pyg4ometry_solids = {}
+            self.scene.diagnose(
+                "pyg4ometry-fallback",
+                "warning",
+                "backend",
+                "GDML",
+                f"pyg4ometry could not read {self.gdml.name} "
+                f"({type(exc).__name__}: {exc}); using the Python solid mesher "
+                "where supported.",
+                identifier=self.gdml.name,
+                backend="pyg4ometry",
             )
-        except TypeError:
-            reader = pyg4_gdml.Reader(str(self.gdml))
-        registry = reader.getRegistry()
-        solid_dict = getattr(registry, "solidDict", None)
-        if solid_dict is None:
-            raise RuntimeError(
-                "Could not find pyg4ometry registry.solidDict after reading GDML."
-            )
+            return
         self.pyg4ometry_solids = solid_dict
 
     def _diagnose_fallback(self, ref: str, message: str) -> None:
@@ -458,6 +474,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
     def solid_mesh(
         self, ref: str, depth: int = 0, ancestors: frozenset[str] = frozenset()
     ) -> tuple[list[Triangle], str]:
+        if getattr(self, "pyg4ometry_read_error", None) is not None:
+            return super().solid_mesh(ref, depth, ancestors)
         key = f"pyg4ometry:{ref}"
         if key in self.mesh_cache:
             return self.mesh_cache[key]

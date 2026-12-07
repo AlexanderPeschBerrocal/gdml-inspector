@@ -103,3 +103,100 @@ def test_degenerate_triangles_are_not_added():
 @pytest.mark.parametrize("z", [0, -1])
 def test_nonpositive_tube_length_produces_no_triangles(z):
     assert mesh(f'<tube rmin="0" rmax="3" z="{z}" deltaphi="360" aunit="deg"/>') == []
+
+
+@pytest.mark.parametrize(
+    "kind,xml,expected",
+    [
+        (
+            "trd",
+            '<trd x1="2" x2="4" y1="6" y2="8" z="10" lunit="mm"/>',
+            [-2, -4, -5, 2, 4, 5],
+        ),
+        (
+            "trap",
+            '<trap x1="2" x2="2" x3="2" x4="2" y1="3" y2="3" z="5" dz="5" theta="0" phi="0" alpha1="0" alpha2="0" lunit="mm" aunit="deg"/>',
+            [-1, -3, -5, 1, 3, 5],
+        ),
+    ],
+)
+def test_trapezoid_family_has_finite_mesh_and_expected_bounds(kind, xml, expected):
+    triangles = mesh(xml)
+    assert_valid_triangles(triangles)
+    assert_closed_edges(triangles)
+    assert bounds(vertices(triangles)) == pytest.approx(expected)
+
+
+def test_polycone_connects_zplanes_and_closes_ends():
+    triangles = mesh(
+        '<polycone startphi="0" deltaphi="360" aunit="deg" lunit="mm"><zplane z="-2" rmin="0" rmax="2"/><zplane z="2" rmin="0" rmax="3"/></polycone>'
+    )
+    assert_valid_triangles(triangles)
+    assert_closed_edges(triangles)
+    assert bounds(vertices(triangles)) == pytest.approx([-3, -3, -2, 3, 3, 2])
+
+
+def test_polycone_inherits_parent_length_unit_for_zplanes():
+    triangles = mesh(
+        '<polycone lunit="cm" startphi="0" deltaphi="360" aunit="deg">'
+        '<zplane z="-2" rmin="0" rmax="2"/>'
+        '<zplane z="2" rmin="0" rmax="3"/>'
+        "</polycone>"
+    )
+    assert bounds(vertices(triangles)) == pytest.approx([-30, -30, -20, 30, 30, 20])
+
+
+def test_hollow_polycone_inner_wall_normals_point_into_the_cavity():
+    triangles = mesh(
+        '<polycone lunit="mm" startphi="0" deltaphi="360" aunit="deg">'
+        '<zplane z="-2" rmin="1" rmax="2"/>'
+        '<zplane z="2" rmin="1" rmax="2"/>'
+        "</polycone>"
+    )
+    inner_wall = []
+    for tri in triangles:
+        if not all(math.isclose(math.hypot(x, y), 1) for x, y, _ in tri):
+            continue
+        if len({z for _, _, z in tri}) == 1:
+            continue
+        a, b, c = tri
+        ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+        ac = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+        normal = (
+            ab[1] * ac[2] - ab[2] * ac[1],
+            ab[2] * ac[0] - ab[0] * ac[2],
+            ab[0] * ac[1] - ab[1] * ac[0],
+        )
+        center = tuple(sum(point[i] for point in tri) / 3 for i in range(3))
+        inner_wall.append(normal[0] * center[0] + normal[1] * center[1])
+    assert inner_wall
+    assert all(value < 0 for value in inner_wall)
+
+
+def test_polyhedra_uses_declared_side_count():
+    triangles = mesh(
+        '<polyhedra numsides="6" startphi="0" deltaphi="360" aunit="deg" lunit="mm"><zplane z="-1" rmin="0" rmax="2"/><zplane z="1" rmin="0" rmax="2"/></polyhedra>'
+    )
+    assert_valid_triangles(triangles)
+    assert_closed_edges(triangles)
+    assert len(triangles) < len(
+        mesh('<tube rmin="0" rmax="2" z="2" deltaphi="360" aunit="deg"/>')
+    )
+
+
+def test_torus_is_tessellated_with_expected_radial_bounds():
+    triangles = mesh(
+        '<torus rmin="1" rmax="2" rtor="5" startphi="0" deltaphi="360" aunit="deg" lunit="mm"/>'
+    )
+    assert_valid_triangles(triangles)
+    points = vertices(triangles)
+    assert max(math.hypot(x, y) for x, y, _ in points) == pytest.approx(7)
+    assert min(math.hypot(x, y) for x, y, _ in points) == pytest.approx(3)
+
+
+def test_partial_torus_closes_its_sector_faces():
+    triangles = mesh(
+        '<torus rmin="1" rmax="2" rtor="5" startphi="0" deltaphi="90" aunit="deg" lunit="mm"/>'
+    )
+    assert_valid_triangles(triangles)
+    assert_closed_edges(triangles)
