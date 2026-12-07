@@ -47,15 +47,17 @@ def test_feature_edges_omit_face_diagonals_and_all_mode_restores_them(
     page.evaluate(
         "viewCenter=[0,0,100]; dist=30; yaw=0.35; pitch=0.15; panX=panY=0; if (typeof requestRender==='function') requestRender()"
     )
-    fill_diagonal = page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100])
-    fill_crease = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 100])
+    # Sample the front face itself. In the angled view, an interior point at
+    # z=100 projects away from the face and its diagonal.
+    fill_diagonal = page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 103])
+    fill_crease = page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 103])
     page.check("#wireframe")
     next_frames(page)
-    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100]) == fill_diagonal
-    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 100]) != fill_crease
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 103]) == fill_diagonal
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [10, 0, 103]) != fill_crease
     page.select_option("#wireframeMode", "all")
     next_frames(page)
-    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 100]) != fill_diagonal
+    assert page.evaluate(_PIXEL_NEIGHBORHOOD, [0, 0, 103]) != fill_diagonal
     assert page.evaluate("gl.getError()") == 0
     watched_page.assert_clean()
 
