@@ -1,8 +1,8 @@
-# Inherited limitations
+# Current capabilities and limitations
 
-This release packages the existing COCOA viewers. It does not establish full
-GDML conformance. Inspect the warnings and compare important geometry against a
-trusted source before drawing conclusions from a rendered alignment; see
+GDML Inspector provides standalone and lazy browser viewers derived from COCOA,
+with shared inspection controls. It does not establish full GDML conformance.
+Inspect the warnings and compare important geometry against a trusted source before drawing conclusions from a rendered alignment; see
 [reference-validation.md](reference-validation.md) for one such comparison,
 run once against ROOT's TGeo GDML importer.
 
@@ -111,14 +111,21 @@ Boolean will succeed.
   mode, unlike the viewer exports) since hiding containers would hide real
   structural differences.
 - A placement's rotation and reflection are reported together as a single
-  `orientation` change, not independently: a pure reflection has the same
-  column length as an identity rotation, so it cannot be told apart from an
-  ordinary 180-degree rotation by inspecting the composed world transform
-  alone without risking misclassifying the (far more common) plain rotation
-  as a scale/reflection change. `scale` only reports a *magnitude* change.
-- Only `box`/`tube`/`cutTube`/`cone` solids have comparable numeric
-  parameters. A Boolean solid (`union`/`subtraction`/`intersection`) is
-  noted as a limitation instead of silently reporting unchanged dimensions.
+  `orientation` change. The implementation compares the normalized columns of
+  the composed world transform; `scale` reports column-length changes only.
+  It does not separately report handedness or recover the original signed
+  scale axes. A determinant can distinguish a handedness change, but this is
+  not exposed as a separate comparison category.
+- Dimension comparison reads the recognized numeric attributes on each solid
+  element via `solid_params()`, normalized to mm/radians (with `numsides`
+  dimensionless). This includes attributes of the additional supported
+  primitives, not just boxes, tubes and cones. It does not recursively compare
+  child elements such as polycone/polyhedra `zplane` sections, or referenced
+  solid definitions. Boolean operands and their transforms are not compared;
+  matched Boolean solids are reported as a comparison limitation. Material
+  comparison checks the material reference name, not density or composition.
+  A zero-difference result therefore does not establish semantic equivalence
+  of every GDML construct.
 - A placement that failed to mesh at all (missing solid reference,
   unsupported solid type) is invisible to the comparison the same way it is
   invisible to a normal export; it surfaces only indirectly, through each
@@ -252,9 +259,8 @@ filter selects the same placements in each (tested on the same scene).
 - Clipping applies to filled surfaces, the wireframe overlay, selection
   highlighting and picking alike in both viewers.
   The coordinate axes are never clipped.
-- No visible plane gizmo (the issue marked it optional) and no saved-view UI
-  yet: the state is serialisable (`getClipState()`/`setClipState()`) for issue
-  #10 to use.
+- There is no visible plane gizmo. Both viewers save and restore the full
+  clipping state through Save view / Load view and `--view-state FILE`.
 - Fragment precision is `highp` where the GPU provides it; on a GPU that only
   has 16-bit `mediump`, plane edges can wobble by a fraction of a millimetre at
   detector scale.
@@ -273,8 +279,9 @@ axes, the full clipping state, and the geometry it was saved for (schema
 version, input sha256, filename). Both save the object filters (search,
 exclude, solid type, materials, invert), hidden and isolated placements, the
 selected placement and the hierarchy tree's expansion and search. Both save the wireframe
-overlay and the theme; lazy adds the selected subsystem/layers and "unload
-hidden". Both save the palette, material colour/opacity overrides and placement
+overlay, feature/all-edge mode, theme, custom background, filled-surface
+visibility, order-independent transparency toggle and presentation preset;
+lazy adds the selected subsystem/layers and "unload hidden". Both save the palette, material colour/opacity overrides and placement
 opacity overrides in an optional `appearance` section.
 
 - **Stable identifiers:** placements are stored by path and layers by
@@ -305,30 +312,34 @@ opacity overrides in an optional `appearance` section.
 
 - Both viewers share one picker (`picking.js`) and one inspector panel
   (`inspector.js`). The standalone viewer reads placement data from the
-  embedded scene; the lazy viewer reads it from `placements.json`, fetched and
-  sha256-checked on first click (or when a saved view selects a placement), so
-  it costs nothing until used. If that file cannot be fetched or fails its
-  digest, the status line says so, nothing is selected in the panel, and
-  rendering is unaffected; a later click retries.
+  embedded metadata; the lazy viewer loads the compact `placements.json` index
+  on demand for picking, hierarchy, filters, appearance edits or saved state.
+  Bounds and transforms are fetched separately from the selected placement's
+  detail shard; older exports with a single metadata file remain readable.
+  Digests are checked when the browser provides `crypto.subtle`. Index failures
+  leave geometry rendering available and a later attempt retries; shard
+  failures affect the details that need that shard.
 - Lazy picking sees only loaded, visible chunks, under the active clipping:
   an unloaded layer neither can be picked nor hides what is behind it.
   Selection is by object id, so it survives unloading and reloading the
   object's layer; while the layer is unloaded the inspector still shows the
-  placement's details from `placements.json` and marks the geometry as not
-  shown.
+  placement's metadata (fetching its detail shard when needed) and marks the
+  geometry as not shown.
 - A lazy export made before chunk format v2 (v1 chunks, no `placements.json`)
   still renders; picking is reported as unavailable and asks for a re-export.
 - Lazy clicks that move more than a few pixels count as a drag, not a pick.
-- The lazy viewer has no hierarchy tree yet, so there is no "show in
-  hierarchy", focus or isolate on a lazy selection.
+- Both viewers synchronize selection with the hierarchy and provide Focus and
+  Isolate actions. The lazy hierarchy loads on demand and reveals the selected
+  placement; focus fetches the bounds it needs. Diagnostic-to-hierarchy links
+  remain standalone-only, as described under Diagnostics.
 - Translucency: opacity is display-only. A click selects the frontmost
   surface under the cursor even when it is drawn translucent; there is no
   click-through for translucent shells (hide or isolate the shell instead).
 - Measured on the real COCOA export (4.4 million vertices, all layers loaded)
   in headless Chromium with *software* WebGL: one pick (a full id-buffer pass
   plus readback) took about 0.2 s, and the first selection (placement fetch
-  excluded, tree built, inspector filled) about 0.7 s. Hardware GPUs are much
-  faster; the cost scales with the loaded vertex count, not the placement count.
+  excluded, tree built, inspector filled) about 0.7 s. Hardware GPU performance
+  has not been established by this measurement; the cost scales with the loaded vertex count, not the placement count.
 - Placement ids are encoded in 24 bits in the picking pass (about 16.7 million
   objects), far above the vertex budgets this tool accepts.
 - Highlighting is a colour tint on the selected object's own surface, not
@@ -534,8 +545,9 @@ opacity overrides in an optional `appearance` section.
     when something is translucent (opacity below 100 % or a colour alpha below 255).
   - The checkbox is saved with the other display preferences.
   - Picking is unaffected (it still selects the frontmost surface).
-- Not done yet: per-placement colour overrides, a way to tell real solid edges
-  from triangle diagonals (#76).
+- Per-placement colour overrides are not implemented (per-placement opacity
+  is supported). Feature-edge wireframes are implemented in both viewers;
+  they classify tessellated mesh edges rather than recover analytic CAD edges.
 
 ## Rendering and size limits
 
@@ -743,7 +755,9 @@ them.
 
 **Lazy chunk format v2 and `placements.json`.** Chunks carry one little-endian
 `uint32` per vertex (`objectId + 1`, 0 = none), costing +4 bytes/vertex (20% of
-chunk bytes). The viewer reads v1 and v2 chunks. `placements.json` (digest and
+chunk bytes). The viewer reads baked v1/v2/v4 and instanced v3/v5 chunks; v4/v5
+add feature-edge masks. The per-vertex cost here describes v2, not the
+instanced layout. `placements.json` (digest and
 size in the manifest, covered by `--reuse-assets` and `--bundle`) holds the
 placement metadata so it exists for objects whose chunk is not loaded.
 
@@ -809,9 +823,10 @@ writes the HTML and exactly the chunks its manifest lists as a deterministic zip
 (sorted entries, fixed timestamps and permissions); the directory itself is
 equally portable. Single-file standalone output is unchanged.
 Use `--backend python` or `--backend pyg4ometry` to avoid the environment-dependent
-choice of `auto`. Fully deterministic exports, metadata redaction, and versioned
-scene contracts are roadmap items; `--diff` reports already include a sha256
-digest of each compared file, but standalone/lazy exports do not yet.
+choice of `auto`. Standalone and lazy exports include source digests and support the
+reproducibility and redaction controls above. `--diff` reports also include
+the sha256 digest of each input. Export schema versions support compatibility
+checks; the internal scene/manifest Python dictionaries remain provisional.
 
 The dependency-free backend and packaged HTML are covered by automated tests.
 The optional pyg4ometry dependency is not required for that test suite and has
