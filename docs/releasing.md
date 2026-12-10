@@ -1,6 +1,8 @@
 # Releasing
 
-This project uses Semantic Versioning, pre-1.0 (see `CHANGELOG.md`'s
+[Documentation index](README.md) · [Contribution workflow](contributing.md#branches-and-review)
+
+This project uses Semantic Versioning, pre-1.0 (see [CHANGELOG.md](../CHANGELOG.md)'s
 "Package version" section). `pyproject.toml`'s `version` field is the one
 authoritative value; `gdml_inspector.__version__` is always derived from
 the installed distribution, never a second hand-maintained literal.
@@ -8,7 +10,7 @@ the installed distribution, never a second hand-maintained literal.
 ## Preparing a release
 
 1. **Add a `## [X.Y.Z]` section to `CHANGELOG.md` by hand**, describing the
-   user-facing changes, and commit it to `main`. This is a hard
+   user-facing changes, and merge it into `main` through the normal reviewed PR workflow. This is a hard
    prerequisite, not a suggestion: the release commit itself (the next
    step) is restricted to exactly `pyproject.toml` and `uv.lock`, so the
    CHANGELOG entry must already exist for the publish workflow to find it.
@@ -59,9 +61,17 @@ not configured here; see issue #22 and the `Docker distribution` issue
   issue (e.g. re-run with a clean tree, or on `main`) and start over —
   nothing has been pushed yet.
 - **The tag was already pushed, but publication itself failed** (e.g. a
-  transient build failure): re-run only the **Publish release** workflow
-  for that tag — `gh workflow run publish-release.yml --ref vX.Y.Z` — no
-  need to redo the commit/tag step.
+  transient build failure): rerun the existing **Publish release** workflow run in GitHub Actions,
+  or find its run ID and rerun it with the GitHub CLI:
+
+  ```bash
+  gh run list --workflow publish-release.yml
+  gh run rerun RUN_ID --failed
+  ```
+
+  Replace `RUN_ID` with the failed run for the intended tag. This workflow has
+  only a tag-push trigger, not `workflow_dispatch`, so `gh workflow run` is not
+  available. Do not recreate or force-push the tag to retry publication.
 - **A tag or release already exists for the version you're trying to
   prepare**: `release.py` refuses outright rather than overwriting
   anything; delete the stray local tag (`git tag -d vX.Y.Z`) if it was

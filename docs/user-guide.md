@@ -1,226 +1,316 @@
 # User guide
 
-For installation and a first example, start with the [README](../README.md#quick-start).
-This guide covers viewer controls, export options, diagnostics and sharing.
+[Documentation index](README.md) · [Installation](../README.md#quick-start)
 
 ## Export and serve a viewer
 
-Export a portable single file:
+A standalone export embeds geometry and browser assets in one offline HTML file:
 
 ```bash
-gdml-inspector detector.gdml --backend python --out exports/detector.html
+gdml-inspector examples/detector.gdml --backend python --out exports/detector.html
 ```
 
-Open that HTML directly in a WebGL-capable browser; it needs no CDN or network
-connection. To serve it locally, add `--serve`. On a remote/headless machine,
-add `--no-browser` and forward the selected localhost port (default: 8765).
-The local server serves the output directory, so choose a dedicated export
-directory when sharing its contents.
+Open the HTML directly, or add `--serve` to start a local HTTP server and open
+the browser. The server binds to localhost on port 8765 by default; use `--port`
+to change it. On a remote/headless machine, use `--serve --no-browser` and forward
+that port. The server serves the output directory, so use a dedicated directory.
+Without `--out`, the destination is in the system temporary directory and is
+printed on completion. `python -m gdml_inspector` provides the same CLI.
 
-For a larger geometry:
+For larger geometries, export independently loadable layers:
 
 ```bash
-gdml-inspector detector.gdml --lazy --backend python \
-  --out exports/detector.html --default-load Tracker --serve
+gdml-inspector examples/detector.gdml --lazy --backend python \
+  --out exports/detector.html --serve
 ```
 
-This writes `exports/detector.html` and an `exports/detector.assets/` directory
-containing binary geometry chunks and JSON placement metadata. Keep the HTML
-and the entire assets directory together and open through HTTP; browsers cannot fetch those chunks from
-`file://`. `gdml-inspector-lazy` is an equivalent dedicated entry point.
-Use `--default-load all` to load every subsystem initially. The lazy viewer
-otherwise starts with no geometry loaded.
+Lazy exports require HTTP and the **entire `detector.assets/` directory** beside
+the HTML: it contains binary geometry and JSON placement metadata. `file://`
+cannot fetch those assets. `gdml-inspector-lazy` is an equivalent entry point.
+The viewer initially loads no geometry; choose layers or use **Load all**.
+`--default-load Tracker` loads a named subsystem initially; `--default-load all`
+loads everything. A supplied `--view-state FILE` takes precedence.
 
-Omitting `--out` writes into the system temporary directory and prints the
-destination. `python -m gdml_inspector` supports the same options as the main CLI.
+Both modes offer the controls below. Older exports can lack newer controls or
+metadata; see [export compatibility](limitations.md#export-compatibility).
 
-## Existing capabilities
+## Navigate and frame a detector
 
-| | Single HTML | Lazy export |
+Drag to rotate, scroll to zoom, and Shift-drag to pan. Six axis-view buttons
+provide consistent orientations. Choose perspective or orthographic projection;
+switching projection keeps the camera orientation and target.
+
+- **Fit all** frames the shown geometry after filters and hierarchy visibility;
+  lazy mode includes only loaded geometry. With nothing shown it uses scene bounds.
+- **Fit selection**, or **Focus** in the hierarchy/inspector, frames a selected subtree.
+- **Reset Camera** restores the initial orientation, centre and distance.
+- The scale bar is exact throughout an orthographic view. In perspective it is
+  labelled **at the target** because nearer and farther surfaces have different scales.
+
+## Find and inspect a component
+
+Click a visible surface or select a hierarchy row. The placement inspector shows
+its path, logical volume, material name, solid type, declared numeric parameters,
+tessellated bounds, and local/global transforms where available. Lengths are in
+mm and angles in radians. Declared parameters and mesh bounds are different
+quantities. Approximation notes identify diagnosed solid limitations.
+
+The hierarchy includes containers and assemblies. Expand branches, search for a
+volume, path or solid reference, then use the row's checkbox, **Isolate**, or
+**Focus**. **Clear isolation** restores the broader view. Keyboard navigation is
+available on tree rows. Copy actions copy the selected path or name.
+
+In lazy mode, **Load hierarchy** or the first pick loads the placement index,
+including placements in unloaded layers. Selecting a row can fetch its metadata
+without loading its mesh. Bounds/transforms arrive from detail shards as needed;
+**loading…** indicates that request is pending. Unloading a layer preserves its
+selection, but hides its geometry. A filter or hierarchy action that hides the
+selected object clears the selection.
+
+Picking chooses the frontmost eligible surface, even if transparent or shown
+only as wireframe. Hide an outer shell or use the hierarchy to select behind it.
+[Inspection limits](limitations.md#inspection-and-rendering) describe precision
+and placement-identity caveats.
+
+## Filter and isolate geometry
+
+Search is literal, case-insensitive substring matching on original identifiers
+and names with Geant4 address suffixes removed. Scope a term with:
+
+| Prefix | Example | Matches |
 | --- | --- | --- |
-| Orbit, pan, zoom, six axis views, coordinate axes | Yes | Yes |
-| Opacity | Yes | Yes |
-| Custom view background, saved across viewers and used in screenshots | Yes | Yes |
-| Editable material colours, optional colour vision friendly palette, material/placement opacity | Yes | Yes (needs placement metadata) |
-| Clipping: shader-based phi wedge (keep/remove) plus x/y/z planes, slabs and an arbitrary plane; open (uncapped) cuts | Yes | Yes |
-| Material toggles, scoped literal search, exclude, solid-type filter, invert | Yes | Yes (from metadata, no chunk fetch; needs a v2 export) |
-| Depth-correct click picking, highlight and placement inspector | Yes | Yes (needs a v2 export) |
-| Feature-edge or all-triangle wireframe and light/dark theme | Yes | Yes (lazy feature edges need a v4/v5 export; older exports show all edges) |
-| Perspective/orthographic projection, scale bar, fit all/selection | Yes | Yes |
-| PNG screenshot at an explicit size (scale bar, caption, legend, transparent background) | Yes | Yes |
-| Order-independent transparency for overlapping translucent surfaces | Yes | Yes |
-| Physical-volume hierarchy tree with search and focus | Yes (hide/isolate too) | Yes, hide/isolate too (needs a v2 export) |
-| Subsystem/layer toggles and unloading hidden geometry | Not applicable | Yes |
-| Structured diagnostics (code, severity, category, construct, backend) | Yes | Yes |
+| `material:` | `material:G4_Si` | Material reference name |
+| `volume:` | `volume:pixel` | Logical volume, including repeated placements |
+| `name:` | `name:pixel_endcap_plus` | Placement name |
+| `path:` | `path:world/pixel` | Placement path |
+| `solid:` | `solid:pixel_disk` | Solid reference |
+| `type:` | `type:tube` | Solid type |
 
-By default the lazy subsystem grouping uses COCOA-inspired name and shape heuristics
-(`--grouping cocoa`). Other groupings are one option away: by placement path
-(`--grouping hierarchy --group-depth N`), by material, on a spatial grid
-(`--grid-cell MM`), or your own rules in a JSON file (`--grouping-rules`); see
-[limitations](limitations.md). Lazy loading reduces browser transfer/GPU work;
-Python still builds all selected chunks before serving them.
+Unknown prefixes and regex characters are ordinary text; there is no regex mode.
+Material toggles match exact names, while `material:G4_Fe` also matches `G4_Fe2`.
+Search, exclude, solid type and material toggles combine with AND; exclude takes
+precedence. **Invert selection** complements that result, then hierarchy
+hide/isolate applies on top. **Reset all** clears the object filters.
 
-## Material appearance
+The panel distinguishes **matched** from **shown**. In lazy mode, filters use
+metadata without fetching geometry, so a matching object may still be unloaded.
+Saved views retain filters; separate named filter collections are not implemented.
 
-Use **Material appearance** to choose a material and edit its colour or opacity.
-The palette selector offers backend colours or a seven-colour palette designed
-for common colour vision deficiencies. Colours repeat after seven materials;
-material names remain visible. **Reset this material** clears its overrides;
-**Reset all appearance** also restores the backend palette.
+## Cut away surfaces
 
-Select a placement in the viewport or hierarchy to override just its opacity.
-Placement opacity takes precedence over material opacity; both replace the
-backend alpha before the global opacity slider multiplies it. An override stays
-with its placement when selection changes. Save/load view retains these settings
-across both viewers, and screenshot legends use the edited material colours.
-Lazy layers loaded later receive the same settings.
+The **Clipping** panel has a phi wedge, x/y/z planes, paired planes for slabs,
+and an arbitrary plane. Presets provide transverse, longitudinal and slab views.
+Sliders and numeric inputs stay synchronized; positions use global mm.
 
-## View backgrounds
+- Phi is the global azimuth about +z, counter-clockwise from +x. Start and width
+  are in degrees; wedges wrap across ±180°. Choose **Remove wedge** or **Keep wedge only**.
+- An axis minimum keeps coordinates above its value; a maximum keeps those below.
+- The arbitrary plane keeps `n · p >= offset` with a normalized normal.
+  A zero normal is ignored.
+- All enabled conditions intersect. Reset clears clipping.
 
-Under **Presentation**, choose **Custom colour** to change the canvas independently
-of the panel theme. Highlight and wireframe colours adapt to the chosen
-background. Save/load view retains the setting across both viewers. Screenshots
-use **Current view** by default; white, black and transparent remain explicit
-options. **Reset background** returns to the panel theme.
+Cuts are **open and uncapped**. They remove surface fragments without filling
+cross-sections. Clipping affects surfaces, wireframe, highlight and picking,
+but not coordinate axes. Saved views retain the full clipping state.
 
-## Presentation presets
+## Change appearance
 
-**Opaque**, **Translucent**, and **Wireframe** set fill visibility, wireframe,
-opacity and transparency drawing together. Opaque uses 100% opacity; Translucent
-uses 45% and enables order-independent transparency when available; Wireframe
-hides filled surfaces. All three clear placement opacity overrides and set
-material opacity to 100%, while preserving material colours, background, camera,
-clipping, filters and selection. Manual display/appearance edits mark the preset
-as **Custom**. Save/load view retains the result across viewers.
+### Materials and opacity
 
-The **Filled surfaces** checkbox also works independently. Picking still uses
-the solid's full surface in wireframe-only mode.
+Under **Material appearance**, select a material and edit its colour or opacity.
+Backend colours are the default. The optional seven-colour palette is designed
+for common colour vision deficiencies; colours repeat after seven materials.
+Explicit material colours override the palette. **Reset this material** clears
+its overrides; **Reset all appearance** restores backend colours and alpha.
+
+Select a placement to override its opacity. Placement opacity wins over material
+opacity, which wins over backend alpha; global opacity multiplies the result.
+Overrides stay attached to placement paths when selection changes or a filter
+hides them. Later-loaded lazy layers receive the same settings. Per-placement
+colour overrides are not implemented.
+
+### Presentation and wireframe
+
+| Preset | Filled surfaces | Wireframe | Global opacity | Transparency blending |
+| --- | --- | --- | --- | --- |
+| Opaque | On | Off | 100% | Off |
+| Translucent | On | Off | 45% | On when available |
+| Wireframe | Off | On | 100% | Off |
+
+Presets set material opacity to 100% and clear placement opacity overrides.
+They preserve colours, background, camera, clipping, filters and selection.
+Manual display/appearance edits mark the preset **Custom**. Filled surfaces and
+wireframe can also be toggled independently.
+
+**Feature edges** keeps mesh boundaries and creases of at least 30°, omitting
+flat-face diagonals and shallow seams. **All triangle edges** shows triangulation.
+Order-independent transparency improves overlapping translucent surfaces, with
+a fallback where the required GPU capabilities are unavailable.
+
+### Background
+
+Light/dark mode changes the panel theme. Under **Presentation**, choose
+**Custom colour** to change the canvas independently. Wireframe and highlight
+colours adapt to that background. **Reset background** returns to the theme.
+Appearance, backgrounds and presets are saved across both viewer modes.
+
+## Save a screenshot
+
+**Save PNG** captures the rendered scene without UI panels. Set width and height
+(default 1920 × 1080), then choose the current background, white, black or
+transparent. Optional annotations include axes, scale bar, a source/provenance
+caption and a legend of shown materials (up to 14 entries, then a remainder count).
+
+The image follows the output aspect ratio, so changing it changes horizontal
+framing. Lazy screenshots capture only loaded, visible geometry. Transparent
+backgrounds require two renders. Each dimension is capped at 8192 pixels or the
+GPU limit, whichever is smaller; large captures need substantial memory.
+
+## Control large exports
+
+Use `--quality fast|medium|high` to choose curve tessellation. Lazy defaults to
+`fast`; standalone defaults to `medium`. Set the same quality for comparable
+meshes. `--max-objects` and `--max-vertices` stop before the first whole object
+that would exceed the cap, with a diagnostic. They do not bound total process
+memory; see [resource limits](limitations.md#rendering-and-size-limits).
+
+Lazy-specific options include:
+
+| Option | Purpose |
+| --- | --- |
+| `--chunk-vertices N` | Target vertices per part; one oversized solid stays whole |
+| `--memory-budget MIB` | Budget for open chunk arrays; default 512, 0 unlimited |
+| `--instancing auto\|off\|always` | Share repeated meshes within chunks; default auto |
+| `--grouping cocoa\|hierarchy\|material\|spatial\|none` | Choose subsystem/layer grouping |
+
+Instancing `auto` selects a shared-mesh layout when repetition makes it at most
+75% of the baked size. Python still parses and builds the selected geometry
+before serving; lazy loading primarily reduces browser transfer and GPU work.
+
+### Group layers
+
+The default `cocoa` strategy uses detector-specific name/shape heuristics.
+`hierarchy` uses the first path segment below world as subsystem and the next
+`--group-depth - 1` segments as layer. `material` groups by material and logical
+volume. `spatial` uses a grid over bounding-box centres (`--grid-cell MM`, default
+500); `none` produces one layer.
+
+`--grouping-rules FILE.json` applies ordered rules before the strategy:
+
+```json
+{"version": 1, "rules": [
+  {"match": {"path": "world/calo/*"}, "subsystem": "Calo", "layer": "inner"},
+  {"match": {"material": "G4_Fe", "volume": "hcal*"}, "subsystem": "Iron"}
+]}
+```
+
+All supplied match fields must match; the first matching rule wins. Supported
+fields are `path`, `name`, `volume`, `material` and `solid`. Patterns use `fnmatch`
+wildcards (`*`, `?`, `[seq]`) against original or address-stripped names;
+`"exact": true` makes matching literal. Omitting `layer` retains the strategy's
+layer. Invalid rules stop export with exit code 2. Fine grouping can reduce mesh
+sharing because instancing does not share meshes across chunks.
+
+### Manage browser loading
+
+**Parallel downloads** defaults to 6 (range 1–32). Switching a layer off cancels
+queued/in-flight requests; late results are discarded. Failed layers have a
+**Retry** button, and **Retry failed chunks** retries all failures without using
+the HTTP cache. Other layers remain usable.
+
+**Unload hidden layers** is on by default. **GPU budget (MiB)** (0 = unlimited)
+evicts hidden loaded layers, least recently shown first. It never evicts visible
+layers and reports when those alone exceed the budget. The buffer estimate does
+not include all browser/GPU overhead.
 
 ## Backends and fidelity
 
-`--backend python` uses the bundled parser and approximate mesher.
-`--backend auto` (the default) selects pyg4ometry when importable and
-otherwise uses Python. Select a backend explicitly for reproducible exports.
-Install the optional backend with:
-
-```bash
-python -m pip install '.[pyg4ometry]'
-gdml-inspector detector.gdml --backend pyg4ometry --serve
-```
-
-The pure Python backend meshes `box`, `tube`, `cutTube`, `cone`, `trd`, `trap`,
-`polycone`, `polyhedra`, and `torus`. Boolean
-`union`/`subtraction`/`intersection` apply an optional `firstposition`/
-`firstrotation` to their first operand; union combines meshes without
-removing interior faces, and subtraction/intersection approximate the result
-by their (transformed) first operand with warnings. Unsupported solids are
-skipped with warnings. These tessellations are visual approximations, not a
-claim of full Geant4 solid fidelity; Boolean clipping is only available when
-the selected backend succeeds. Placement traversal handles nested `physvol` volumes
-and `assembly` groups, with positions, rotations, and scales given inline or
-resolved by name through `positionref`/`rotationref`/`scaleref`. A cyclic
-volume/assembly reference, or nesting beyond 256 levels, raises an actionable
-error, and a duplicate solid/volume/assembly/`<define>` name is reported with
-a warning. `replicavol`/`paramvol`/`divisionvol`/`file` daughters are
-reported with a warning but not expanded. A numeric attribute that is not a
-plain literal is evaluated as a GDML expression (named constants/variables,
-basic arithmetic, and a few math functions, without Python's `eval`); one
-that still fails to evaluate is reported with a warning and falls back to
-its default. `<quantity>`/`<matrix>` defines and several other GDML
-constructs are not fully supported.
-
-The optional backend improves solid tessellation but uses the same local XML
-placement traversal. It does not make the entire GDML reader complete. Physvol
-placement rotation matches Geant4's inverse convention used by ROOT Explorer,
-an optional scale is applied before it, and angles without an aunit/unit
-default to radians per the GDML schema. See
-[limitations](limitations.md) before interpreting a geometry. These
-rendered meshes are not quantitative material maps or authoritative geometry
-validation.
-
-Use `--quality fast|medium|high`, `--max-objects`, and `--max-vertices` to control
-export size; lazy mode also provides `--chunk-vertices`. See
-`gdml-inspector --help` and `gdml-inspector --lazy --help` for mode-specific
-options, asset reuse, and optional backend debugging.
+Use `--backend python` for the bundled parser/mesher or install the optional extra
+and select `--backend pyg4ometry` for additional meshing. The default `auto` uses
+pyg4ometry when importable, otherwise Python. Explicit selection makes exports
+more reproducible. Both share placement traversal limits; see the
+[solid support table](limitations.md#solid-support-and-fidelity) and parser caveats.
 
 ## Diagnostics and validation
 
-Every warning above is also a structured diagnostic: a stable `code`,
-`severity` (`error`/`warning`), `category` (`unsupported`/`reference`/
-`budget`/`numeric`/`backend`), the GDML `construct` involved, an `identifier`
-where one applies, the `backend` that produced it, and an occurrence `count`.
-`--report path.json` writes that list; it is also embedded in every export as
-`meta.diagnostics`, alongside `meta.diagnosticSummary`'s per-severity and
-per-category totals. `--validate-only` parses and reports without writing a
-viewer. `--strict` exits 5 if any diagnostic is `error` severity;
-`--fail-on` (repeatable) extends that to specific severities or categories,
-e.g. `--fail-on budget` to also fail on a truncated export. A `--strict`
-export without `--validate-only` still writes its output for inspection; it
-just does not exit 0.
+Both viewers offer severity/category filters and **Download report (JSON)**.
+Standalone diagnostics link to the hierarchy where a volume/solid can be located;
+not every diagnostic has a placement target. Lazy diagnostics do not offer that link.
+
+```bash
+gdml-inspector examples/detector.gdml --backend python \
+  --validate-only --strict --fail-on budget --report diagnostics.json
+```
+
+`--validate-only` builds and reports without writing a viewer. `--strict` returns
+5 for error-severity diagnostics; repeatable `--fail-on` adds severities or
+categories to fail on. A strict export without `--validate-only` still writes
+its viewer for inspection. These controls belong to standalone/lazy exports;
+`--diff` has separate exit semantics and `--gltf` exposes `--report` only.
+
+Reports include code, severity, category, construct, identifier, backend, message
+and occurrence count. Categories distinguish unsupported constructs, references,
+budgets, numeric fallbacks and backend issues. Counts aggregate diagnostics,
+not detector completeness. See [diagnostic limits](limitations.md#diagnostics).
 
 ## Saved views and sharing
 
-"Save view" in either viewer writes a `.view.json` (camera, filters, selection,
-clipping, theme, keyed by placement path rather than numeric id); "Load view"
-restores it and reports any entries that no longer exist, and `--view-state
-FILE` embeds one as the initial view. See [limitations](limitations.md).
+**Save view** writes a `.view.json`; **Load view** restores it. It includes camera,
+projection, appearance, clipping, filters, selected/hidden/isolated placements,
+hierarchy expansion/search, and lazy layer selections. Diagnostics filters and
+hierarchy scroll position are not saved. Use `--view-state FILE` to embed a view.
 
-Exports record their provenance (tool/backend versions, input name and sha256,
-resolved settings, units). Add `--redact-paths` before sharing an artifact to
-drop the absolute source path while keeping the filename and digest; with
-explicit options it makes the output byte-for-byte reproducible. For lazy
-exports, `--bundle out.zip` also writes a deterministic archive, and
-`--reuse-assets` verifies the source digest, build options and every chunk's
-sha256 before refreshing the HTML.
+Unknown placements/materials/layers are skipped and reported. A different input
+digest produces a stale-view warning. Invalid or newer-version files are rejected
+before applying any settings; unknown keys are ignored with a warning. Views can
+cross between viewer modes, with unsupported sections reported as ignored.
 
-## Comparing two geometries
+For portable lazy output:
+
+```bash
+gdml-inspector examples/detector.gdml --lazy --backend python \
+  --out exports/detector.html --redact-paths --bundle exports/detector.zip
+```
+
+`--redact-paths` removes the absolute source path while retaining filename and
+digest; geometry identifiers remain. Reproducible bytes require identical input
+bytes/name, explicit options, tool/backend versions and output filename, plus
+path redaction. ZIP entries use fixed ordering, timestamps and permissions.
+Keep all bundled files together and serve the extracted lazy export over HTTP.
+
+`--reuse-assets` refreshes a lazy viewer's HTML around existing assets. It rejects
+changed input digests, changed explicit build options, incompatible schemas or
+missing/corrupt assets with exit code 4. Options not explicitly supplied retain
+the recorded build settings. It does not rerun parsing or strict diagnostics.
+[Export formats](export-formats.md) describes provenance and compatibility.
+
+## Compare two geometries
 
 ```bash
 gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
 ```
 
-Matches placements by path, ignoring Geant4's regenerated `0x...` address
-suffixes on every path segment and tolerant of reordered `<solids>`/
-`<structure>` definitions, then classifies each matched pair's **material**,
-**solid type**, **dimensions** (the solid's own numeric parameters, matched
-by name), **translation**, **orientation** (rotation and/or reflection,
-reported together by comparing normalized transform columns;
-see [limitations](limitations.md)), and **scale magnitude** independently,
-plus **added**/**removed** placements. Solids are compared by their own resolved numeric
-parameters, not by name, so differently-named-but-identical definitions in
-each file still compare equal. Repeated anonymous placements that cannot be
-matched one-to-one are reported as **ambiguous** rather than paired by
-guesswork.
-`--tolerance` (default `1e-6`) sets the numeric comparison threshold.
-Lengths are normalized to mm and solid angles to radians; scale and normalized
-orientation-matrix entries are dimensionless. This is not a rotation-angle
-tolerance. The exit code follows the Unix `diff`
-convention (not `--strict`'s severity model, a different question): `0` no
-differences, `1` differences found, `2` a file is missing, `3` the
-requested backend is unavailable. `--report PATH` writes the full
-comparison as JSON; a human-readable summary always prints to stdout.
-Synchronised side-by-side viewing of both geometries is not implemented —
-this is a reporting tool, not a viewer feature. Comparison is limited to
-successfully meshed placements and recognized top-level solid attributes;
-nested solid sections, Boolean operand definitions, and material
-density/composition are not compared. Read the report's limitations alongside
-its change counts; no reported differences is not a full equivalence check.
+The command writes JSON and prints a summary of additions, removals and changes
+to material references, solid types/parameters, translation, scale magnitude and
+orientation. Matching ignores regenerated Geant4 address suffixes and definition
+ordering; uncertain repeated placements are reported as ambiguous.
 
-## Exporting to glTF/GLB
+`--tolerance` defaults to `1e-6`. Lengths are normalized to mm and solid angles to
+radians; scale and normalized orientation entries are dimensionless. This is not
+a rotation-angle tolerance. Exit codes: 0 no classified differences, 1 differences,
+2 missing file, 3 unavailable requested backend. Read the report's limitations:
+[comparison coverage](limitations.md#geometry-comparison) is incomplete. There is
+no comparison viewer yet.
+
+## Export to glTF/GLB
 
 ```bash
-gdml-inspector --gltf detector.gdml --backend python --out exports/detector.glb
+gdml-inspector --gltf examples/detector.gdml --backend python --out exports/detector.glb
 ```
 
-Writes a self-contained binary glTF (`.glb`); use `--out model.gltf` instead
-for the plain-text `.gltf` + sibling `.bin` form. Unlike the single-file and
-lazy exporters, this builds a true node hierarchy: each GDML placement is a
-glTF node nested under its parent, so a repeated logical volume shares one
-glTF mesh by reference instead of being baked into world space once per
-placement. `--include-containers`, `--include-world`, `--quality`,
-`--max-objects`, `--max-vertices`, `--backend`, and `--report` work the same
-as the other export modes; see [limitations](limitations.md) for the
-unit/axis/normal choices made by this exporter (millimetre-to-metre
-conversion only, no Y-up axis remap, no per-vertex normals) and for how its
-correctness is checked without an installed glTF validator.
-
+GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`.
+Placements retain hierarchy and repeated volumes share meshes. Standard backend,
+quality, container/world and object/vertex options apply; `--report FILE` exports
+diagnostics. Coordinates convert from mm to metres without an axis remap.
+See [glTF limitations](limitations.md#geometry-export-gltfglb) before using the
+result in another application.
