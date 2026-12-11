@@ -1,14 +1,13 @@
-"""Backend-only geometry diff: matching, independent change classification,
-and the #9-recommended fixture strategy (reordering, address-suffix renames,
-and one-property-at-a-time edits)."""
+"""Semantic geometry diff: matching, independent change classification,
+and the #9/#88 fixture strategy (reordering, address-suffix renames,
+renamed-but-equivalent definitions, and one-property-at-a-time edits)."""
 
 import math
 
 import pytest
 
 from gdml_inspector import diff, geometry
-
-from .helpers import diff_builder
+from gdml_inspector.semantic import build_model
 
 
 def _placed_leaf_gdml(
@@ -28,14 +27,16 @@ def _placed_leaf_gdml(
     )
 
 
-def _report(path_a, path_b, tolerance=1e-6):
-    scene_a = diff_builder(path_a).build()
-    scene_b = diff_builder(path_b).build()
-    return diff.build_report(path_a, path_b, scene_a, scene_b, tolerance)
+def _report(path_a, path_b, tolerance=1e-6, **tolerances):
+    return diff.build_report(
+        build_model(path_a), build_model(path_b), tolerance, **tolerances
+    )
 
 
 def _only_changed_aspects(entry):
-    return {k for k in entry if k not in {"pathA", "pathB", "semanticPath"}}
+    return {
+        k for k in entry if k not in {"pathA", "pathB", "semanticPath", "incomplete"}
+    }
 
 
 # --- Unit tests for the shared geometry.py utilities -----------------------
@@ -164,6 +165,7 @@ def test_translation_only_change_is_classified_as_translation(write_gdml):
         "removed": 0,
         "changed": 1,
         "ambiguous": 0,
+        "uncomparable": 0,
         "unchanged": 1,
     }
     (entry,) = report["changed"]
@@ -232,7 +234,9 @@ def test_material_only_change_is_classified_as_material(write_gdml):
     report = _report(path_a, path_b)
     (entry,) = report["changed"]
     assert _only_changed_aspects(entry) == {"material"}
-    assert entry["material"] == {"from": "G4_Si", "to": "Galactic"}
+    material = entry["material"]
+    assert (material["from"], material["to"]) == ("G4_Si", "Galactic")
+    assert material["properties"]["D"] == {"from": 2.33, "to": 1e-25}
 
 
 def test_solid_type_change_is_reported_without_a_dimension_comparison(write_gdml):
@@ -329,6 +333,7 @@ def test_address_suffix_only_rename_produces_no_difference(write_gdml):
         "removed": 0,
         "changed": 0,
         "ambiguous": 0,
+        "uncomparable": 0,
         "unchanged": 2,
     }
 
@@ -357,21 +362,18 @@ def test_repeated_identically_named_placements_are_ambiguous_not_guessed(write_g
     assert len(entry["pathsB"]) == 2
 
 
-def test_boolean_solid_is_reported_as_a_limitation_not_silently_unchanged(write_gdml):
-    structure = """
-<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
-<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
-  <physvol name="placed"><volumeref ref="leaf"/></physvol>
-</volume>"""
+def test_unchanged_boolean_is_compared_completely(write_gdml):
     solids = """
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
 <box name="b" x="1" y="1" z="1" lunit="mm"/>
 <union name="shape"><first ref="a"/><second ref="b"/></union>"""
-    path_a = write_gdml(solids=solids, structure=structure)
-    path_b = write_gdml(solids=solids, structure=structure)
+    path_a = _placed_leaf_gdml(write_gdml, solid=solids)
+    path_b = _placed_leaf_gdml(write_gdml, solid=solids)
     report = _report(path_a, path_b)
     assert report["summary"]["changed"] == 0
-    assert any("Boolean union" in item for item in report["limitations"])
+    assert report["summary"]["uncomparable"] == 0
+    assert report["complete"] is True
+    assert report["limitations"] == []
 
 
 def test_tolerance_treats_small_differences_as_unchanged(write_gdml):
@@ -427,5 +429,274 @@ def test_cli_report_writes_the_full_json_structure(write_gdml, tmp_path):
     )
     loaded = json.loads(report_path.read_text())
     assert loaded["summary"]["changed"] == 1
-    assert loaded["changed"][0]["material"] == {"from": "G4_Si", "to": "Galactic"}
+    assert loaded["changed"][0]["material"]["to"] == "Galactic"
+    assert loaded["complete"] is True
     assert loaded["digestA"].startswith("sha256:")
+
+
+# --- Semantic comparison independent of meshing (#88) -----------------------
+
+POLYCONE = """<polycone name="shape" startphi="0" deltaphi="360" aunit="deg" lunit="mm">
+  <zplane z="-5" rmin="0" rmax="2"/><zplane z="0" rmin="0" rmax="{r}"/>
+  <zplane z="5" rmin="0" rmax="3"/></polycone>"""
+
+BOOLEAN = """
+<box name="a" x="2" y="4" z="6" lunit="mm"/>
+<box name="b" x="{bx}" y="1" z="1" lunit="mm"/>
+<subtraction name="shape"><first ref="a"/><second ref="b"/>
+  <position name="p" x="{px}" y="0" z="0" unit="mm"/></subtraction>"""
+
+MIXTURE = """
+<element name="H" formula="H" Z="1"><atom value="1.008"/></element>
+<element name="O" formula="O" Z="8"><atom value="16.00"/></element>
+<material name="Water" state="liquid"><D value="{density}" unit="g/cm3"/>
+  <fraction n="{h}" ref="H"/><fraction n="{o}" ref="O"/></material>"""
+
+
+def test_changed_zplane_is_reported_by_its_nested_key(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml, solid=POLYCONE.format(r=4))
+    path_b = _placed_leaf_gdml(write_gdml, solid=POLYCONE.format(r=4.5))
+    (entry,) = _report(path_a, path_b)["changed"]
+    assert entry["dimensions"] == {"zplane[1].rmax": {"from": 4.0, "to": 4.5}}
+
+
+def test_changed_boolean_operand_dimension_is_reported(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0))
+    path_b = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1.5, px=0))
+    (entry,) = _report(path_a, path_b)["changed"]
+    assert entry["dimensions"] == {"second.x": {"from": 1.0, "to": 1.5}}
+
+
+def test_changed_boolean_operand_transform_is_reported(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0))
+    path_b = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0.5))
+    (entry,) = _report(path_a, path_b)["changed"]
+    assert entry["dimensions"] == {"position.x": {"from": 0.0, "to": 0.5}}
+
+
+def test_boolean_operand_named_transform_is_resolved(write_gdml):
+    inline = BOOLEAN.format(bx=1, px=2)
+    named = """
+<box name="a" x="2" y="4" z="6" lunit="mm"/>
+<box name="b" x="1" y="1" z="1" lunit="mm"/>
+<subtraction name="shape"><first ref="a"/><second ref="b"/>
+  <positionref ref="shift"/></subtraction>"""
+    path_a = _placed_leaf_gdml(write_gdml, solid=inline)
+    path_b = write_gdml(
+        solids=named,
+        define='<position name="shift" x="0.2" y="0" z="0" unit="cm"/>',
+        structure="""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol>
+</volume>""",
+    )
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 0
+    assert report["complete"] is True
+
+
+def test_same_named_material_with_changed_density_is_reported(write_gdml):
+    kwargs = {"h": 0.112, "o": 0.888}
+    path_a = write_gdml(
+        solids='<box name="shape" x="1" y="1" z="1"/>',
+        materials=MIXTURE.format(density=1.0, **kwargs),
+        structure=_WATER_STRUCTURE,
+    )
+    path_b = write_gdml(
+        solids='<box name="shape" x="1" y="1" z="1"/>',
+        materials=MIXTURE.format(density=1.1, **kwargs),
+        structure=_WATER_STRUCTURE,
+    )
+    (entry,) = _report(path_a, path_b)["changed"]
+    assert entry["material"] == {
+        "from": "Water",
+        "to": "Water",
+        "properties": {"D": {"from": 1.0, "to": 1.1}},
+    }
+
+
+def test_same_named_material_with_changed_composition_is_reported(write_gdml):
+    path_a = write_gdml(
+        solids='<box name="shape" x="1" y="1" z="1"/>',
+        materials=MIXTURE.format(density=1.0, h=0.112, o=0.888),
+        structure=_WATER_STRUCTURE,
+    )
+    path_b = write_gdml(
+        solids='<box name="shape" x="1" y="1" z="1"/>',
+        materials=MIXTURE.format(density=1.0, h=0.2, o=0.8),
+        structure=_WATER_STRUCTURE,
+    )
+    (entry,) = _report(path_a, path_b)["changed"]
+    properties = entry["material"]["properties"]
+    assert set(properties) == {"fraction[0].n", "fraction[1].n"}
+
+
+_WATER_STRUCTURE = """
+<volume name="leaf"><materialref ref="Water"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol>
+</volume>"""
+
+
+def test_renamed_reordered_equivalent_definitions_produce_no_difference(write_gdml):
+    """Different solid, material and element names, components and
+    definitions in another order, and lengths in other units."""
+    path_a = write_gdml(
+        solids=POLYCONE.format(r=4),
+        materials=MIXTURE.format(density=1.0, h=0.112, o=0.888),
+        structure=_WATER_STRUCTURE,
+    )
+    renamed_solid = (
+        POLYCONE.format(r=0.4)
+        .replace('name="shape"', 'name="cone2"')
+        .replace('lunit="mm"', 'lunit="cm"')
+        .replace('z="-5"', 'z="-0.5"')
+        .replace('z="5"', 'z="0.5"')
+        .replace('rmax="2"', 'rmax="0.2"')
+        .replace('rmax="3"', 'rmax="0.3"')
+    )
+    renamed_materials = """
+<element name="Oxygen" formula="O" Z="8"><atom value="16.00"/></element>
+<element name="Hydrogen" formula="H" Z="1"><atom value="1.008"/></element>
+<material name="H2O" state="liquid"><D value="1000" unit="mg/cm3"/>
+  <fraction n="0.888" ref="Oxygen"/><fraction n="0.112" ref="Hydrogen"/></material>"""
+    path_b = write_gdml(
+        solids=renamed_solid,
+        materials=renamed_materials,
+        structure=_WATER_STRUCTURE.replace('"Water"', '"H2O"').replace(
+            'ref="shape"', 'ref="cone2"'
+        ),
+    )
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 0, report["changed"]
+    assert report["complete"] is True
+
+
+def test_unsupported_solid_is_still_compared(write_gdml):
+    # No backend meshes a sphere here; it is compared all the same.
+    sphere = '<sphere name="shape" rmin="0" rmax="{r}" deltaphi="360" deltatheta="180" aunit="deg"/>'
+    path_a = _placed_leaf_gdml(write_gdml, solid=sphere.format(r=2))
+    path_b = _placed_leaf_gdml(write_gdml, solid=sphere.format(r=3))
+    report = _report(path_a, path_b)
+    (entry,) = report["changed"]
+    assert entry["dimensions"] == {"rmax": {"from": 2.0, "to": 3.0}}
+
+
+def test_unsupported_placement_addition_is_reported(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml)
+    path_b = write_gdml(
+        solids="""<box name="shape" x="2" y="4" z="6" lunit="mm"/>
+<orb name="ball" r="1"/>""",
+        structure="""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="extra"><materialref ref="G4_Si"/><solidref ref="ball"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol>
+  <physvol name="new_ball"><volumeref ref="extra"/></physvol>
+</volume>""",
+    )
+    report = _report(path_a, path_b)
+    assert report["added"] == [
+        {"path": "world/new_ball", "material": "G4_Si", "solidType": "orb"}
+    ]
+
+
+def test_dangling_boolean_operand_makes_the_comparison_incomplete(write_gdml):
+    solids = """<box name="a" x="2" y="4" z="6"/>
+<union name="shape"><first ref="a"/><second ref="nowhere"/></union>"""
+    path_a = _placed_leaf_gdml(write_gdml, solid=solids)
+    path_b = _placed_leaf_gdml(write_gdml, solid=solids)
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 0
+    assert report["summary"]["uncomparable"] == 1
+    (entry,) = report["uncomparable"]
+    assert "solid 'nowhere' is not defined" in entry["reasons"][0]
+    assert report["complete"] is False
+    assert report["coverage"]["A"]["incompleteSolids"] == ["shape"]
+
+
+def test_external_material_is_compared_by_name_and_reported(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml, material="G4_PbWO4")
+    path_b = _placed_leaf_gdml(write_gdml, material="G4_PbWO4")
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 0
+    assert report["coverage"]["A"]["externalMaterials"] == ["G4_PbWO4"]
+    assert any("compared by name only" in item for item in report["limitations"])
+
+
+def test_unexpanded_replica_parameters_are_compared(write_gdml):
+    def replica(width):
+        return f"""
+<volume name="slice"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <replicavol number="4"><volumeref ref="slice"/>
+    <replicate_along_axis><direction x="1"/><width value="{width}" unit="mm"/>
+    <offset value="0" unit="mm"/></replicate_along_axis></replicavol>
+</volume>"""
+
+    solid = '<box name="shape" x="2" y="4" z="6"/>'
+    path_a = write_gdml(solids=solid, structure=replica(2))
+    path_b = write_gdml(solids=solid, structure=replica(3))
+    report = _report(path_a, path_b)
+    (entry,) = report["changed"]
+    assert set(entry["unexpandedDaughters"]) == {
+        "replicavol[0].replicate_along_axis[0].width[0].value"
+    }
+    assert report["complete"] is False
+    assert report["coverage"]["A"]["unexpandedConstructs"] == {"replicavol": 1}
+
+
+def test_regenerated_suffixes_on_repeated_placements_pair_by_content(write_gdml):
+    """Same-named siblings whose address suffixes were regenerated pair by
+    identical volume, content and transform; only a changed one is left,
+    and as the sole remaining candidate it pairs too."""
+
+    def structure(suffixes, shift):
+        placements = "".join(
+            f'<physvol name="layer{s}"><volumeref ref="leaf"/>'
+            f'<position x="{10 * i + (shift if i == 2 else 0)}" unit="mm"/></physvol>'
+            for i, s in enumerate(suffixes)
+        )
+        return f"""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  {placements}
+</volume>"""
+
+    solid = '<box name="shape" x="2" y="4" z="6"/>'
+    path_a = write_gdml(solids=solid, structure=structure(["0x1", "0x2", "0x3"], 0))
+    path_b = write_gdml(solids=solid, structure=structure(["0xa", "0xb", "0xc"], 1))
+    report = _report(path_a, path_b)
+    assert report["summary"]["ambiguous"] == 0
+    assert report["summary"]["unchanged"] == 3  # world and two layers
+    (entry,) = report["changed"]
+    assert (entry["pathA"], entry["pathB"]) == ("world/layer0x3", "world/layer0xc")
+    assert entry["translation"]["delta"] == pytest.approx(1.0)
+
+
+def test_separate_angle_tolerance(write_gdml):
+    tube = '<tube name="shape" rmax="2" z="4" deltaphi="{d}" aunit="rad"/>'
+    path_a = _placed_leaf_gdml(write_gdml, solid=tube.format(d=1.0))
+    path_b = _placed_leaf_gdml(write_gdml, solid=tube.format(d=1.001))
+    assert _report(path_a, path_b, angle_tolerance=1e-2)["summary"]["changed"] == 0
+    assert _report(path_a, path_b)["summary"]["changed"] == 1
+
+
+def test_backend_and_budget_options_do_not_change_the_result(write_gdml, tmp_path):
+    import json
+
+    path_a = _placed_leaf_gdml(write_gdml, material="G4_Si")
+    path_b = _placed_leaf_gdml(write_gdml, material="Galactic")
+    reports = []
+    for options in (
+        ["--backend", "python"],
+        ["--backend", "pyg4ometry", "--max-objects", "1", "--max-vertices", "3"],
+    ):
+        out = tmp_path / f"r{len(reports)}.json"
+        assert (
+            diff.main([str(path_a), str(path_b), "--report", str(out), *options]) == 1
+        )
+        report = json.loads(out.read_text())
+        reports.append({k: report[k] for k in ("summary", "changed", "coverage")})
+    assert reports[0] == reports[1]

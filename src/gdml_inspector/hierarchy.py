@@ -37,8 +37,8 @@ class HierarchyNodeDict(TypedDict):
 
 
 def _flatten_matrix(matrix: base.Mat4) -> list[float]:
-    """The same 3x4 row-major flattening diff.py's own ObjectDict["matrix"]
-    already uses, dropping the always-implicit [0, 0, 0, 1] fourth row. Always
+    """The 3x4 row-major flattening the semantic diff also uses, dropping
+    the always-implicit [0, 0, 0, 1] fourth row. Always
     floats, so a transform reads the same whichever way it was stored."""
     return [float(v) for row in matrix[:3] for v in row]
 
@@ -144,8 +144,8 @@ class HierarchyMixin(base.GDMLSceneBuilder):
     hierarchy_nodes(), not here.
 
     Declares GDMLSceneBuilder as its base purely so mypy can check this
-    mixin's own super() calls and self.solids access against a real contract, matching diff.py's DiffMixin precedent; the actual
-    runtime MRO is unaffected (C3 linearization collapses the duplicate)."""
+    mixin's own super() calls and self.solids access against a real
+    contract; the actual runtime MRO is unaffected (C3 linearization collapses the duplicate)."""
 
     def __init__(
         self,
@@ -197,8 +197,7 @@ class HierarchyMixin(base.GDMLSceneBuilder):
 
     def solids_table(self) -> dict[str, SolidInfo]:
         """Each parsed solid's kind and own declared parameters, keyed by
-        GDML ref and shared across every placement that references it --
-        the same construction diff.py's DiffMixin.to_dict() already does."""
+        GDML ref and shared across every placement that references it."""
         return {
             ref: {"type": tag_name(el), "params": solid_params(el)}
             for ref, el in self.solids.items()

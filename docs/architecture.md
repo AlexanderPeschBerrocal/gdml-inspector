@@ -42,7 +42,8 @@ complete semantic parser.
 | `feature_edges.py` | Classifies mesh boundary/crease edges |
 | `standalone.py` | Embeds scene, hierarchy and assets into one HTML file |
 | `lazy.py` | Builds chunk parts, spills geometry arrays, writes manifests/metadata, bundles and checks reused assets |
-| `diff.py` | Matches built placements and classifies differences |
+| `semantic.py` | Records every placement without meshing and describes solids and materials by content |
+| `diff.py` | Matches placements of two semantic models and classifies differences |
 | `gltf.py` | Emits nested nodes, shared meshes and metre-based glTF/GLB output |
 | `api.py` | Public `Geometry`, `Placement`, `Mesh`, `Bounds` and world-triangle access |
 | `viewstate.py` | Python-side validation/loading of initial saved views |
@@ -60,7 +61,7 @@ Builders adapt the traversal through a few hooks:
 
 | Hook | Use |
 | --- | --- |
-| `add_volume()` | Accumulate admitted geometry; specialized for chunks, diff matrices and API mesh/placement records |
+| `add_volume()` | Accumulate admitted geometry; specialized for chunks, semantic-diff placement records and API mesh/placement records |
 | `_budget_exceeded()` / `_record_budget_exceeded()` | Check the relevant accumulator and report whole-object truncation |
 | `_on_object_added()` | Associate admitted lazy objects with hierarchy metadata |
 | `_on_placement()` | Record each placement's local transform and position in the tree |

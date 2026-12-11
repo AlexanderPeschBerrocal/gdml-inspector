@@ -124,8 +124,13 @@ Node transforms retain hierarchy and mesh references are shared. Export converts
 mm to metres without remapping axes. Missing normals, double-sided materials and
 identity limits are documented in [limitations](limitations.md#geometry-export-gltfglb).
 
-Diff JSON records both input paths/digests, backend identities, tolerance, units,
-summary counts, classified changes, ambiguity and limitations. It compares built
-scenes, not serialized triangle buffers or complete GDML definition graphs.
+Diff JSON (`schema` 2) records both input paths/digests, the tolerances by kind,
+units, summary counts, classified changes, ambiguous and uncomparable
+placements, a per-file `coverage` block, limitations and a `complete` flag. It
+compares the parsed structure and definitions, not meshes. Compared with schema 1
+(no `schema` key): `summary` gains `uncomparable`; `material` changes add
+`properties` and may name the same material on both sides; nested solid keys use
+dotted paths; `backendA`/`backendB` are always `"structure"`; and the
+"Boolean ... not compared" limitation is gone.
 Changes to report fields or exit semantics require compatibility documentation
 and fixture checks in [the comparison tests](../tests/test_diff.py).

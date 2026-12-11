@@ -16,13 +16,10 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 from pathlib import Path
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TypedDict, cast
 
 from . import __version__, csg
 from .feature_edges import feature_edge_masks
-
-if TYPE_CHECKING:
-    from typing_extensions import NotRequired
 
 Vec3 = tuple[float, float, float]
 Mat4 = list[list[float]]
@@ -781,8 +778,7 @@ def solid_params(el: ET.Element) -> dict[str, float]:
 class SolidInfo(TypedDict):
     """A solid's kind and own declared parameters, shared by every
     placement that references it -- built once per solid ref, not per
-    placement. Used by diff.py's per-solid comparison table and by
-    standalone.py's placement inspector."""
+    placement. Used by standalone.py's placement inspector."""
 
     type: str
     params: dict[str, float]
@@ -922,14 +918,10 @@ class ObjectRecord(TypedDict):
 
 class ObjectDict(ObjectRecord):
     """One rendered placement in the single-file scene, as recorded by
-    ``add_volume()``: its record plus where its vertices are. ``diff.py``'s
-    ``DiffMixin`` additionally sets ``matrix``, which is why that key is
-    optional here rather than on a separate type -- ``list`` is invariant, so
-    a distinct subtype would not be assignable where this one is expected."""
+    ``add_volume()``: its record plus where its vertices are."""
 
     firstVertex: int
     vertexCount: int
-    matrix: NotRequired[list[float]]
 
 
 def object_record(
@@ -1105,6 +1097,11 @@ class GDMLSceneBuilder:
     # would ripple through every mixin's signature): omit the absolute
     # source path from everything embedded in the output.
     redact_paths: bool = False
+    # Remember each physvol's local transform. It saves recomputing them when
+    # mothers are placed many times (CMS), but costs memory per physvol that
+    # exports with one placement per physvol never recover, so only the
+    # semantic diff turns it on.
+    cache_local_matrices: bool = False
 
     def __init__(
         self,
@@ -1138,6 +1135,12 @@ class GDMLSceneBuilder:
         self.placement_counts = dict.fromkeys(PLACEMENT_STATUSES, 0)
         self.unexpanded_counts: dict[str, int] = {}
         self.feature_edge_cache: dict[str, bytes] = {}
+        self._local_matrices: dict[int, Mat4] = {}
+        # Each volume's daughter lists, found once however often the volume
+        # is placed.
+        self._daughters: dict[
+            str, tuple[list[ET.Element], dict[str, list[ET.Element]]]
+        ] = {}
         # Set when add_volume() rejects an object that would break the object
         # or vertex budget; traversal then stops (see _admit_object()).
         self.budget_stop: dict[str, object] | None = None
@@ -1632,9 +1635,15 @@ class GDMLSceneBuilder:
                 continue
             ref = ref_el.attrib.get("ref", "")
             pv_name = pv.attrib.get("name", ref)
-            local_matrix = placement_matrix(
-                pv, self.positions, self.rotations, self.scales
+            local_matrix = (
+                self._local_matrices.get(id(pv)) if self.cache_local_matrices else None
             )
+            if local_matrix is None:
+                local_matrix = placement_matrix(
+                    pv, self.positions, self.rotations, self.scales
+                )
+                if self.cache_local_matrices:
+                    self._local_matrices[id(pv)] = local_matrix
             child_matrix = matmul(matrix, local_matrix)
             child_path = f"{path}/{pv_name}"
             # Like Geant4, a reference names an assembly before a logical volume.
@@ -1692,10 +1701,13 @@ class GDMLSceneBuilder:
                 f"GDML volume nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
             )
         ancestors = ancestors | {key}
-        phys = children(volume.element, "physvol")
-        unsupported = {
-            tag: children(volume.element, tag) for tag in UNSUPPORTED_DAUGHTERS
-        }
+        daughters = self._daughters.get(volume.name)
+        if daughters is None:
+            daughters = self._daughters[volume.name] = (
+                children(volume.element, "physvol"),
+                {tag: children(volume.element, tag) for tag in UNSUPPORTED_DAUGHTERS},
+            )
+        phys, unsupported = daughters
         for tag, elements in unsupported.items():
             if elements:
                 self.unexpanded_counts[tag] = self.unexpanded_counts.get(tag, 0) + len(

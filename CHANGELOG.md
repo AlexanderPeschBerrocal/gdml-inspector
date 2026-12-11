@@ -53,6 +53,24 @@ process (issue #22) this now builds on top of this policy.
 
 ## [Unreleased]
 
+### Changed
+
+- `--diff` compares the parsed structure instead of meshed scenes (#88).
+  Unsupported or unmeshable placements are now compared too. Solids are
+  compared by content, including nested sections (`zplane[1].rmax`), Boolean
+  operands and their transforms (`second.x`, `position.x`). Materials are
+  compared by density, state and composition through elements and isotopes.
+  Renamed, reordered or unit-rewritten but equivalent definitions produce no
+  difference. Repeated same-named placements pair when volume, content and
+  transform are identical. New `--angle-tolerance` and
+  `--relative-tolerance` options; a report `complete` flag, `uncomparable`
+  entries and a `coverage` block. Migration: `summary` gains `uncomparable`,
+  `material` changes add `properties`, `backendA`/`backendB` are
+  `"structure"`, and `--backend`, `--max-objects` and `--max-vertices` are
+  accepted but ignored, so exit code 3 no longer occurs.
+- Traversal finds each volume's daughter lists once, however often the
+  volume is placed.
+
 ### Fixed
 
 - `trap` read a nonexistent `dz` attribute and half-lengths, so traps written

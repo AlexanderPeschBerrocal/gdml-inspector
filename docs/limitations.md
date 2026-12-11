@@ -112,26 +112,33 @@ list alone.
 ## Geometry comparison
 
 `--diff` is text/JSON only; synchronized views and overlays are not implemented.
-It includes world/container geometry where meshing succeeds, but comparisons
-still depend on the built object set and its resource caps.
+It compares the parsed structure, so unsupported or unmeshable solids, world and
+containers are all included and no budget applies. Remaining limits:
 
-- Failed or unsupported meshes are absent from placement comparison; their
-  diagnostics appear indirectly in the report's limitations.
-- Dimensions compare recognized numeric attributes on each solid element,
-  normalized to mm/radians (`numsides` is dimensionless). Nested child data such
-  as polycone/polyhedra `zplane` sections is not recursively compared.
-- Boolean operand definitions and transforms are not compared. Matched Boolean
-  solids are reported as a limitation.
-- Materials compare reference names, not density or composition.
+- Replica, division, parameterised and file daughters are not expanded: their
+  declared parameters are compared as written (numbers evaluated, units kept as
+  text), and the placements they would create are not. Affected pairs are
+  uncomparable unless a parameter changed.
+- Materials not defined in the file are compared by name only. A material
+  defined in one file and external in the other is uncomparable.
+- Solid attributes are classified by name as lengths, angles or dimensionless
+  numbers. An attribute of a solid type the classifier does not know is treated
+  as a length; this only matters when the two files use different units.
+- Angle values are compared as numbers: `startphi="0"` and `startphi="360"` with
+  `aunit="deg"` differ even when they describe the same solid.
 - Orientation compares normalized columns of the world transform; scale compares
   column lengths. Rotation and reflection share one orientation category. The
   implementation does not report determinant/handedness changes separately or
   recover signed scale axes; general affine shear is not fully decomposed.
-- Paths ignore regenerated address suffixes. Raw-path matches and sole remaining
-  candidates can pair; less certain repeated placements are reported ambiguous.
+- Paths ignore regenerated address suffixes. Raw-path matches, identical
+  content-and-transform matches and sole remaining candidates pair; anything
+  else is reported ambiguous.
+- Large geometries take time: two CMS files with 2.3 million placements each
+  compare in about 2.5 minutes and 4 GB of memory.
 
-A zero-difference result is not proof of full semantic equivalence. Numeric
-threshold and exit-code details are in the [user guide](user-guide.md#compare-two-geometries).
+A zero-difference result is proof of equivalence only for the compared fields and
+only when the report is `complete`. Tolerances and exit codes are in the
+[user guide](user-guide.md#compare-two-geometries).
 
 ## Geometry export (glTF/GLB)
 

@@ -34,7 +34,9 @@ def example_gdml():
 def write_gdml(tmp_path):
     sequence = 0
 
-    def write(*, solids, structure, define="", world="world", namespace=""):
+    def write(
+        *, solids, structure, define="", world="world", namespace="", materials=""
+    ):
         nonlocal sequence
         sequence += 1
         path = tmp_path / f"fixture-{sequence}.gdml"
@@ -50,6 +52,7 @@ def write_gdml(tmp_path):
     <material name="G4_Si" Z="14">
       <D value="2.33" unit="g/cm3"/><atom value="28.0855"/>
     </material>
+    {materials}
   </materials>
   <solids>
     <box name="world_box" x="1000" y="1000" z="1000" lunit="mm"/>
