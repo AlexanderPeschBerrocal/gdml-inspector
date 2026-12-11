@@ -331,7 +331,28 @@ entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
 quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
-file. There is no comparison viewer yet.
+file.
+
+### View two geometries side by side
+
+```bash
+gdml-inspector --compare nominal.gdml modified.gdml --out compare.html
+```
+
+Writes one self-contained page with a full viewer for each file. The viewers'
+control panels start hidden to give the views room; **Show controls** brings them
+back. Every viewer control works in each pane on its own; build options (`--backend`, `--quality`,
+`--include-containers`, `--include-world`, the budgets, `--redact-paths` and
+`--serve`) apply to both files.
+
+**Link cameras** (on by default) keeps the two cameras identical: orbiting,
+panning, zooming, axis views, *Fit* and the projection setting in either pane
+move both. Cameras are copied whole, including the target, so both panes look at
+the same region of the shared detector frame and a moved placement appears
+displaced between them. Turning the link on aligns the other pane to the pane you
+navigated last (outlined); turning it off leaves both where they are. Clipping,
+filters, appearance and selection stay independent. The views do not highlight
+changes yet; use `--diff` for the list of differences.
 
 ## Export to glTF/GLB
 

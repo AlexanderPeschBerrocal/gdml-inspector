@@ -21,6 +21,9 @@ body.dark {
 #app { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; height: 100%; }
 aside { border-right: 1px solid var(--border); padding: 14px; overflow: auto; background: var(--panel); }
 main { position: relative; min-width: 0; }
+/* The comparison page can hide the controls to give each pane's view room. */
+body.controls-hidden #app { grid-template-columns: 1fr; }
+body.controls-hidden aside { display: none; }
 /* Filled absolutely so the canvas's CSS size never follows its drawing buffer (a
    screenshot borrows the buffer at another size and aspect ratio). */
 canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; background: var(--canvas); }
@@ -588,6 +591,7 @@ function updateWireHighlight() {
 }
 function render() {
   drawFrame();
+  reportLinkedCamera();
   requestAnimationFrame(render);
 }
 function drawSurfaces(pass) {
@@ -650,6 +654,34 @@ function drawFrame() {
   updateAxisLabels(mvp, axesEnabled);
   updateScaleBar();
 }
+// Camera link for the comparison page (--compare, issue #85). Inside a frame,
+// the viewer reports its camera to the parent whenever it changes and adopts
+// one the parent sends. An adopted camera is remembered as already reported,
+// so it is never echoed back: no feedback loop between linked panes.
+const CAMERA_LINK = window.parent !== window;
+let lastLinkedCamera = '';
+function reportLinkedCamera() {
+  if (!CAMERA_LINK) return;
+  const state = cameraState();
+  const text = JSON.stringify(state);
+  if (text === lastLinkedCamera) return;
+  lastLinkedCamera = text;
+  window.parent.postMessage({type: 'gdml-inspector:camera', camera: state}, '*');
+}
+if (CAMERA_LINK) window.addEventListener('message', event => {
+  const data = event.data;
+  if (event.source !== window.parent || !data) return;
+  if (data.type === 'gdml-inspector:show-controls') {
+    document.body.classList.toggle('controls-hidden', !data.show);
+    return;
+  }
+  if (data.type !== 'gdml-inspector:set-camera') return;
+  const c = data.camera;
+  yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.panX; panY = c.panY;
+  viewCenter = c.viewCenter.slice(); cameraUp = c.up.slice(); projection = c.projection;
+  document.getElementById('projection').value = projection;
+  lastLinkedCamera = JSON.stringify(cameraState());
+});
 render();
 
 let drag = null;

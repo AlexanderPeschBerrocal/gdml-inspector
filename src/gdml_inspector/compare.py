@@ -1,0 +1,137 @@
+"""Side-by-side comparison page: two standalone viewers with linked cameras.
+
+The first slice of #9's comparison UI (issue #85). Each pane is an ordinary
+standalone viewer in its own frame, so every viewer control works unchanged
+and independently; the page only adds a *Link cameras* toggle. While it is
+on, whichever pane the user navigates reports its camera and the page hands
+it to the other one (see the camera-link block in standalone.html). Cameras
+are copied whole -- target, distance, orientation and projection -- so both
+panes show the same region of the shared detector frame and a placement
+change appears as a displacement between them.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import sys
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+
+from . import __version__
+from ._assets import render_template
+from .geometry import QUALITY_SEGMENTS
+from .server import serve_file
+from .standalone import builder_class, embed_json, render_html
+
+
+def render_compare_page(pane_a: str, pane_b: str, label_a: str, label_b: str) -> str:
+    return render_template(
+        "compare.html",
+        {
+            "TITLE": html.escape(f"{label_a} vs {label_b}"),
+            "LABEL_A": html.escape(label_a),
+            "LABEL_B": html.escape(label_b),
+            "PANES": embed_json({"a": pane_a, "b": pane_b}),
+        },
+    )
+
+
+def parse_args(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="gdml-inspector --compare",
+        description="Show two GDML files side by side in one HTML page, with "
+        "an optional camera link between the two viewers.",
+    )
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {__version__}"
+    )
+    parser.add_argument("gdml_a", type=Path, metavar="A.gdml")
+    parser.add_argument("gdml_b", type=Path, metavar="B.gdml")
+    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--backend", choices=["auto", "python", "pyg4ometry"], default="auto"
+    )
+    parser.add_argument("--quality", choices=sorted(QUALITY_SEGMENTS), default="medium")
+    parser.add_argument(
+        "--include-containers", action="store_true", help="Draw container volumes too"
+    )
+    parser.add_argument(
+        "--include-world", action="store_true", help="Draw the world volume"
+    )
+    parser.add_argument(
+        "--max-objects", type=int, default=100_000, help="Per file, as for a viewer"
+    )
+    parser.add_argument(
+        "--max-vertices", type=int, default=5_000_000, help="Per file, as for a viewer"
+    )
+    parser.add_argument(
+        "--redact-paths",
+        action="store_true",
+        help="Omit the absolute source paths from the HTML",
+    )
+    parser.add_argument(
+        "--serve",
+        action="store_true",
+        help="Serve the page on localhost after writing it",
+    )
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument(
+        "--no-browser", action="store_true", help="Do not open a browser with --serve"
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    for label, path in (("A", args.gdml_a), ("B", args.gdml_b)):
+        if not path.is_file():
+            print(f"GDML file {label} not found: {path}", file=sys.stderr)
+            return 2
+    builder_cls = builder_class(args.backend)
+    if builder_cls is None:
+        return 3
+
+    panes: list[str] = []
+    for path in (args.gdml_a, args.gdml_b):
+        builder = builder_cls(
+            path,
+            quality=args.quality,
+            include_containers=args.include_containers,
+            include_world=args.include_world,
+            max_objects=args.max_objects,
+            max_vertices=args.max_vertices,
+        )
+        builder.redact_paths = args.redact_paths
+        scene = builder.build()
+        panes.append(
+            render_html(scene, builder.hierarchy_nodes(), builder.solids_table())
+        )
+        meta = scene["meta"]
+        print(
+            f"{path.name}: {meta['objects']:,} objects, {meta['triangles']:,} triangles"
+        )
+        for warning in meta["warnings"][:3]:
+            print(f"  - {warning}")
+
+    label_a, label_b = args.gdml_a.name, args.gdml_b.name
+    if label_a == label_b:
+        label_a, label_b = f"A: {label_a}", f"B: {label_b}"
+    output = (
+        args.out
+        or Path(tempfile.gettempdir())
+        / f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html"
+    ).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(
+        render_compare_page(panes[0], panes[1], label_a, label_b), encoding="utf-8"
+    )
+    print(f"Wrote {output}")
+    if args.serve:
+        serve_file(output, args.port, open_browser=not args.no_browser)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

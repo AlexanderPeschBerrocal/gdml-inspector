@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GDML Inspector - __TITLE__</title>
+<style>
+:root {
+  --bg: #f7f8fb; --panel: #ffffff; --text: #1d2430; --muted: #475569;
+  --border: #d7dde8; --accent: #2563eb;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a; --panel: #111827; --text: #e5e7eb; --muted: #a3b1c6;
+    --border: #334155; --accent: #60a5fa;
+  }
+}
+html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text);
+}
+header {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 6px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+header label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+header .hint { color: var(--muted); }
+main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 2px solid transparent; }
+.pane + .pane { border-left: 1px solid var(--border); }
+.pane.active { border-color: var(--accent); }
+.pane-title {
+  padding: 4px 10px; font-size: 13px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
+@media (max-width: 800px) {
+  main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+  .pane + .pane { border-left: 0; border-top: 1px solid var(--border); }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Compare geometries</h1>
+  <label><input type="checkbox" id="linkCameras" checked> Link cameras</label>
+  <span class="hint" id="linkHint">Navigating either pane moves both.</span>
+  <label><input type="checkbox" id="showControls"> Show controls</label>
+</header>
+<main>
+  <section class="pane active" id="paneSectionA">
+    <div class="pane-title" title="__LABEL_A__">__LABEL_A__</div>
+    <iframe id="paneA" title="__LABEL_A__"></iframe>
+  </section>
+  <section class="pane" id="paneSectionB">
+    <div class="pane-title" title="__LABEL_B__">__LABEL_B__</div>
+    <iframe id="paneB" title="__LABEL_B__"></iframe>
+  </section>
+</main>
+<script>
+// Each pane is a standalone viewer. A viewer in a frame reports its camera
+// ('gdml-inspector:camera') whenever it changes and adopts one sent with
+// 'gdml-inspector:set-camera' without reporting it back, so forwarding every
+// report to the other pane cannot loop.
+const PANES = __PANES__;
+const frames = {a: document.getElementById('paneA'), b: document.getElementById('paneB')};
+const sections = {a: document.getElementById('paneSectionA'), b: document.getElementById('paneSectionB')};
+const link = document.getElementById('linkCameras');
+const hint = document.getElementById('linkHint');
+const showControls = document.getElementById('showControls');
+// The latest camera each pane reported; null until its viewer is running.
+const latest = {a: null, b: null};
+let active = 'a';
+
+function other(key) { return key === 'a' ? 'b' : 'a'; }
+function setActive(key) {
+  active = key;
+  sections.a.classList.toggle('active', key === 'a');
+  sections.b.classList.toggle('active', key === 'b');
+}
+function send(key, camera) {
+  frames[key].contentWindow.postMessage({type: 'gdml-inspector:set-camera', camera}, '*');
+  latest[key] = camera;
+}
+// Enabling the link (or both viewers becoming ready while it is on) moves
+// the other pane to the active pane's camera.
+function align() {
+  if (latest.a && latest.b) send(other(active), latest[active]);
+}
+function updateHint() {
+  hint.textContent = link.checked
+    ? 'Navigating either pane moves both.'
+    : 'Panes navigate independently.';
+}
+
+window.addEventListener('message', event => {
+  const data = event.data;
+  const key = event.source === frames.a.contentWindow ? 'a'
+    : event.source === frames.b.contentWindow ? 'b' : null;
+  if (!key || !data || data.type !== 'gdml-inspector:camera') return;
+  const first = latest[key] === null;
+  latest[key] = data.camera;
+  // A viewer's first report is its initial view, not navigation.
+  if (first) { sendControls(key); if (link.checked) align(); return; }
+  setActive(key);
+  if (link.checked) send(other(key), data.camera);
+});
+// Clicking into a pane focuses its frame, which blurs this window.
+window.addEventListener('blur', () => setTimeout(() => {
+  if (document.activeElement === frames.a) setActive('a');
+  else if (document.activeElement === frames.b) setActive('b');
+}));
+function sendControls(key) {
+  frames[key].contentWindow.postMessage({type: 'gdml-inspector:show-controls', show: showControls.checked}, '*');
+}
+link.addEventListener('change', () => { updateHint(); if (link.checked) align(); });
+showControls.addEventListener('change', () => { sendControls('a'); sendControls('b'); });
+frames.a.srcdoc = PANES.a;
+frames.b.srcdoc = PANES.b;
+</script>
+</body>
+</html>

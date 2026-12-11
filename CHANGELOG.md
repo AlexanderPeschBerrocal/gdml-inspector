@@ -90,6 +90,13 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- `--compare A.gdml B.gdml` writes one page with a standalone viewer for each
+  file side by side (#85). A **Link cameras** toggle, on by default, keeps the
+  cameras identical whichever pane is navigated; enabling it aligns the other
+  pane to the last navigated one. Clipping, filters, appearance and selection
+  stay independent per pane. The viewers' control panels start hidden behind
+  a **Show controls** toggle.
+
 - `eltube` (elliptical tube) in the Python backend, as used by COCOA's pixel
   support tube; `dx`, `dy` and `dz` are read unhalved like Geant4's reader.
 

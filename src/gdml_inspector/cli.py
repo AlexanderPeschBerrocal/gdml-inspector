@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable, Sequence
 from xml.etree.ElementTree import ParseError
 
-from . import diff, gltf, lazy, standalone
+from . import compare, diff, gltf, lazy, standalone
 
 
 def _run(command: Callable[[Sequence[str] | None], int], argv: Sequence[str]) -> int:
@@ -25,6 +25,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if "--gltf" in args[:options_end]:
         args.remove("--gltf")
         return _run(gltf.main, args)
+    if "--compare" in args[:options_end]:
+        args.remove("--compare")
+        return _run(compare.main, args)
     if "--diff" in args[:options_end]:
         args.remove("--diff")
         return _run(diff.main, args)

@@ -36,6 +36,42 @@ from .server import serve_file
 from .viewstate import load_view_state, stale_warning
 
 
+def embed_json(value: object) -> str:
+    """JSON safe to place inside a <script> element."""
+    return json.dumps(value, separators=(",", ":")).replace("</", "<\\/")
+
+
+def render_html(
+    scene: SceneDict,
+    hierarchy: list[HierarchyNodeDict],
+    solids: dict[str, SolidInfo],
+    view_state: dict[str, object] | None = None,
+) -> str:
+    embed = embed_json
+    return render_template(
+        "standalone.html",
+        {
+            "CLIPPING_JS": read_asset("clipping.js"),
+            "CAMERA_JS": read_asset("camera.js"),
+            "SCREENSHOT_JS": read_asset("screenshot.js"),
+            "OIT_JS": read_asset("oit.js"),
+            "PICKING_JS": read_asset("picking.js"),
+            "FILTERS_JS": read_asset("filters.js"),
+            "APPEARANCE_JS": read_asset("appearance.js"),
+            "PRESENTATION_JS": read_asset("presentation.js"),
+            "TREE_JS": read_asset("tree.js"),
+            "INSPECTOR_JS": read_asset("inspector.js"),
+            "COMMON_JS": read_asset("common.js"),
+            "VIEWSTATE_JS": read_asset("viewstate.js"),
+            "TITLE": html.escape(Path(scene["meta"]["source"]).name),
+            "SCENE": embed(scene),
+            "HIERARCHY": embed(hierarchy),
+            "SOLIDS": embed(solids),
+            "VIEW_STATE": embed(view_state),
+        },
+    )
+
+
 def write_html(
     scene: SceneDict,
     hierarchy: list[HierarchyNodeDict],
@@ -43,34 +79,32 @@ def write_html(
     output: Path,
     view_state: dict[str, object] | None = None,
 ) -> None:
-    def embed(value: object) -> str:
-        return json.dumps(value, separators=(",", ":")).replace("</", "<\\/")
-
     output.write_text(
-        render_template(
-            "standalone.html",
-            {
-                "CLIPPING_JS": read_asset("clipping.js"),
-                "CAMERA_JS": read_asset("camera.js"),
-                "SCREENSHOT_JS": read_asset("screenshot.js"),
-                "OIT_JS": read_asset("oit.js"),
-                "PICKING_JS": read_asset("picking.js"),
-                "FILTERS_JS": read_asset("filters.js"),
-                "APPEARANCE_JS": read_asset("appearance.js"),
-                "PRESENTATION_JS": read_asset("presentation.js"),
-                "TREE_JS": read_asset("tree.js"),
-                "INSPECTOR_JS": read_asset("inspector.js"),
-                "COMMON_JS": read_asset("common.js"),
-                "VIEWSTATE_JS": read_asset("viewstate.js"),
-                "TITLE": html.escape(Path(scene["meta"]["source"]).name),
-                "SCENE": embed(scene),
-                "HIERARCHY": embed(hierarchy),
-                "SOLIDS": embed(solids),
-                "VIEW_STATE": embed(view_state),
-            },
-        ),
-        encoding="utf-8",
+        render_html(scene, hierarchy, solids, view_state), encoding="utf-8"
     )
+
+
+def builder_class(
+    backend: str,
+) -> type[HierarchyGDMLSceneBuilder] | type[HierarchyPyg4ometrySceneBuilder] | None:
+    """The viewer builder for ``--backend``, or None (after saying why) when
+    pyg4ometry was requested but is not installed."""
+    if backend in {"auto", "pyg4ometry"}:
+        try:
+            import pyg4ometry  # noqa: F401
+
+            print("Using pyg4ometry backend for solid tessellation.")
+            return HierarchyPyg4ometrySceneBuilder
+        except ModuleNotFoundError:
+            if backend == "pyg4ometry":
+                print(
+                    "pyg4ometry is not installed in this Python environment. "
+                    "Install it or rerun with --backend python.",
+                    file=sys.stderr,
+                )
+                return None
+            print("pyg4ometry not installed; using pure-Python backend.")
+    return HierarchyGDMLSceneBuilder
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -95,6 +129,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--gltf",
         action="store_true",
         help="Export glTF/GLB instead; use --gltf --help for its options",
+    )
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="Show two GDML files side by side instead; use --compare --help "
+        "for its options",
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
@@ -199,24 +239,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    builder_cls: (
-        type[HierarchyGDMLSceneBuilder] | type[HierarchyPyg4ometrySceneBuilder]
-    ) = HierarchyGDMLSceneBuilder
-    if args.backend in {"auto", "pyg4ometry"}:
-        try:
-            import pyg4ometry  # noqa: F401
-
-            builder_cls = HierarchyPyg4ometrySceneBuilder
-            print("Using pyg4ometry backend for solid tessellation.")
-        except ModuleNotFoundError:
-            if args.backend == "pyg4ometry":
-                print(
-                    "pyg4ometry is not installed in this Python environment. "
-                    "Install it or rerun with --backend python.",
-                    file=sys.stderr,
-                )
-                return 3
-            print("pyg4ometry not installed; using pure-Python backend.")
+    builder_cls = builder_class(args.backend)
+    if builder_cls is None:
+        return 3
 
     builder = builder_cls(
         args.gdml,
