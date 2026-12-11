@@ -78,6 +78,8 @@ NUMERIC_EXPRESSION_KEYS = {
     "highX",
     "highY",
     "highZ",
+    "dx",
+    "dy",
     "dz",
     "theta",
     "phi",
@@ -539,6 +541,19 @@ def _mesh_primitive(el: ET.Element, segments: int) -> list[Triangle]:
             low,
             high,
         )
+    if kind == "eltube":
+        # Like G4GDMLReadSolids::EltubeRead: dx and dy are the semi-axes and
+        # dz the half-length, none of them halved. Mesh a unit-radius tube
+        # and stretch it; positive scaling keeps the outward winding.
+        dx, dy, dz = length(attrs, "dx"), length(attrs, "dy"), length(attrs, "dz")
+        if min(dx, dy, dz) <= 0:
+            return []
+        unit = mesh_tube_like(0.0, 1.0, 0.0, 1.0, 2 * dz, 0.0, 2 * math.pi, segments)
+
+        def stretch(p: Vec3) -> Vec3:
+            return (p[0] * dx, p[1] * dy, p[2])
+
+        return [(stretch(a), stretch(b), stretch(c)) for a, b, c in unit]
     if kind == "cone":
         return mesh_tube_like(
             length(attrs, "rmin1"),
@@ -1344,6 +1359,7 @@ class GDMLSceneBuilder:
             "box",
             "tube",
             "cutTube",
+            "eltube",
             "cone",
             "trd",
             "trap",

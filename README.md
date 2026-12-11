@@ -98,7 +98,7 @@ Exports a hierarchical model with shared meshes for repeated volumes. Use a
 
 ## Backends and fidelity
 
-The bundled Python backend meshes nine primitive solid types and computes
+The bundled Python backend meshes ten primitive solid types and computes
 Boolean unions, subtractions and intersections from their meshes. Some GDML
 constructs, including replica and parameterised placements, are not expanded.
 Every export reports how many placements it drew, approximated, could not mesh,

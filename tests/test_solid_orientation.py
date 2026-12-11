@@ -23,6 +23,7 @@ PRIMITIVES = {
     "tube_segment": '<tube rmin="1" rmax="3" z="4" startphi="10" deltaphi="90" aunit="deg"/>',
     "solid_tube_segment": '<tube rmax="3" z="4" startphi="10" deltaphi="90" aunit="deg"/>',
     "negative_sweep": '<tube rmax="3" z="4" startphi="90" deltaphi="-90" aunit="deg"/>',
+    "eltube": '<eltube dx="3" dy="2" dz="4"/>',
     "cone": '<cone rmin1="1" rmax1="2" rmin2="0.5" rmax2="3" z="4" deltaphi="360" aunit="deg"/>',
     "solid_cone_segment": '<cone rmin1="0" rmax1="2" rmin2="0" rmax2="3" z="4" deltaphi="120" aunit="deg"/>',
     "cutTube": '<cutTube rmin="1" rmax="3" z="10" deltaphi="360" aunit="deg" lowX="0" lowY="0.2" lowZ="-1" highX="0" highY="0.1" highZ="1"/>',
@@ -92,6 +93,18 @@ def test_planar_primitives_have_their_exact_volume(xml, expected):
     assert geometry.signed_volume(mesh(xml)) == pytest.approx(expected, rel=1e-12)
 
 
+def test_eltube_reads_semi_axes_and_half_length_like_geant4():
+    # G4EllipticalTube takes dx, dy, dz unhalved; with n segments the mesh is
+    # the inscribed n-gon of the ellipse, area n/2 dx dy sin(2 pi / n).
+    n = 48
+    tris = mesh(PRIMITIVES["eltube"], segments=n)
+    assert bounds(vertices(tris)) == pytest.approx([-3, -2, -4, 3, 2, 4])
+    for x, y, _ in vertices(tris):
+        assert (x / 3) ** 2 + (y / 2) ** 2 == pytest.approx(1) or x == y == 0
+    area = n / 2 * 3 * 2 * math.sin(2 * math.pi / n)
+    assert geometry.signed_volume(tris) == pytest.approx(area * 8, rel=1e-12)
+
+
 def test_trap_reads_full_lengths_like_geant4():
     # CMS writes traps with z, never dz; they used to come out flat.
     tris = mesh(
@@ -143,6 +156,11 @@ def test_primitives_match_pyg4ometry_meshes():
             ),
             PRIMITIVES["polyhedra"],
             1e-6,
+        ),
+        (
+            solid.EllipticalTube("e", 3, 2, 4, registry, nslice=48),
+            PRIMITIVES["eltube"],
+            0.01,
         ),
         (
             solid.Tubs("u", 1, 3, 4, 10, 90, registry, aunit="deg"),

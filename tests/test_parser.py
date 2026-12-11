@@ -239,6 +239,7 @@ def test_unsupported_solid_is_reported_as_skipped(single_volume):
         '<polycone name="shape" startphi="0" deltaphi="360"><zplane z="-2" rmin="0" rmax="2"/><zplane z="2" rmin="0" rmax="3"/></polycone>',
         '<polyhedra name="shape" numsides="6" startphi="0" deltaphi="360"><zplane z="-1" rmin="0" rmax="2"/><zplane z="1" rmin="0" rmax="2"/></polyhedra>',
         '<torus name="shape" rmin="1" rmax="2" rtor="5" startphi="0" deltaphi="360"/>',
+        '<eltube name="shape" dx="3" dy="2" dz="4"/>',
     ],
 )
 def test_common_cms_solids_are_dispatched_by_the_python_backend(single_volume, solid):
@@ -476,3 +477,16 @@ def test_subtraction_first_operand_rotation_is_applied_before_approximation(
 </subtraction>""")
     scene = scene_builder(path).build()
     assert scene["meta"]["bbox"] == pytest.approx([-2, -1, -3, 2, 1, 3])
+
+
+def test_eltube_semi_axes_accept_expressions(tmp_path):
+    path = tmp_path / "eltube.gdml"
+    path.write_text(
+        """<gdml><define><constant name="a" value="3"/></define><materials/>
+<solids><eltube name="shape" dx="a" dy="a-1" dz="2*a"/></solids>
+<structure><volume name="World"><materialref ref="G4_AIR"/><solidref ref="shape"/></volume></structure>
+<setup name="Default" version="1.0"><world ref="World"/></setup></gdml>""",
+        encoding="utf-8",
+    )
+    scene = scene_builder(path, include_world=True).build()
+    assert scene["objects"][0]["bbox"] == pytest.approx([-3, -2, -6, 3, 2, 6])
