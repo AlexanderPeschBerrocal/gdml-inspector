@@ -36,6 +36,8 @@ input[type=checkbox] { width: auto; }
 .warn { background: var(--warn-bg); border: 1px solid var(--warn-border); padding: 8px; border-radius: 6px; font-size: 12px; max-height: 200px; overflow: auto; }
 .diagnostic-row { margin: 4px 0; padding-bottom: 4px; border-bottom: 1px solid var(--warn-border); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .diagnostic-row:last-child { border-bottom: none; }
+.completeness { font-size: 12px; margin: 4px 0 8px; line-height: 1.45; }
+.completeness-head { font-weight: 600; }
 #details { font-size: 12px; background: var(--soft); padding: 8px; border-radius: 6px; max-height: 320px; overflow: auto; }
 .inspector-field { display: grid; grid-template-columns: 110px 1fr; gap: 6px; margin: 2px 0; word-break: break-word; }
 .inspector-field span { color: var(--muted); }
@@ -135,6 +137,7 @@ input[type=checkbox] { width: auto; }
   <h2>Picked Object</h2>
   <div id="details"></div>
   <h2>Accuracy Notes</h2>
+  <div id="completeness" class="completeness"></div>
   <div class="row">
     <select id="diagnosticSeverity"></select>
     <select id="diagnosticCategory"></select>
@@ -259,7 +262,7 @@ function diagnosticIdentifierKind(d) {
   // pyg4ometry_backend.py -- not a backend field, since code (and, for
   // duplicate-definition, construct) already fully determines this:
   //   unsupported-daughter                        -> identifier is a volume name
-  //   missing-solid-reference, boolean-approximated,
+  //   missing-solid-reference, boolean-approximated, boolean-empty,
   //     unsupported-solid-type, pyg4ometry-fallback -> identifier is a solid ref
   //   duplicate-definition, construct=="volume"    -> volume name
   //   duplicate-definition, construct=="solid"     -> solid ref
@@ -273,7 +276,7 @@ function diagnosticIdentifierKind(d) {
     if (d.construct === 'solid') return 'solid';
     return '';
   }
-  if (['missing-solid-reference', 'boolean-approximated', 'unsupported-solid-type', 'pyg4ometry-fallback'].includes(d.code)) {
+  if (['missing-solid-reference', 'boolean-approximated', 'boolean-empty', 'unsupported-solid-type', 'pyg4ometry-fallback'].includes(d.code)) {
     return 'solid';
   }
   return '';
@@ -311,6 +314,7 @@ fillSelect('diagnosticSeverity', 'severities', Array.from(new Set(SCENE.meta.dia
 fillSelect('diagnosticCategory', 'categories', Array.from(new Set(SCENE.meta.diagnostics.map(d => d.category))).sort());
 ['diagnosticSeverity', 'diagnosticCategory'].forEach(id => document.getElementById(id).addEventListener('input', renderDiagnostics));
 renderDiagnostics();
+renderCompleteness(document.getElementById('completeness'), SCENE.meta.completeness);
 document.getElementById('downloadDiagnostics').onclick = () => {
   const blob = new Blob([JSON.stringify(SCENE.meta.diagnostics, null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(blob);

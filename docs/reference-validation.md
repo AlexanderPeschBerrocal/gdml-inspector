@@ -86,10 +86,13 @@ around this ROOT-side limitation.
 
 ## What this does not cover
 
-- Subtraction/intersection meshing itself is not compared: gdml-inspector
-  openly approximates these by their (transformed) first operand and warns
-  about it (see [limitations.md](limitations.md)); there is no claim of CSG
-  fidelity to compare.
+- Boolean meshing is not compared against ROOT here. It is checked
+  separately: exact volumes on analytic fixtures (`tests/test_booleans.py`),
+  agreement with pyg4ometry's own Boolean mesher
+  (`tests/test_pyg4ometry_backend.py`), and a one-off comparison of all 397
+  Booleans in a CMS geometry against pyg4ometry, with Monte Carlo
+  winding-number volumes deciding disagreements; that comparison needs the
+  CMS file and is not part of the test suite.
 - Named `rotationref`/`scaleref` resolution, duplicate-definition warnings,
   and cyclic-reference rejection are exercised by gdml-inspector's own test
   suite but not independently re-verified against ROOT here, since they are

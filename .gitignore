@@ -221,3 +221,7 @@ __marimo__/
 
 # Browser test artifacts (screenshots, traces, logs)
 test-results/
+
+# Local viewer exports and icon design sources
+exports/
+icon/

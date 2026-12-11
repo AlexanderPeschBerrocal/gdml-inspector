@@ -10,9 +10,10 @@ import pytest
 pytest.importorskip("pyg4ometry")
 
 from gdml_inspector import lazy, standalone
+from gdml_inspector.geometry import signed_volume
 from gdml_inspector.pyg4ometry_backend import Pyg4ometrySceneBuilder
 
-from .helpers import DEFAULT_OPTIONS
+from .helpers import DEFAULT_OPTIONS, scene_builder
 
 
 def pyg4ometry_builder(path, **options):
@@ -31,23 +32,51 @@ def test_pyg4ometry_backend_reports_identity_and_analytic_bounds(single_volume):
     assert meta["warnings"] == []
 
 
-def test_pyg4ometry_backend_tessellates_a_boolean_solid_unlike_the_python_approximation(
-    single_volume,
-):
-    # Same fixture as test_parser.py's own
-    # test_boolean_fallback_is_identified_as_an_approximation, which pins
-    # the Python backend's first-operand approximation at 36 vertices with
-    # an "approximated" warning for this exact shape -- this is the
-    # concrete case that motivates the extra at all.
+def _scene_volume(scene):
+    p = scene["positions"]
+    tris = [
+        (tuple(p[i : i + 3]), tuple(p[i + 3 : i + 6]), tuple(p[i + 6 : i + 9]))
+        for i in range(0, len(p), 9)
+    ]
+    return signed_volume(tris)
+
+
+def test_pyg4ometry_and_python_backends_agree_on_a_boolean_solid(single_volume):
+    # An independent CSG implementation (pyg4ometry's) and csg.py must give
+    # the same exact volume for a box with a cubic cavity: 48 - 1.
     path = single_volume("""
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
 <box name="b" x="1" y="1" z="1" lunit="mm"/>
 <subtraction name="shape"><first ref="a"/><second ref="b"/></subtraction>""")
-    scene = pyg4ometry_builder(path).build()
-    meta = scene["meta"]
-    assert meta["backend"] == "pyg4ometry"
-    assert meta["vertices"] > 36
-    assert meta["warnings"] == []
+    theirs = pyg4ometry_builder(path).build()
+    ours = scene_builder(path).build()
+    assert theirs["meta"]["backend"] == "pyg4ometry"
+    assert theirs["meta"]["warnings"] == [] == ours["meta"]["warnings"]
+    assert _scene_volume(theirs) == pytest.approx(47.0, rel=1e-5)
+    assert _scene_volume(ours) == pytest.approx(47.0, rel=1e-12)
+
+
+def test_pyg4ometry_reader_failure_names_the_dangling_reference(write_gdml):
+    # cms2018.gdml's union MBSLPhiGas names a physvol as its second operand:
+    # pyg4ometry cannot read the file at all, and the reason must be clear.
+    path = write_gdml(
+        solids="""
+<box name="a" x="2" y="2" z="2" lunit="mm"/>
+<union name="broken"><first ref="a"/><second ref="not_a_solid"/></union>""",
+        structure="""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="broken"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol>
+</volume>""",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    codes = {d["code"] for d in meta["diagnostics"]}
+    assert {"missing-solid-reference", "pyg4ometry-fallback"} <= codes
+    fallback = next(
+        d for d in meta["diagnostics"] if d["code"] == "pyg4ometry-fallback"
+    )
+    assert "1 dangling solid reference" in fallback["message"]
+    assert meta["objects"] == 1  # drawn from the remaining operand
 
 
 def test_pyg4ometry_reader_failure_falls_back_to_python_with_reason(

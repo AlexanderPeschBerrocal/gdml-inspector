@@ -223,6 +223,7 @@ class LazyBuilderMixin:
     traverse: Callable[..., None]
     provenance: Callable[..., dict[str, object]]
     source_label: Callable[[], str]
+    completeness: Callable[[], base.CompletenessDict]
     solids_table: Callable[[], dict[str, base.SolidInfo]]
     hierarchy: HierarchyColumns
     hierarchy_nodes: Callable[[], list[HierarchyNodeDict]]
@@ -818,6 +819,7 @@ def write_assets(
         "warnings": base.format_warnings(builder.scene.diagnostics),
         "diagnostics": base.diagnostics_list(builder.scene.diagnostics),
         "diagnosticSummary": base.diagnostics_summary(builder.scene.diagnostics),
+        "completeness": builder.completeness(),
         "defaultLoad": list(default_load),
     }
 
@@ -1361,6 +1363,8 @@ def _finish_lazy_export(
                 f"{sum(entry['triangles'] for entry in entries):,} triangles, "
                 f"{len(entries)} chunks"
             )
+    for line in base.format_completeness(builder.completeness()):
+        print(line)
     if warnings:
         print("Warnings:")
         for warning in warnings[:8]:

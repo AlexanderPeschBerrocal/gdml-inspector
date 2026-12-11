@@ -119,11 +119,12 @@ def test_solid_identified_diagnostic_is_also_linkable_via_search(
     tmp_path, write_gdml, page
 ):
     # boolean-approximated's identifier is a SOLID ref, not a volume name;
-    # confirm matchesHierarchySearch's solid-ref extension finds it too.
+    # confirm matchesHierarchySearch's solid-ref extension finds it too. An
+    # unmeshable operand is what still makes a Boolean approximated.
     path = write_gdml(
         solids="""
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
-<box name="b" x="4" y="2" z="2" lunit="mm"/>
+<sphere name="b" rmax="1" lunit="mm"/>
 <subtraction name="carved"><first ref="a"/><second ref="b"/></subtraction>""",
         structure="""
 <volume name="leaf"><materialref ref="G4_Si"/><solidref ref="carved"/></volume>
