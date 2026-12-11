@@ -44,6 +44,7 @@ complete semantic parser.
 | `lazy.py` | Builds chunk parts, spills geometry arrays, writes manifests/metadata, bundles and checks reused assets |
 | `semantic.py` | Records every placement without meshing and describes solids and materials by content |
 | `diff.py` | Matches placements of two semantic models and classifies differences |
+| `compare.py` | Side-by-side page of two standalone viewers with a camera link |
 | `gltf.py` | Emits nested nodes, shared meshes and metre-based glTF/GLB output |
 | `api.py` | Public `Geometry`, `Placement`, `Mesh`, `Bounds` and world-triangle access |
 | `viewstate.py` | Python-side validation/loading of initial saved views |

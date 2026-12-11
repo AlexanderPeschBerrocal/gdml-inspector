@@ -83,9 +83,16 @@ gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
 Reports added, removed, changed, ambiguous and uncomparable placements, from the
 parsed structure rather than from meshes: solid parameters including nested
 sections and Boolean operands, material density and composition, and transforms.
-Comparison currently produces text and JSON; visual side-by-side comparison is
-planned. Read the [comparison limits](docs/limitations.md#geometry-comparison)
+Read the [comparison limits](docs/limitations.md#geometry-comparison)
 before interpreting a result with no differences.
+
+```bash
+gdml-inspector --compare nominal.gdml modified.gdml --out compare.html
+```
+
+Shows the two geometries side by side in one HTML page. With **Link cameras**
+on, orbiting, panning or zooming either view moves both. Highlighting the
+changes in the views is planned.
 
 ### Export to glTF/GLB
 

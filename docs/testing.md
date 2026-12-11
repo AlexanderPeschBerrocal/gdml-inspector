@@ -61,7 +61,7 @@ or cancellation and `viewer-screenshots` when available, retained for 14 days.
 | Budgets and diagnostics | `test_limits.py`, `test_diagnostics.py`, `test_known_limitations.py`, `test_completeness.py` | Whole-object caps, warnings, aggregation, unit fallbacks and per-placement completeness |
 | Export storage | `test_chunks.py`, `test_instancing.py`, `test_spill.py`, `test_compact_metadata.py` | Independent binary decoding, layout equivalence and bounded open arrays |
 | Sharing and reuse | `test_provenance.py`, `test_reuse_validation.py`, `test_viewstate.py` | Deterministic output, invalid reuse refusal and initial saved-state validation |
-| API and comparison | `test_api.py`, `test_diff.py` | Public contract, matching/classification and comparison limits |
+| API and comparison | `test_api.py`, `test_diff.py`, `test_compare.py`, `test_compare_browser.py` | Public contract, matching/classification and comparison limits |
 | Interchange | `test_gltf.py` | Independent GLB decoding, node transforms, mesh reuse, units and emitted schema subset |
 | CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py` | Errors, portable exports, versions and release scripts in disposable repositories |
 | Browser interaction | `test_*browser*.py` | Actual rendered state and interactive behaviour across layouts |

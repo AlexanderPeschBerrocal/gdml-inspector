@@ -111,7 +111,9 @@ list alone.
 
 ## Geometry comparison
 
-`--diff` is text/JSON only; synchronized views and overlays are not implemented.
+`--diff` is text/JSON only. `--compare` shows two standalone viewers side by side
+with linked cameras, but neither highlights changes nor uses lazy exports, so
+both files must fit a standalone viewer's budget.
 It compares the parsed structure, so unsupported or unmeshable solids, world and
 containers are all included and no budget applies. Remaining limits:
 
