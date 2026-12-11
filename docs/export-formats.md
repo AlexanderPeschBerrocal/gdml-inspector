@@ -78,7 +78,12 @@ name/digest; volume/material/placement names are not redacted.
 `meta.diagnostics` contains structured records and `meta.diagnosticSummary`
 severity/category totals. `meta.warnings` retains human-readable strings for
 compatibility. Identifiers and occurrence counts do not constitute a complete
-placement coverage inventory.
+placement coverage inventory; `meta.completeness` (the lazy manifest's
+`completeness`) does. It holds `placements` (counts per status: `represented`,
+`approximated`, `notMeshed`, `excluded`, `truncated`), `knownPlacements`,
+`knownPlacementsIsLowerBound`, `unexpandedConstructs` (counts by tag) and
+`complete`. See [completeness](limitations.md#completeness). Exports made before
+it was added have no such key; the viewers then hide the summary.
 
 Lazy asset fetches verify sha256 when `crypto.subtle` is available. Python reuse
 checks input digest, explicitly supplied build options, asset sizes/digests and

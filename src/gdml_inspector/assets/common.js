@@ -40,3 +40,46 @@ async function sha256Hex(buffer) {
   const digest = await window.crypto.subtle.digest('SHA-256', buffer);
   return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
 }
+
+// Fills `box` with the export's completeness summary (meta.completeness /
+// MANIFEST.completeness, see GDMLSceneBuilder.completeness()). The counts
+// describe what the export contains, independent of what the viewer has
+// hidden or not yet loaded. Exports made before it was recorded hide the box.
+const COMPLETENESS_LABELS = [
+  ['approximated', 'drawn with an approximated solid'],
+  ['notMeshed', 'not drawn: solid could not be meshed'],
+  ['excluded', 'not drawn by choice: containers/world'],
+  ['truncated', 'not drawn: object/vertex budget reached'],
+];
+function renderCompleteness(box, completeness) {
+  if (!box) return;
+  box.replaceChildren();
+  if (!completeness || !completeness.placements) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = '';
+  const counts = completeness.placements;
+  const drawn = counts.represented + counts.approximated;
+  const bound = completeness.knownPlacementsIsLowerBound ? 'at least ' : '';
+  const head = document.createElement('div');
+  head.className = 'completeness-head';
+  head.textContent = `Drew ${drawn.toLocaleString()} of ${bound}${completeness.knownPlacements.toLocaleString()} placements`
+    + (completeness.complete ? ' (complete)' : '');
+  box.appendChild(head);
+  const row = (count, label, key) => {
+    const el = document.createElement('div');
+    el.className = 'completeness-row';
+    el.dataset.status = key;
+    const n = document.createElement('b');
+    n.textContent = count.toLocaleString();
+    el.append(n, ` ${label}`);
+    box.appendChild(el);
+  };
+  for (const [key, label] of COMPLETENESS_LABELS) {
+    if (counts[key]) row(counts[key], label, key);
+  }
+  for (const [tag, count] of Object.entries(completeness.unexpandedConstructs || {})) {
+    row(count, `unexpanded <${tag}> daughter(s): contents unknown`, 'unexpanded');
+  }
+}

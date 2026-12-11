@@ -74,6 +74,8 @@ input[type=range] { width: 100%; }
 .diagnostic-row { margin: 4px 0; padding-bottom: 4px; border-bottom: 1px solid var(--border2); }
 .diagnostic-row:last-child { border-bottom: none; }
 .diagnostic-count { color: var(--muted); }
+.completeness { font-size: 12px; margin: 4px 0 8px; line-height: 1.45; }
+.completeness-head { font-weight: 600; }
 .inspector-field { display: grid; grid-template-columns: 110px 1fr; gap: 6px; margin: 2px 0; word-break: break-word; font-size: 12px; }
 .inspector-field span { color: var(--muted); }
 .inspector-section { margin: 10px 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
@@ -198,6 +200,7 @@ input[type=range] { width: 100%; }
   <h2>Material appearance</h2>
   <div id="appearancePanel"></div>
   <h2>Warnings</h2>
+  <div id="completeness" class="completeness"></div>
   <div class="row">
     <select id="diagnosticSeverity"></select>
     <select id="diagnosticCategory"></select>
@@ -292,6 +295,7 @@ fillSelect('diagnosticSeverity', 'severities', Array.from(new Set(MANIFEST.diagn
 fillSelect('diagnosticCategory', 'categories', Array.from(new Set(MANIFEST.diagnostics.map(d => d.category))).sort());
 ['diagnosticSeverity', 'diagnosticCategory'].forEach(id => document.getElementById(id).addEventListener('input', renderDiagnostics));
 renderDiagnostics();
+renderCompleteness(document.getElementById('completeness'), MANIFEST.completeness);
 document.getElementById('downloadDiagnostics').onclick = () => {
   const blob = new Blob([JSON.stringify(MANIFEST.diagnostics, null, 2)], {type: 'application/json'});
   const url = URL.createObjectURL(blob);

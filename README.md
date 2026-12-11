@@ -98,10 +98,13 @@ Exports a hierarchical model with shared meshes for repeated volumes. Use a
 
 ## Backends and fidelity
 
-The bundled Python backend meshes nine primitive solid types and approximates
-Boolean operations. Some GDML constructs, including replica and parameterised
-placements, are not expanded. Unsupported or approximated geometry is reported
-in diagnostics; an exported viewer does not guarantee complete geometry fidelity.
+The bundled Python backend meshes nine primitive solid types and computes
+Boolean unions, subtractions and intersections from their meshes. Some GDML
+constructs, including replica and parameterised placements, are not expanded.
+Every export reports how many placements it drew, approximated, could not mesh,
+left out by choice or cut at a size budget; unsupported or approximated geometry
+is also reported in diagnostics. An exported viewer does not guarantee complete
+geometry fidelity.
 
 For additional solid meshing, install the optional pyg4ometry backend:
 

@@ -115,7 +115,8 @@ def test_nonpositive_tube_length_produces_no_triangles(z):
         ),
         (
             "trap",
-            '<trap x1="2" x2="2" x3="2" x4="2" y1="3" y2="3" z="5" dz="5" theta="0" phi="0" alpha1="0" alpha2="0" lunit="mm" aunit="deg"/>',
+            # Full lengths, like G4GDMLReadSolids::TrapRead (z, y and x halved).
+            '<trap x1="2" x2="2" x3="2" x4="2" y1="6" y2="6" z="10" theta="0" phi="0" alpha1="0" alpha2="0" lunit="mm" aunit="deg"/>',
             [-1, -3, -5, 1, 3, 5],
         ),
     ],

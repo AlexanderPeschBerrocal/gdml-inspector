@@ -57,7 +57,8 @@ or cancellation and `viewer-screenshots` when available, retained for 14 days.
 | Area | Representative checks | What they establish |
 | --- | --- | --- |
 | Parsing and geometry | `test_parser.py`, `test_units.py`, `test_transforms.py`, `test_meshes.py`, `test_invariants.py` | Analytic dimensions, transform conventions, expressions, references and selected mesh properties |
-| Budgets and diagnostics | `test_limits.py`, `test_diagnostics.py`, `test_known_limitations.py` | Whole-object caps, warnings, aggregation and unit fallbacks |
+| Solids and Booleans | `test_solid_orientation.py`, `test_booleans.py` | Closed outward-wound primitives, exact planar volumes, Geant4 length conventions, exact Boolean volumes with transformed operands, and fallbacks |
+| Budgets and diagnostics | `test_limits.py`, `test_diagnostics.py`, `test_known_limitations.py`, `test_completeness.py` | Whole-object caps, warnings, aggregation, unit fallbacks and per-placement completeness |
 | Export storage | `test_chunks.py`, `test_instancing.py`, `test_spill.py`, `test_compact_metadata.py` | Independent binary decoding, layout equivalence and bounded open arrays |
 | Sharing and reuse | `test_provenance.py`, `test_reuse_validation.py`, `test_viewstate.py` | Deterministic output, invalid reuse refusal and initial saved-state validation |
 | API and comparison | `test_api.py`, `test_diff.py` | Public contract, matching/classification and comparison limits |
@@ -93,7 +94,9 @@ uv run --no-sync pytest tests/test_pyg4ometry_backend.py
 
 The dedicated CI job tests this file on Ubuntu using the development interpreter
 and records the installed backend version. It checks backend identity, box bounds,
-a Boolean subtraction that differs from Python's approximation, and both HTML CLI
+a Boolean subtraction whose volume agrees with the Python mesher's, reader
+failures caused by dangling references, primitive meshes against pyg4ometry's,
+and both HTML CLI
 entry points. Base tests separately cover missing-backend errors and diagnostic
 shape without requiring pyg4ometry. No cross-platform/backend-wide certification
 is implied.

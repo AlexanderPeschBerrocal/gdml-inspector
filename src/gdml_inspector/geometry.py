@@ -18,7 +18,7 @@ from importlib.metadata import version as _distribution_version
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
-from . import __version__
+from . import __version__, csg
 from .feature_edges import feature_edge_masks
 
 if TYPE_CHECKING:
@@ -52,6 +52,8 @@ QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}
 # enough to fail with an actionable error well before the Python call stack.
 MAX_NESTING_DEPTH = 256
 # Daughter constructs that are not expanded.
+BOOLEAN_SOLIDS = frozenset({"union", "subtraction", "intersection"})
+
 UNSUPPORTED_DAUGHTERS = {"replicavol", "paramvol", "divisionvol", "file"}
 # Replicas and divisions fill their mother, which is therefore still drawn as
 # an approximation; parameterised and external daughters make it a container.
@@ -345,6 +347,39 @@ def add_quad(tris: list[Triangle], a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> None:
     add_tri(tris, a, c, d)
 
 
+def signed_volume(tris: Sequence[Triangle]) -> float:
+    """Volume enclosed by a closed triangle surface (divergence theorem).
+
+    Positive when the triangles wind counter-clockwise seen from outside,
+    which is the orientation every primitive mesher below produces and the
+    Boolean mesher (csg.py) relies on to tell inside from outside.
+    """
+    total = 0.0
+    for a, b, c in tris:
+        total += (
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+            - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+        )
+    return total / 6.0
+
+
+def orient_outward(tris: list[Triangle]) -> list[Triangle]:
+    """Flip a consistently wound closed surface that faces inwards.
+
+    Profiles given in descending z or with a negative deltaphi are meshed
+    with the same code as ascending ones, which winds them inside out.
+    """
+    if signed_volume(tris) < 0:
+        return [(a, c, b) for a, b, c in tris]
+    return tris
+
+
+def _positive_sweep(start: float, delta: float) -> tuple[float, float]:
+    """Return an equivalent (start, delta) with delta >= 0."""
+    return (start + delta, -delta) if delta < 0 else (start, delta)
+
+
 def mesh_tube_like(
     rmin0: float,
     rmax0: float,
@@ -359,9 +394,10 @@ def mesh_tube_like(
 ) -> list[Triangle]:
     if zlen <= 0 or max(rmax0, rmax1) <= 0:
         return []
-    frac = min(1.0, abs(delta) / (2 * math.pi))
+    start, delta = _positive_sweep(start, delta)
+    frac = min(1.0, delta / (2 * math.pi))
     n = max(3, int(math.ceil(segments * frac)))
-    full = abs(delta) >= 2 * math.pi * 0.999
+    full = delta >= 2 * math.pi * 0.999
     phis = [start + delta * i / n for i in range(n + 1)]
     z0, z1 = -zlen / 2.0, zlen / 2.0
 
@@ -387,6 +423,8 @@ def mesh_tube_like(
 
     tris: list[Triangle] = []
     has_hole = max(rmin0, rmin1) > 1e-9
+    lo_axis = (0.0, 0.0, z0)
+    hi_axis = (0.0, 0.0, z1)
     for i in range(n):
         j = i + 1
         add_quad(tris, lo_o[i], lo_o[j], hi_o[j], hi_o[i])
@@ -395,41 +433,82 @@ def mesh_tube_like(
             add_quad(tris, lo_i[i], lo_i[j], lo_o[j], lo_o[i])
             add_quad(tris, hi_i[j], hi_i[i], hi_o[i], hi_o[j])
         else:
-            add_tri(tris, (0, 0, z0), lo_o[j], lo_o[i])
-            add_tri(tris, (0, 0, z1), hi_o[i], hi_o[j])
-    if not full and has_hole:
-        add_quad(tris, lo_i[0], lo_o[0], hi_o[0], hi_i[0])
-        add_quad(tris, lo_o[-1], lo_i[-1], hi_i[-1], hi_o[-1])
+            add_tri(tris, lo_axis, lo_o[j], lo_o[i])
+            add_tri(tris, hi_axis, hi_o[i], hi_o[j])
+    if not full:
+        # Close the two phi faces of a segment; a solid segment's faces
+        # reach the axis instead of the inner wall.
+        first_in = (lo_i[0], hi_i[0]) if has_hole else (lo_axis, hi_axis)
+        last_in = (lo_i[-1], hi_i[-1]) if has_hole else (lo_axis, hi_axis)
+        add_quad(tris, first_in[0], lo_o[0], hi_o[0], first_in[1])
+        add_quad(tris, lo_o[-1], last_in[0], last_in[1], hi_o[-1])
     return tris
 
 
 def mesh_box(attrs: dict[str, str]) -> list[Triangle]:
     x, y, z = length(attrs, "x") / 2, length(attrs, "y") / 2, length(attrs, "z") / 2
-    v = [
-        (-x, -y, -z),
-        (x, -y, -z),
-        (x, y, -z),
-        (-x, y, -z),
-        (-x, -y, z),
-        (x, -y, z),
-        (x, y, z),
-        (-x, y, z),
-    ]
-    faces = [
-        (0, 1, 2, 3),
-        (4, 7, 6, 5),
-        (0, 4, 5, 1),
-        (1, 5, 6, 2),
-        (2, 6, 7, 3),
-        (3, 7, 4, 0),
-    ]
+    return _mesh_hexahedron(
+        [
+            (-x, -y, -z),
+            (x, -y, -z),
+            (-x, y, -z),
+            (x, y, -z),
+            (-x, -y, z),
+            (x, -y, z),
+            (-x, y, z),
+            (x, y, z),
+        ]
+    )
+
+
+def _mesh_revolved_profile(
+    zs: Sequence[float],
+    rmins: Sequence[float],
+    rmaxs: Sequence[float],
+    start: float,
+    delta: float,
+    n: int,
+    radius_scale: float = 1.0,
+) -> list[Triangle]:
+    """Mesh a polycone/polyhedra from its z planes.
+
+    The (r, z) cross-section is one closed loop -- up the outer radii, across
+    the last plane, down the inner radii and back across the first plane --
+    swept through ``n`` azimuthal steps. Meshing every loop edge the same way
+    keeps the winding consistent, including steps where adjacent planes share
+    a z value; inner radii of zero produce degenerate triangles that
+    ``add_tri`` drops. Partial sweeps are closed by one trapezoid per z
+    interval at each end.
+    """
+    phis = [start + delta * i / n for i in range(n + 1)]
+    cos_sin = [(math.cos(p), math.sin(p)) for p in phis]
+
+    def ring(radius: float, z: float) -> list[Vec3]:
+        r = radius * radius_scale
+        return [(r * c, r * s, z) for c, s in cos_sin]
+
+    outer = [ring(r, z) for r, z in zip(rmaxs, zs, strict=True)]
+    inner = [ring(r, z) for r, z in zip(rmins, zs, strict=True)]
+    loop = outer + inner[::-1]
     tris: list[Triangle] = []
-    for a, b, c, d in faces:
-        add_quad(tris, v[a], v[b], v[c], v[d])
+    for k in range(len(loop)):
+        ra, rb = loop[k], loop[(k + 1) % len(loop)]
+        for i in range(n):
+            add_quad(tris, ra[i], ra[i + 1], rb[i + 1], rb[i])
+    if delta < 2 * math.pi * 0.999:
+        for k in range(len(zs) - 1):
+            add_quad(tris, inner[k][0], outer[k][0], outer[k + 1][0], inner[k + 1][0])
+            add_quad(tris, inner[k + 1][n], outer[k + 1][n], outer[k][n], inner[k][n])
     return tris
 
 
 def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
+    """Mesh one primitive GDML solid as a closed, outward-wound surface."""
+    tris = _mesh_primitive(el, segments)
+    return orient_outward(tris) if tris else tris
+
+
+def _mesh_primitive(el: ET.Element, segments: int) -> list[Triangle]:
     attrs = el.attrib
     kind = tag_name(el)
     if kind == "box":
@@ -475,90 +554,48 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
         planes = [p for p in el if tag_name(p) == "zplane"]
         if len(planes) < 2:
             return []
-        sides = (
-            max(3, int(f(attrs, "numsides", 0))) if kind == "polyhedra" else segments
+        start, delta = _positive_sweep(
+            angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
         )
-        start = angle(attrs, "startphi")
-        delta = angle(attrs, "deltaphi", 360)
-        n = max(3, int(math.ceil(sides * min(1.0, abs(delta) / (2 * math.pi)))))
-        has_inner = any(length(p.attrib, "rmin") > 0 for p in planes)
-        # GDML polyhedra defines the first vertex plane; polycone uses smooth
-        # azimuthal rings. Keep shared loft logic and close partial sectors.
-        rings: list[list[Vec3]] = []
+        if delta <= 0:
+            return []
+        zs: list[float] = []
+        rmins: list[float] = []
+        rmaxs: list[float] = []
         for plane in planes:
             plane_attrs = dict(plane.attrib)
             plane_attrs.setdefault(
                 "lunit", attrs.get("lunit") or attrs.get("unit") or ""
             )
-            z = length(plane_attrs, "z")
-            rmin, rmax = length(plane_attrs, "rmin"), length(plane_attrs, "rmax")
-            for radius in ([rmin] if has_inner else []) + [rmax]:
-                rings.append(
-                    [
-                        (
-                            radius * math.cos(start + delta * i / n),
-                            radius * math.sin(start + delta * i / n),
-                            z,
-                        )
-                        for i in range(n + 1)
-                    ]
-                )
-        tris: list[Triangle] = []
-        # Each plane contributes inner then outer (or outer only); connect
-        # corresponding radii across adjacent z planes.
-        per_plane = 2 if has_inner else 1
-        for pidx in range(len(planes) - 1):
-            a0, b0 = pidx * per_plane, (pidx + 1) * per_plane
-            for ri in range(per_plane):
-                ra, rb = rings[a0 + ri], rings[b0 + ri]
-                for i in range(n):
-                    quad = (ra[i], ra[i + 1], rb[i + 1], rb[i])
-                    add_quad(tris, *(quad[::-1] if has_inner and ri == 0 else quad))
-        # Cap each end, including annuli when an inner radius is present.
-        for base in (0, (len(planes) - 1) * per_plane):
-            outer = rings[base + per_plane - 1]
-            inner = rings[base] if per_plane == 2 else None
-            for i in range(n):
-                if inner is None:
-                    center = (0.0, 0.0, outer[0][2])
-                    add_tri(tris, center, outer[i], outer[i + 1])
-                else:
-                    add_quad(tris, inner[i], outer[i], outer[i + 1], inner[i + 1])
-        if abs(delta) < 2 * math.pi * 0.999:
-            for pidx in range(len(planes) - 1):
-                for end_idx in (0, n):
-                    a = pidx * per_plane
-                    b = (pidx + 1) * per_plane
-                    outer0, outer1 = (
-                        rings[a + per_plane - 1][end_idx],
-                        rings[b + per_plane - 1][end_idx],
-                    )
-                    if has_inner:
-                        inner0, inner1 = rings[a][end_idx], rings[b][end_idx]
-                        add_quad(tris, inner0, outer0, outer1, inner1)
-                    else:
-                        axis0 = (0.0, 0.0, outer0[2])
-                        axis1 = (0.0, 0.0, outer1[2])
-                        add_quad(tris, axis0, outer0, outer1, axis1)
-        return tris
+            zs.append(length(plane_attrs, "z"))
+            rmins.append(length(plane_attrs, "rmin"))
+            rmaxs.append(length(plane_attrs, "rmax"))
+        if kind == "polyhedra":
+            # Like G4Polyhedra, numsides counts the sides within deltaphi and
+            # the radii are distances to the side faces, not to the corners.
+            n = max(1, int(f(attrs, "numsides", 0)))
+            radius_scale = 1.0 / math.cos(min(delta, 2 * math.pi) / (2 * n))
+        else:
+            n = max(3, int(math.ceil(segments * min(1.0, delta / (2 * math.pi)))))
+            radius_scale = 1.0
+        return _mesh_revolved_profile(zs, rmins, rmaxs, start, delta, n, radius_scale)
     if kind == "torus":
         major = length(attrs, "rtor")
         rmin, rmax = length(attrs, "rmin"), length(attrs, "rmax")
-        nphi = max(8, segments)
-        ntheta = max(
-            8,
-            int(
-                math.ceil(
-                    segments
-                    * min(1.0, abs(angle(attrs, "deltaphi", 360)) / (2 * math.pi))
-                )
-            ),
+        start, delta = _positive_sweep(
+            angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
         )
-        start, delta = angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
+        if rmax <= 0 or delta <= 0:
+            return []
+        nphi = max(8, segments)
+        ntheta = max(8, int(math.ceil(segments * min(1.0, delta / (2 * math.pi)))))
         torus_tris: list[Triangle] = []
         swept: dict[float, list[list[Vec3]]] = {}
         # Outer and inner swept surfaces, with end caps for partial toruses.
-        for radius, reverse in ((rmax, False), *([(rmin, True)] if rmin > 0 else [])):
+        # Walking the tube circle (j) then the sweep (i) winds a quad towards
+        # the tube's centre line: right for the inner wall, reversed for the
+        # outer one.
+        for radius, reverse in ((rmax, True), *([(rmin, False)] if rmin > 0 else [])):
             torus_grid = [
                 [
                     (
@@ -582,7 +619,7 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
                         torus_grid[i + 1][j],
                     )
                     add_quad(torus_tris, *(quad[::-1] if reverse else quad))
-        if abs(delta) < 2 * math.pi * 0.999:
+        if delta < 2 * math.pi * 0.999:
             outer_grid = swept[rmax]
             inner_grid = swept.get(rmin) if rmin > 0 else None
             for end in (0, ntheta):
@@ -621,6 +658,7 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
                         )
         return torus_tris
     if kind == "trd":
+        # GDML gives full lengths; Geant4's reader halves them.
         dz = length(attrs, "z") / 2
         x1, x2 = length(attrs, "x1") / 2, length(attrs, "x2") / 2
         y1, y2 = length(attrs, "y1") / 2, length(attrs, "y2") / 2
@@ -628,16 +666,22 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
             [
                 (-x1, -y1, -dz),
                 (x1, -y1, -dz),
-                (x1, y1, -dz),
                 (-x1, y1, -dz),
+                (x1, y1, -dz),
                 (-x2, -y2, dz),
                 (x2, -y2, dz),
-                (x2, y2, dz),
                 (-x2, y2, dz),
+                (x2, y2, dz),
             ]
         )
     if kind == "trap":
-        dz = length(attrs, "dz")
+        # Like G4GDMLReadSolids::TrapRead: z, y1, y2 and x1..x4 are full
+        # lengths. x1/x2 (x3/x4) are the widths at -y1/+y1 (-y2/+y2) of the
+        # face at -z (+z); theta/phi tilt the line joining the face centres
+        # and alpha1/alpha2 shear each face along x.
+        dz = length(attrs, "z") / 2
+        if dz <= 0:
+            return []
         theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
         cx, cy = (
             dz * math.tan(theta) * math.cos(phi),
@@ -649,19 +693,19 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
                 -dz,
                 length(attrs, "x1"),
                 length(attrs, "x2"),
-                length(attrs, "y1"),
+                length(attrs, "y1") / 2,
                 angle(attrs, "alpha1"),
             ),
             (
                 dz,
                 length(attrs, "x3"),
                 length(attrs, "x4"),
-                length(attrs, "y2"),
+                length(attrs, "y2") / 2,
                 angle(attrs, "alpha2"),
             ),
         ):
-            shiftx = (z / dz) * cx if dz else 0.0
-            shifty = (z / dz) * cy if dz else 0.0
+            shiftx = (z / dz) * cx
+            shifty = (z / dz) * cy
             for y, halfx in ((-yy, xa / 2), (yy, xb / 2)):
                 sx = shiftx + y * math.tan(alpha)
                 vertices.extend(
@@ -672,14 +716,16 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
 
 
 def _mesh_hexahedron(v: Sequence[Vec3]) -> list[Triangle]:
+    """Mesh eight corners ordered (-x,-y), (+x,-y), (-x,+y), (+x,+y) at -z,
+    then the same at +z, with every face wound outwards."""
     tris: list[Triangle] = []
     for a, b, c, d in (
-        (0, 1, 3, 2),
-        (4, 6, 7, 5),
-        (0, 4, 5, 1),
-        (1, 5, 7, 3),
-        (3, 7, 6, 2),
-        (2, 6, 4, 0),
+        (0, 2, 3, 1),  # -z
+        (4, 5, 7, 6),  # +z
+        (0, 1, 5, 4),  # -y
+        (2, 6, 7, 3),  # +y
+        (0, 4, 6, 2),  # -x
+        (1, 3, 7, 5),  # +x
     ):
         add_quad(tris, v[a], v[b], v[c], v[d])
     return tris
@@ -785,8 +831,36 @@ DIAGNOSTIC_SEVERITIES = ("error", "warning")
 # Classifies *why* a diagnostic exists, independent of how serious it is:
 # a GDML construct this backend does not implement, a reference that does
 # not resolve, a configured object/vertex budget, a numeric expression that
-# could not be evaluated, or a solid that one backend could not mesh.
-DIAGNOSTIC_CATEGORIES = ("unsupported", "reference", "budget", "numeric", "backend")
+# could not be evaluated, a solid that one backend could not mesh, or a
+# well-formed solid whose geometry is degenerate (an empty Boolean result).
+DIAGNOSTIC_CATEGORIES = (
+    "unsupported",
+    "reference",
+    "budget",
+    "numeric",
+    "backend",
+    "geometry",
+)
+# How each placement reached by traversal ended up in an export, so a report
+# can separate geometry that is drawn, drawn approximately, could not be
+# meshed, was left out by the export options, or was cut by a budget.
+PLACEMENT_STATUSES = (
+    "represented",
+    "approximated",
+    "notMeshed",
+    "excluded",
+    "truncated",
+)
+
+
+class CompletenessDict(TypedDict):
+    placements: dict[str, int]
+    knownPlacements: int
+    knownPlacementsIsLowerBound: bool
+    unexpandedConstructs: dict[str, int]
+    complete: bool
+
+
 # Both CLIs exit with this code for a --strict validation failure, distinct
 # from their other documented exit codes (2: input not found, 3: requested
 # backend unavailable, 4: lazy --reuse-assets failure).
@@ -934,6 +1008,34 @@ def format_warnings(diagnostics: dict[tuple[str, str, str], Diagnostic]) -> list
     ]
 
 
+def format_completeness(completeness: CompletenessDict) -> list[str]:
+    """CLI lines summarising ``GDMLSceneBuilder.completeness()``.
+
+    Counts are placements, not volume or material: a placement of a large
+    yoke and of a small sensor each count once.
+    """
+    counts = completeness["placements"]
+    known = completeness["knownPlacements"]
+    bound = "at least " if completeness["knownPlacementsIsLowerBound"] else ""
+    drawn = counts["represented"] + counts["approximated"]
+    lines = [
+        f"Completeness: drew {drawn:,} of {bound}{known:,} placements"
+        + (" (complete)" if completeness["complete"] else "")
+    ]
+    details = [
+        ("approximated", "drawn with an approximated solid"),
+        ("notMeshed", "not drawn: solid could not be meshed"),
+        ("excluded", "not drawn by choice: containers/world (export options)"),
+        ("truncated", "not drawn: object/vertex budget reached"),
+    ]
+    for key, label in details:
+        if counts[key]:
+            lines.append(f"  {counts[key]:,} {label}")
+    for tag, count in completeness["unexpandedConstructs"].items():
+        lines.append(f"  {count:,} unexpanded <{tag}> daughter(s): contents unknown")
+    return lines
+
+
 def diagnostics_list(
     diagnostics: dict[tuple[str, str, str], Diagnostic],
 ) -> list[DiagnosticDict]:
@@ -986,6 +1088,7 @@ class SceneMeta(TypedDict):
     warnings: list[str]
     diagnostics: list[DiagnosticDict]
     diagnosticSummary: dict[str, dict[str, int]]
+    completeness: CompletenessDict
 
 
 class SceneDict(TypedDict):
@@ -1029,6 +1132,11 @@ class GDMLSceneBuilder:
         self.constants: dict[str, float] = {"pi": math.pi}
         self.world = ""
         self.mesh_cache: dict[str, tuple[list[Triangle], str]] = {}
+        # "exact", "approximated" or "none" for every solid meshed so far; a
+        # Boolean is approximated when it or any operand fell back.
+        self.solid_fidelity: dict[str, str] = {}
+        self.placement_counts = dict.fromkeys(PLACEMENT_STATUSES, 0)
+        self.unexpanded_counts: dict[str, int] = {}
         self.feature_edge_cache: dict[str, bytes] = {}
         # Set when add_volume() rejects an object that would break the object
         # or vertex budget; traversal then stops (see _admit_object()).
@@ -1173,6 +1281,7 @@ class GDMLSceneBuilder:
         self._resolve_expression_attributes()
         for el in list(solids_el):
             self._register(self.solids, "solid", el)
+        self._check_boolean_references()
         for el in children(structure, "assembly"):
             self._register(self.assemblies, "assembly", el)
         counts: dict[str, int] = {}
@@ -1222,6 +1331,7 @@ class GDMLSceneBuilder:
                 identifier=ref,
             )
             self.mesh_cache[ref] = ([], "missing")
+            self.solid_fidelity[ref] = "none"
             return self.mesh_cache[ref]
         if ref in ancestors:
             raise ValueError(f"Cyclic GDML solid reference: {ref}")
@@ -1242,44 +1352,13 @@ class GDMLSceneBuilder:
             "torus",
         }:
             tris = mesh_solid_primitive(el, self.segments)
-        elif kind in {"subtraction", "intersection", "union"}:
-            child_ancestors = ancestors | {ref}
-            first = child(el, "first")
-            first_ref = first.attrib.get("ref", "") if first is not None else ""
-            tris, subkind = self.solid_mesh(first_ref, depth + 1, child_ancestors)
-            # Like the second operand, the first operand's optional transform
-            # uses the rotation as given (G4GDMLReadSolids::BooleanRead).
-            first_m = matmul(
-                translate(*parse_vec(child(el, "firstposition"), LEN_UNITS)),
-                euler_xyz(*parse_vec(child(el, "firstrotation"), ANGLE_UNITS)),
-            )
-            tris = transform_mesh(tris, first_m)
-            if kind == "union":
-                second = child(el, "second")
-                second_ref = second.attrib.get("ref", "") if second is not None else ""
-                tris2, _ = self.solid_mesh(second_ref, depth + 1, child_ancestors)
-                m = matmul(
-                    translate(*parse_vec(child(el, "position"), LEN_UNITS)),
-                    euler_xyz(*parse_vec(child(el, "rotation"), ANGLE_UNITS)),
-                )
-                tris = tris + transform_mesh(tris2, m)
-            approximation = (
-                "both operand surfaces without Boolean clipping"
-                if kind == "union"
-                else f"first operand {first_ref}"
-            )
-            self.scene.diagnose(
-                "boolean-approximated",
-                "warning",
-                "unsupported",
-                kind,
-                f"{kind} solid {ref} approximated by {approximation}; Boolean meshing is unavailable in the {self.backend_name} backend.",
-                identifier=ref,
-                backend=self.backend_name,
-            )
+            self.solid_fidelity[ref] = "exact" if tris else "none"
+        elif kind in BOOLEAN_SOLIDS:
+            tris, subkind = self._boolean_mesh(el, kind, ref, depth, ancestors | {ref})
             kind = f"{kind}/{subkind}"
         else:
             tris = []
+            self.solid_fidelity[ref] = "none"
             self.scene.diagnose(
                 "unsupported-solid-type",
                 "error",
@@ -1291,6 +1370,135 @@ class GDMLSceneBuilder:
             )
         self.mesh_cache[ref] = (tris, kind)
         return self.mesh_cache[ref]
+
+    def _boolean_operand(
+        self,
+        el: ET.Element,
+        role: str,
+        depth: int,
+        ancestors: frozenset[str],
+    ) -> tuple[list[Triangle], str, str]:
+        """Mesh one Boolean operand in the Boolean's frame.
+
+        Both operands' optional transforms use the rotation as given, not its
+        inverse as a physvol does (G4GDMLReadSolids::BooleanRead). Returns
+        the triangles, the operand's solid type and its reference; a dangling
+        reference was already diagnosed by ``_check_boolean_references`` and
+        yields no triangles.
+        """
+        operand = child(el, role)
+        operand_ref = operand.attrib.get("ref", "") if operand is not None else ""
+        if operand_ref not in self.solids:
+            return [], "missing", operand_ref
+        tris, subkind = self.solid_mesh(operand_ref, depth + 1, ancestors)
+        prefix = "first" if role == "first" else ""
+        matrix = matmul(
+            translate(
+                *parse_vec(
+                    transform_element(el, f"{prefix}position", self.positions),
+                    LEN_UNITS,
+                )
+            ),
+            euler_xyz(
+                *parse_vec(
+                    transform_element(el, f"{prefix}rotation", self.rotations),
+                    ANGLE_UNITS,
+                )
+            ),
+        )
+        return transform_mesh(tris, matrix), subkind, operand_ref
+
+    def _boolean_mesh(
+        self,
+        el: ET.Element,
+        kind: str,
+        ref: str,
+        depth: int,
+        ancestors: frozenset[str],
+    ) -> tuple[list[Triangle], str]:
+        """Mesh a union, subtraction or intersection with csg.boolean.
+
+        Falls back to the old approximation -- the first operand, plus the
+        second's surface for a union -- only when an operand has no mesh or
+        the Boolean mesher fails, and says so in a diagnostic.
+        """
+        first, subkind, first_ref = self._boolean_operand(el, "first", depth, ancestors)
+        second, _, second_ref = self._boolean_operand(el, "second", depth, ancestors)
+        operands_exact = all(
+            self.solid_fidelity.get(r) == "exact" for r in (first_ref, second_ref)
+        )
+        reason = ""
+        if not first or not second:
+            empty = [r for r, t in ((first_ref, first), (second_ref, second)) if not t]
+            reason = f"operand {' and '.join(repr(r) for r in empty)} has no mesh"
+        else:
+            try:
+                result = csg.boolean(kind, first, second)
+            except (csg.CSGError, ArithmeticError, RecursionError) as exc:
+                reason = f"the Boolean mesher failed ({type(exc).__name__}: {exc})"
+            else:
+                self.solid_fidelity[ref] = (
+                    "none"
+                    if not result
+                    else "exact"
+                    if operands_exact
+                    else "approximated"
+                )
+                if not result:
+                    self.scene.diagnose(
+                        "boolean-empty",
+                        "warning",
+                        "geometry",
+                        kind,
+                        f"{kind} solid {ref} is empty: its operands {first_ref!r} "
+                        f"and {second_ref!r} do not overlap as the {kind} requires, "
+                        "so volumes using it are not drawn.",
+                        identifier=ref,
+                        backend=self.backend_name,
+                    )
+                return result, subkind
+        approximation = (
+            "the union of whichever operand surfaces exist, unclipped"
+            if kind == "union"
+            else f"its first operand {first_ref!r} alone"
+        )
+        self.scene.diagnose(
+            "boolean-approximated",
+            "warning",
+            "unsupported",
+            kind,
+            f"{kind} solid {ref} approximated by {approximation}: {reason}.",
+            identifier=ref,
+            backend=self.backend_name,
+        )
+        fallback = first + second if kind == "union" else first
+        self.solid_fidelity[ref] = "approximated" if fallback else "none"
+        return fallback, subkind
+
+    def _check_boolean_references(self) -> None:
+        """Report Boolean operands naming no solid, whether or not traversal
+        (which a budget can stop early) ever reaches the Boolean."""
+        for name, el in self.solids.items():
+            kind = tag_name(el)
+            if kind not in BOOLEAN_SOLIDS:
+                continue
+            for role in ("first", "second"):
+                operand = child(el, role)
+                operand_ref = (
+                    operand.attrib.get("ref", "") if operand is not None else ""
+                )
+                if operand_ref in self.solids:
+                    continue
+                self.scene.diagnose(
+                    "missing-solid-reference",
+                    "error",
+                    "reference",
+                    kind,
+                    f"{kind} solid {name!r}: {role} operand {operand_ref!r} is not "
+                    "a defined solid; Geant4 cannot load this file. The "
+                    f"{kind} is drawn without that operand.",
+                    identifier=operand_ref,
+                )
 
     def add_volume(self, volume: VolumeDef, matrix: Mat4, path: str) -> None:
         tris, solid_type = self.solid_mesh(volume.solid)
@@ -1490,6 +1698,9 @@ class GDMLSceneBuilder:
         }
         for tag, elements in unsupported.items():
             if elements:
+                self.unexpanded_counts[tag] = self.unexpanded_counts.get(tag, 0) + len(
+                    elements
+                )
                 self.scene.diagnose(
                     "unsupported-daughter",
                     "warning",
@@ -1509,8 +1720,77 @@ class GDMLSceneBuilder:
         )
         self._on_volume(path, volume, render)
         if render:
+            already_stopped = self.budget_stop is not None
             self.add_volume(volume, matrix, path)
+            if not already_stopped and self.budget_stop is not None:
+                status = "truncated"
+            else:
+                status = {
+                    "exact": "represented",
+                    "approximated": "approximated",
+                }.get(self.solid_fidelity.get(volume.solid, "none"), "notMeshed")
+        else:
+            status = "excluded"
+        self.placement_counts[status] += 1
         self.place_physvols(phys, matrix, path, depth, ancestors)
+
+    def known_placements(self) -> int:
+        """How many logical-volume placements the world's tree expands to,
+        counting through assemblies like traversal does but without meshing.
+        Unexpanded constructs (replicas, divisions, parameterised and file
+        daughters) contribute nothing, so with any of them it is a lower
+        bound. Dangling references count as nothing; cycles were already
+        rejected by traversal."""
+        memo: dict[tuple[str, str], int] = {}
+
+        def count(kind: str, name: str, depth: int) -> int:
+            key = (kind, name)
+            if key in memo:
+                return memo[key]
+            if depth > MAX_NESTING_DEPTH:
+                return 0
+            memo[key] = 0  # guards against cycles
+            if kind == "assembly":
+                element = self.assemblies[name]
+                total = 0
+            else:
+                element = self.volumes[name].element
+                total = 1
+            for pv in children(element, "physvol"):
+                ref_el = child(pv, "volumeref")
+                ref = ref_el.attrib.get("ref", "") if ref_el is not None else ""
+                if ref in self.assemblies:
+                    total += count("assembly", ref, depth + 1)
+                elif ref in self.volumes:
+                    total += count("volume", ref, depth + 1)
+            memo[key] = total
+            return total
+
+        return count("volume", self.world, 0) if self.world in self.volumes else 0
+
+    def completeness(self) -> CompletenessDict:
+        """Summarise how much of the geometry the export represents.
+
+        Every placement traversal reached has one status; placements a
+        budget stop kept traversal from reaching are added to "truncated"
+        using ``known_placements``. Unexpanded constructs are listed by tag
+        because their contents, and so the true total, are unknown.
+        """
+        counts = dict(self.placement_counts)
+        known = self.known_placements()
+        reached = sum(counts.values())
+        counts["truncated"] += max(0, known - reached)
+        unexpanded = dict(sorted(self.unexpanded_counts.items()))
+        return {
+            "placements": counts,
+            "knownPlacements": max(known, reached),
+            "knownPlacementsIsLowerBound": bool(unexpanded),
+            "unexpandedConstructs": unexpanded,
+            "complete": not unexpanded
+            and counts["approximated"] == 0
+            and counts["notMeshed"] == 0
+            and counts["truncated"] == 0,
+        }
 
     def build(self) -> SceneDict:
         self.parse()
@@ -1593,6 +1873,7 @@ class GDMLSceneBuilder:
                 "warnings": format_warnings(self.scene.diagnostics),
                 "diagnostics": diagnostics_list(self.scene.diagnostics),
                 "diagnosticSummary": diagnostics_summary(self.scene.diagnostics),
+                "completeness": self.completeness(),
             },
             "positions": self.scene.positions,
             "colors": self.scene.colors,

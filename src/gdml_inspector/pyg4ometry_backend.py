@@ -446,6 +446,17 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         except Exception as exc:
             self.pyg4ometry_read_error = exc
             self.pyg4ometry_solids = {}
+            dangling = sum(
+                d.count
+                for d in self.scene.diagnostics.values()
+                if d.code == "missing-solid-reference"
+            )
+            hint = (
+                f" The file has {dangling} dangling solid reference(s); see the "
+                "missing-solid-reference diagnostics."
+                if dangling
+                else ""
+            )
             self.scene.diagnose(
                 "pyg4ometry-fallback",
                 "warning",
@@ -453,7 +464,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 "GDML",
                 f"pyg4ometry could not read {self.gdml.name} "
                 f"({type(exc).__name__}: {exc}); using the Python solid mesher "
-                "where supported.",
+                f"for every solid.{hint}",
                 identifier=self.gdml.name,
                 backend="pyg4ometry",
             )
@@ -480,26 +491,27 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         if key in self.mesh_cache:
             return self.mesh_cache[key]
         solid = getattr(self, "pyg4ometry_solids", {}).get(ref)
+        reason = ""
+        tris: list[Triangle] = []
         if solid is None:
-            self._diagnose_fallback(ref, f"pyg4ometry missing solid reference: {ref}")
-            return super().solid_mesh(ref, depth, ancestors)
-        mesh_func = getattr(solid, "mesh", None)
-        if not callable(mesh_func):
-            self._diagnose_fallback(
-                ref, f"pyg4ometry solid has no mesh() method: {ref}"
-            )
-            return super().solid_mesh(ref, depth, ancestors)
-        try:
-            mesh = mesh_func()
-            tris = extract_triangles_from_pyg4ometry_mesh(mesh)
-        except Exception as exc:
-            self._diagnose_fallback(ref, f"pyg4ometry mesh failed for {ref}: {exc}")
-            return super().solid_mesh(ref, depth, ancestors)
-        if not tris:
-            self._diagnose_fallback(
-                ref, f"pyg4ometry returned no extractable triangles for {ref}"
-            )
-            return super().solid_mesh(ref, depth, ancestors)
-        kind = f"pyg4ometry/{type(solid).__name__}"
-        self.mesh_cache[key] = (tris, kind)
+            reason = f"pyg4ometry missing solid reference: {ref}"
+        elif not callable(getattr(solid, "mesh", None)):
+            reason = f"pyg4ometry solid has no mesh() method: {ref}"
+        else:
+            try:
+                tris = extract_triangles_from_pyg4ometry_mesh(solid.mesh())
+            except Exception as exc:
+                reason = f"pyg4ometry mesh failed for {ref}: {exc}"
+            else:
+                if not tris:
+                    reason = f"pyg4ometry returned no extractable triangles for {ref}"
+        if reason:
+            # Fall back to the Python mesher (exact Booleans included) and
+            # remember the result: every placement of the solid would
+            # otherwise ask pyg4ometry again.
+            self._diagnose_fallback(ref, f"{reason}; using the Python mesher.")
+            self.mesh_cache[key] = super().solid_mesh(ref, depth, ancestors)
+            return self.mesh_cache[key]
+        self.solid_fidelity[ref] = "exact"
+        self.mesh_cache[key] = (tris, f"pyg4ometry/{type(solid).__name__}")
         return self.mesh_cache[key]

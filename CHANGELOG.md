@@ -53,7 +53,39 @@ process (issue #22) this now builds on top of this policy.
 
 ## [Unreleased]
 
+### Fixed
+
+- `trap` read a nonexistent `dz` attribute and half-lengths, so traps written
+  with GDML's `z` (all of CMS's) were drawn flat; it now reads full lengths
+  like Geant4's reader. `trd` faces were twisted by a vertex-order mismatch.
+- `polyhedra` treated its radii as corner radii and spread `numsides` over the
+  full circle; radii are now distances to the side faces and `numsides` counts
+  the sides within `deltaphi`, as in Geant4.
+- Primitive meshes are closed and wound outwards: boxes and tori were inside
+  out, polycone/polyhedra caps and phi faces and torus inner walls had mixed
+  winding, and solid tube/cone segments had open phi faces.
+- A Boolean operand naming no solid is reported as a `missing-solid-reference`
+  error naming the Boolean, even when a budget stops traversal before it; when
+  this makes pyg4ometry unable to read the file, its fallback warning says so.
+- The pyg4ometry backend remembers a solid's fallback mesh instead of asking
+  pyg4ometry again for every placement of a solid it cannot mesh.
+
 ### Added
+
+- Exact Boolean solids in the Python backend (#83): `union`, `subtraction` and
+  `intersection` are computed from the operand meshes by a new dependency-free
+  BSP mesher (`csg.py`) with T-junction repair, so results are watertight and
+  the feature-edge wireframe shows only real creases. It honours both operands'
+  transforms, including named
+  `positionref`/`rotationref`. All 553 Booleans of a CMS 2018 geometry mesh in
+  under 4 seconds. The first-operand approximation remains only as a diagnosed
+  fallback when an operand has no mesh. A new `boolean-empty` warning in a new
+  `geometry` diagnostic category reports Booleans with an empty result.
+- Completeness reporting (#87): standalone and lazy exports record, print and
+  show in both viewers how many placements were drawn, drawn approximately, not
+  meshed, excluded by the export options or truncated by the object/vertex
+  budget, out of the known total, plus unexpanded daughter constructs. Budget
+  truncation now counts the placements traversal never reached.
 
 - Both viewers: a saved wireframe mode for feature edges or all triangle edges.
   The feature mode keeps boundaries and creases of at least 30 degrees, while

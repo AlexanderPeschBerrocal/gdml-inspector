@@ -250,8 +250,17 @@ its viewer for inspection. These controls belong to standalone/lazy exports;
 
 Reports include code, severity, category, construct, identifier, backend, message
 and occurrence count. Categories distinguish unsupported constructs, references,
-budgets, numeric fallbacks and backend issues. Counts aggregate diagnostics,
-not detector completeness. See [diagnostic limits](limitations.md#diagnostics).
+budgets, numeric fallbacks, backend issues and degenerate geometry. Counts
+aggregate diagnostics, not detector completeness. See
+[diagnostic limits](limitations.md#diagnostics).
+
+Every export also prints and shows a completeness summary: how many placements
+it drew, drew with an approximated solid, could not mesh, left out by choice
+(containers and the world) or cut at the object/vertex budget, out of the known
+total. For example, `cms2018.gdml` with the default budget prints
+`Completeness: drew 87,146 of 2,104,795 placements`, with the rest truncated or
+excluded. Raise `--max-objects`/`--max-vertices` or use a lazy export to draw
+more. See [completeness](limitations.md#completeness) for what the counts mean.
 
 ## Saved views and sharing
 

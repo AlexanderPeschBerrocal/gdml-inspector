@@ -24,6 +24,7 @@ from .geometry import (
     SceneDict,
     SolidInfo,
     diagnostics_matching,
+    format_completeness,
 )
 from .hierarchy import (
     HierarchyGDMLSceneBuilder,
@@ -247,6 +248,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         f"Objects: {meta['objects']:,}  Triangles: {meta['triangles']:,}  Vertices: {meta['vertices']:,}"
     )
+    for line in format_completeness(meta["completeness"]):
+        print(line)
     warnings = meta["warnings"]
     if warnings:
         print("Warnings:")

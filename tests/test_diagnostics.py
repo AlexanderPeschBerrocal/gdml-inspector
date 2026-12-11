@@ -255,6 +255,7 @@ def test_each_triggering_construct_produces_its_documented_diagnostic(write_gdml
             "budget": 0,
             "numeric": 1,
             "backend": 0,
+            "geometry": 0,
         },
     }
 

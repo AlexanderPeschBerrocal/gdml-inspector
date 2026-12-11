@@ -37,15 +37,38 @@ cannot expand daughter constructs the local parser does not traverse.
 
 | GDML solid or operation | Python backend | pyg4ometry backend |
 | --- | --- | --- |
-| `box`, `trd`, `trap`, `polyhedra` | Planar boundaries represented by triangles | Tessellated when the reader/mesher supports the input and succeeds |
-| `tube`, `cutTube`, `cone`, `polycone`, `torus` | Faceted curves; partial/stepped configurations need particular care | Tessellated when supported and meshing succeeds |
-| `union` | Concatenated transformed operand surfaces, including interior faces | Boolean mesh attempted; failures can fall back with diagnostics |
-| `subtraction`, `intersection` | Transformed first operand only, with an approximation diagnostic | Boolean mesh attempted; failures can fall back with diagnostics |
+| `box`, `trd`, `trap`, `polyhedra` | Exact planar boundaries | Tessellated when the reader/mesher supports the input and succeeds |
+| `tube`, `cutTube`, `cone`, `polycone`, `torus` | Faceted curves, including partial sweeps and stepped polycones | Tessellated when supported and meshing succeeds |
+| `union`, `subtraction`, `intersection` | Exact Boolean of the operand meshes, with both operand transforms | pyg4ometry's Boolean mesh; a failed mesh falls back to the Python result with a `pyg4ometry-fallback` diagnostic |
 | Other solid tags | Omitted with `unsupported-solid-type` | Support depends on the installed backend and input; unsupported/fallback results are diagnosed |
 
 All curved shapes are tessellations. `--quality` controls polygon resolution,
-not a physical error tolerance. Degenerate and partial configurations are not
-universally validated. No pyg4ometry version is a guarantee of complete support.
+not a physical error tolerance. No pyg4ometry version is a guarantee of complete
+support.
+
+Lengths follow Geant4's GDML reader: `trd` and `trap` give full lengths (`z`,
+`y1`, `x1`, ...), and `polyhedra` radii are distances from the axis to the side
+faces, with `numsides` counting the sides within `deltaphi`. Every primitive is a
+closed surface wound outwards, which the Boolean mesher relies on.
+
+### Boolean solids
+
+The Python backend computes each Boolean from its operands' meshes with a
+binary-space-partitioning mesher (`csg.py`). The result is exact for the meshes:
+Booleans of planar solids are exact, and curved operands carry their own
+tessellation error into the result. Split faces are re-joined so the surface
+stays watertight and the feature-edge wireframe shows only real creases. A result
+can have several times the triangles of its operands, which counts against
+`--max-vertices`.
+
+A Boolean is approximated, with a `boolean-approximated` warning, only when an
+operand has no mesh (an unsupported solid type or a dangling reference): a union
+then shows the operand surfaces that exist and a subtraction or intersection its
+first operand. A Boolean over an approximated operand is itself counted as
+approximated. An operand reference naming no solid is an error diagnostic,
+reported even when traversal never reaches the Boolean. A Boolean whose result is
+empty (for example, an intersection of disjoint operands) is a `boolean-empty`
+warning in the `geometry` category, and its volumes are not drawn.
 
 ## Diagnostics
 
@@ -56,10 +79,35 @@ resolved paths. Missing targets cannot always be linked into the hierarchy.
 Standalone supports links for identifiable affected volumes/solids; lazy does not.
 
 Unknown numeric values can still produce approximate geometry via defaults.
-Inspect error, unsupported, backend and budget diagnostics together. The
+Inspect error, unsupported, backend, geometry and budget diagnostics together,
+alongside the [completeness summary](#completeness). The
 [CLI controls](user-guide.md#diagnostics-and-validation) allow stricter failure
 policies, but `--reuse-assets` does not apply `--strict`, `--fail-on` or `--report`:
 it refreshes the shell without rerunning the parser.
+
+## Completeness
+
+Standalone and lazy exports record a completeness summary (`meta.completeness`,
+or `completeness` in the lazy manifest), print it on the command line and show it
+above the diagnostics in both viewers. Each placement of a logical volume is
+counted once, as:
+
+| Status | Meaning |
+| --- | --- |
+| `represented` | Drawn with an exactly meshed solid (curved solids are still tessellated) |
+| `approximated` | Drawn with an approximated solid, such as a Boolean missing an operand |
+| `notMeshed` | Not drawn: unsupported solid, missing solid or empty Boolean result |
+| `excluded` | Not drawn by choice: containers and the world, per `--include-containers` and `--include-world` |
+| `truncated` | Not drawn because the object or vertex budget was reached |
+
+Placements that traversal never reached after a budget stop count as
+truncated: the known total comes from expanding the volume tree without meshing
+it. Replica, division, parameterised and external-file daughters are listed by
+tag instead, because their contents are unknown; with any of them, the known
+total is a lower bound. Counts are placements, not volume or material: a yoke
+and a sensor each count once. The summary describes the export, not what a
+viewer has hidden or has not yet loaded. `--report` still writes the diagnostics
+list alone.
 
 ## Geometry comparison
 

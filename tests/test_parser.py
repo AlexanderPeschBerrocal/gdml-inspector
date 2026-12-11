@@ -377,9 +377,7 @@ def test_assembly_placements_are_relative_to_the_assembly_itself(write_gdml, mod
         )
 
 
-def test_union_positions_its_second_operand_without_claiming_csg_fidelity(
-    single_volume,
-):
+def test_union_positions_its_second_operand(single_volume):
     path = single_volume("""
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
 <box name="b" x="4" y="2" z="2" lunit="mm"/>
@@ -387,15 +385,37 @@ def test_union_positions_its_second_operand_without_claiming_csg_fidelity(
   <position x="10" y="0" z="0" unit="mm"/>
 </union>""")
     scene = scene_builder(path).build()
-    # Correct bounds do not establish interior-face removal or true CSG fidelity.
     assert scene["meta"]["bbox"] == [-1, -2, -3, 12, 2, 3]
+    assert scene["meta"]["diagnostics"] == []
 
 
-@pytest.mark.parametrize("operation", ["subtraction", "intersection"])
-def test_boolean_fallback_is_identified_as_an_approximation(single_volume, operation):
+@pytest.mark.parametrize(
+    "operation,expected_bbox",
+    [
+        ("subtraction", [-1, -2, -3, 1, 2, 3]),
+        ("intersection", [-0.5, -0.5, -0.5, 0.5, 0.5, 0.5]),
+    ],
+)
+def test_boolean_is_meshed_exactly_without_an_approximation_warning(
+    single_volume, operation, expected_bbox
+):
     path = single_volume(f"""
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
 <box name="b" x="1" y="1" z="1" lunit="mm"/>
+<{operation} name="shape"><first ref="a"/><second ref="b"/></{operation}>""")
+    scene = scene_builder(path).build()
+    assert scene["meta"]["bbox"] == pytest.approx(expected_bbox)
+    assert scene["meta"]["diagnostics"] == []
+    assert scene["meta"]["completeness"]["placements"]["represented"] == 1
+
+
+@pytest.mark.parametrize("operation", ["union", "subtraction", "intersection"])
+def test_boolean_with_an_unmeshable_operand_is_identified_as_an_approximation(
+    single_volume, operation
+):
+    path = single_volume(f"""
+<box name="a" x="2" y="4" z="6" lunit="mm"/>
+<sphere name="b" rmax="1" lunit="mm"/>
 <{operation} name="shape"><first ref="a"/><second ref="b"/></{operation}>""")
     scene = scene_builder(path).build()
     assert scene["meta"]["bbox"] == [-1, -2, -3, 1, 2, 3]
@@ -403,6 +423,7 @@ def test_boolean_fallback_is_identified_as_an_approximation(single_volume, opera
         operation in warning and "approximated" in warning
         for warning in scene["meta"]["warnings"]
     )
+    assert scene["meta"]["completeness"]["placements"]["approximated"] == 1
 
 
 def test_union_first_operand_transform_is_applied_before_combining(single_volume):
