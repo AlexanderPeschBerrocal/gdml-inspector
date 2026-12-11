@@ -343,3 +343,28 @@ def test_a_dangling_operand_is_reported_even_when_traversal_never_reaches_it(
     assert diagnostic["identifier"] == "not_a_solid"
     assert "'broken'" in diagnostic["message"]
     assert "second operand" in diagnostic["message"]
+
+
+def test_elliptical_shell_from_two_eltubes():
+    """COCOA's pixel support tube: an eltube minus a slightly smaller, longer
+    one leaves a thin elliptical shell open at both ends.
+
+    The two ellipses are not similar, so a fan line of the outer cap meets
+    the inner polygon a few microns from an inner corner. Clipping treats
+    that corner as on the plane (within eps) and T-junction repair puts it
+    back, bending a 2.3 m wall edge by under 0.2 microns: watertight, but the
+    thin shell's volume is only right to about 5e-7."""
+    n = 96
+
+    def eltube(dx, dy, dz):
+        return geometry.mesh_solid_primitive(
+            ET.fromstring(f'<eltube dx="{dx}" dy="{dy}" dz="{dz}" lunit="mm"/>'), n
+        )
+
+    shell = csg.boolean("subtraction", eltube(332, 326, 1150), eltube(330, 324, 1151))
+    area = lambda a, b: n / 2 * a * b * math.sin(2 * math.pi / n)  # noqa: E731
+    assert volume(shell) == pytest.approx(
+        (area(332, 326) - area(330, 324)) * 2300, rel=1e-6
+    )
+    assert bounds(vertices(shell)) == pytest.approx([-332, -326, -1150, 332, 326, 1150])
+    assert_closed(shell)

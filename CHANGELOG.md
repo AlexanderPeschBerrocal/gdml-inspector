@@ -72,6 +72,9 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- `eltube` (elliptical tube) in the Python backend, as used by COCOA's pixel
+  support tube; `dx`, `dy` and `dz` are read unhalved like Geant4's reader.
+
 - Exact Boolean solids in the Python backend (#83): `union`, `subtraction` and
   `intersection` are computed from the operand meshes by a new dependency-free
   BSP mesher (`csg.py`) with T-junction repair, so results are watertight and
