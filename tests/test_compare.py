@@ -60,3 +60,54 @@ def test_missing_file_exits_2(example_gdml, tmp_path, capsys):
     missing = tmp_path / "missing.gdml"
     assert compare.main([str(example_gdml), str(missing)]) == 2
     assert "GDML file B not found" in capsys.readouterr().err
+
+
+def test_change_items_carry_paths_and_drawn_bounds_per_side():
+    report = {
+        "added": [{"path": "w/new", "material": "Si", "solidType": "box"}],
+        "removed": [{"path": "w/old", "material": "Si", "solidType": "box"}],
+        "changed": [{"pathA": "w/c0x1", "pathB": "w/c0x2", "semanticPath": "w/c"}],
+        "uncomparable": [],
+        "ambiguous": [
+            {"semanticPath": "w/rep", "pathsA": ["w/rep", "w/rep"], "pathsB": ["w/rep"]}
+        ],
+    }
+    boxes_a = {"w/old": [0, 0, 0, 1, 1, 1], "w/c0x1": [0, 0, 0, 2, 2, 2]}
+    boxes_b = {"w/new": [5, 5, 5, 6, 6, 6], "w/rep": [1, 1, 1, 3, 3, 3]}
+    items = {
+        item["path"]: item for item in compare.change_items(report, boxes_a, boxes_b)
+    }
+    assert items["w/new"]["status"] == "added"
+    assert (items["w/new"]["pathsA"], items["w/new"]["boxA"]) == ([], None)
+    assert items["w/new"]["boxB"] == [5, 5, 5, 6, 6, 6]
+    assert items["w/old"]["boxB"] is None
+    # A container or budget-cut placement is listed but has no drawn box.
+    assert items["w/c"]["boxA"] == [0, 0, 0, 2, 2, 2] and items["w/c"]["boxB"] is None
+    assert items["w/rep"]["status"] == "ambiguous"
+    assert items["w/rep"]["pathsA"] == ["w/rep", "w/rep"]
+
+
+def test_page_embeds_the_comparison_of_both_files(write_gdml, tmp_path, capsys):
+    leaf = """
+<volume name="leaf"><materialref ref="{m}"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol></volume>"""
+    solid = '<box name="shape" x="1" y="1" z="1"/>'
+    path_a = write_gdml(solids=solid, structure=leaf.format(m="G4_Si"))
+    path_b = write_gdml(solids=solid, structure=leaf.format(m="Galactic"))
+    out = tmp_path / "compare.html"
+    assert (
+        compare.main(
+            [str(path_a), str(path_b), "--backend", "python", "--out", str(out)]
+        )
+        == 0
+    )
+    assert "1 changed" in capsys.readouterr().out
+    html = out.read_text(encoding="utf-8")
+    report = json.loads(re.search(r"const REPORT = (\{.*?\});\n", html).group(1))
+    changes = json.loads(re.search(r"const CHANGES = (\[.*?\]);\n", html).group(1))
+    assert report["summary"]["changed"] == 1 and report["complete"] is True
+    assert report["digestA"].startswith("sha256:")
+    (item,) = changes
+    assert item["status"] == "changed" and item["path"] == "world/placed"
+    assert item["detail"]["material"]["to"] == "Galactic"

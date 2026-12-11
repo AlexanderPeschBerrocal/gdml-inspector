@@ -512,7 +512,8 @@ def compare_values(
     tolerances: dict[str, float],
 ) -> dict[str, dict[str, float | str | None]]:
     """The keys whose values differ beyond their kind's tolerance. Lengths
-    and angles use absolute tolerances; numbers a relative one."""
+    and angles use absolute tolerances; numbers a relative one. Each change carries
+    the unit of its values (mm, rad, g/cm3, g/mole or "")."""
     changes: dict[str, dict[str, float | str | None]] = {}
     for key in sorted(set(a) | set(b)):
         va, vb = a.get(key), b.get(key)
@@ -525,8 +526,25 @@ def compare_values(
                     continue
             elif abs(x - y) <= tolerances[va[0]]:
                 continue
+        kind = (va or vb or ("text", ""))[0]
         changes[key] = {
             "from": None if va is None else va[1],
             "to": None if vb is None else vb[1],
+            "unit": _unit(key, kind),
         }
     return changes
+
+
+# Units of normalized material quantities, by the element they come from.
+_MATERIAL_UNITS = {"D": "g/cm3", "atom": "g/mole"}
+
+
+def _unit(key: str, kind: str) -> str:
+    """The unit a compared value is expressed in, for display."""
+    if kind == "length":
+        return "mm"
+    if kind == "angle":
+        return "rad"
+    if kind == "number":
+        return _MATERIAL_UNITS.get(key.rsplit(".", 1)[-1], "")
+    return ""

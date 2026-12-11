@@ -125,7 +125,8 @@ mm to metres without remapping axes. Missing normals, double-sided materials and
 identity limits are documented in [limitations](limitations.md#geometry-export-gltfglb).
 
 Diff JSON (`schema` 2) records both input paths/digests, the tolerances by kind,
-units, summary counts, classified changes, ambiguous and uncomparable
+units, summary counts, classified changes (each changed value with its
+`unit`), ambiguous and uncomparable
 placements, a per-file `coverage` block, limitations and a `complete` flag. It
 compares the parsed structure and definitions, not meshes. Compared with schema 1
 (no `schema` key): `summary` gains `uncomparable`; `material` changes add

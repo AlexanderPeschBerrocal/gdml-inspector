@@ -351,8 +351,33 @@ move both. Cameras are copied whole, including the target, so both panes look at
 the same region of the shared detector frame and a moved placement appears
 displaced between them. Turning the link on aligns the other pane to the pane you
 navigated last (outlined); turning it off leaves both where they are. Clipping,
-filters, appearance and selection stay independent. The views do not highlight
-changes yet; use `--diff` for the list of differences.
+filters, appearance and selection stay independent.
+
+The page also runs the `--diff` comparison of the two files (it accepts the same
+`--tolerance`, `--angle-tolerance` and `--relative-tolerance`) and shows:
+
+- **Sources and result:** both file names and sha256 digests, the counts by status,
+  the tolerances, and a warning listing the limitations whenever the comparison is
+  incomplete or limited. "No differences in the compared fields" never stands
+  alone when something could not be compared.
+- **Changes:** every added, removed, changed, ambiguous and uncomparable placement,
+  with a path search and status filters (the first 500 matches are listed).
+- **Status colours** in both views (legend in the header): added green (B only),
+  removed red (A only), changed amber, ambiguous pink, uncomparable violet, and
+  unchanged as translucent grey. Uncomparable placements are never shown as
+  unchanged. **Highlight changes** switches back to material colours, and
+  **Hide unchanged** hides every unchanged placement (also for picking and
+  *Fit all*), which helps when thousands of unchanged volumes surround a change.
+- **Selection:** clicking a change highlights its placement(s) in each view,
+  frames both on the old and new positions together, and shows the before/after
+  values with units (mm, rad, g/cm3, g/mole). A view with no counterpart says
+  *not in this geometry*; one where the placement is a container or beyond the
+  export budget says *not drawn in this export*. An ambiguous group highlights all
+  its candidates on both sides without pairing them. Clicking a placement in a view
+  selects its change in the list.
+
+There is no overlay mode (both geometries in one view) and clipping is not linked
+yet; both are open in #86.
 
 ## Export to glTF/GLB
 

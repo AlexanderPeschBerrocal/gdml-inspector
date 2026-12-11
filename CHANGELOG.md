@@ -96,6 +96,15 @@ process (issue #22) this now builds on top of this policy.
   pane to the last navigated one. Clipping, filters, appearance and selection
   stay independent per pane. The viewers' control panels start hidden behind
   a **Show controls** toggle.
+- The `--compare` page shows the semantic comparison of its two files (#86):
+  sources and digests, counts, tolerances and limitations; a searchable,
+  filterable change list with before/after values and units; status colours
+  in both panes (added, removed, changed, ambiguous, uncomparable, unchanged)
+  with a legend and a **Hide unchanged** toggle; and selection that
+  highlights a change's placements on each
+  side, frames old and new positions together, and marks a side without a
+  counterpart. Clicking a placement selects its change. Changed values in the
+  `--diff` report now carry their `unit`.
 
 - `eltube` (elliptical tube) in the Python backend, as used by COCOA's pixel
   support tube; `dx`, `dy` and `dz` are read unhalved like Geant4's reader.

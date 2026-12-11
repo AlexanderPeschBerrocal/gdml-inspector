@@ -242,8 +242,14 @@ const appearance = buildAppearancePanel(document.getElementById('appearancePanel
   materials: SCENE.meta.materialColors,
   onChange: () => { presentation.customize(); return applyAppearance(); },
 });
+// The comparison page can replace material colours with its own status
+// colours: {byId: Map(objectId -> rgba), others: rgba, hideOthers}, or null
+// for none. hideOthers hides every placement without a colour of its own.
+let colorOverride = null;
 function applyAppearance() {
-  const perObject = SCENE.objects.map(o => appearance.rgba(o.material, null, o.path));
+  const perObject = SCENE.objects.map((o, id) => colorOverride
+    ? (colorOverride.byId.get(id) || colorOverride.others)
+    : appearance.rgba(o.material, null, o.path));
   for (let i = 0; i < ids.length; i++) {
     const c = perObject[ids[i]];
     for (let k = 0; k < 4; k++) colors[i * 4 + k] = c[k] / 255;
@@ -675,6 +681,32 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
     document.body.classList.toggle('controls-hidden', !data.show);
     return;
   }
+  if (data.type === 'gdml-inspector:colors') {
+    // {colors: {path: rgba}, others: rgba, hideOthers} or null to restore
+    // material colours.
+    colorOverride = data.colors && {
+      byId: new Map(SCENE.objects.map((o, id) => [id, data.colors.colors[o.path]]).filter(e => e[1])),
+      others: data.colors.others,
+      hideOthers: !!data.colors.hideOthers,
+    };
+    applyAppearance();
+    applyFilters();
+    return;
+  }
+  if (data.type === 'gdml-inspector:select-paths') {
+    // Highlight every drawn placement among `paths` (several for an
+    // ambiguous group) and inspect the first; none clears the selection.
+    const wanted = new Set(data.paths);
+    const found = SCENE.objects.filter(o => wanted.has(o.path)).map(o => o.id);
+    if (!found.length) { clearSelection(); return; }
+    const path = SCENE.objects[found[0]].path;
+    selectedObjectId = found[0];
+    setHighlightedObjects(new Set(found));
+    updateInspector(path);
+    revealInHierarchy(path);
+    return;
+  }
+  if (data.type === 'gdml-inspector:frame-box') { frameBox(data.box); return; }
   if (data.type !== 'gdml-inspector:set-camera') return;
   const c = data.camera;
   yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.panX; panY = c.panY;
@@ -724,6 +756,7 @@ function applyFilters() {
     if (match) matched++;
     if (hierarchyHidden.has(id)) return 0;
     if (isolatedPath && !pathIsDescendantOrSelf(o.path, isolatedPath)) return 0;
+    if (colorOverride && colorOverride.hideOthers && !colorOverride.byId.has(id)) return 0;
     return match ? 1 : 0;
   });
   filterPanel.setCounts({total: SCENE.objects.length, matched, shown: objectVisible.reduce((a, b) => a + b, 0)});
@@ -840,7 +873,10 @@ let selectedObjectId = null;
 
 function setHighlightedObject(id) {
   selectedObjectId = (id !== null && id >= 0) ? id : null;
-  for (let i = 0; i < ids.length; i++) highlight[i] = (ids[i] === selectedObjectId) ? 1 : 0;
+  setHighlightedObjects(new Set(selectedObjectId === null ? [] : [selectedObjectId]));
+}
+function setHighlightedObjects(idSet) {
+  for (let i = 0; i < ids.length; i++) highlight[i] = idSet.has(ids[i]) ? 1 : 0;
   gl.bindBuffer(gl.ARRAY_BUFFER, highlightBuf);
   gl.bufferData(gl.ARRAY_BUFFER, highlight, gl.DYNAMIC_DRAW);
   updateWireHighlight();
@@ -862,11 +898,16 @@ function updateInspector(path) {
 }
 
 function selectObject(id) {
-  if (id === null || id < 0) { clearSelection(); return; }
+  if (id === null || id < 0) { clearSelection(); reportPick(null); return; }
   const path = SCENE.objects[id].path;
   setHighlightedObject(id);
   updateInspector(path);
   revealInHierarchy(path);
+  reportPick(path);
+}
+// On the comparison page, a pick selects the matching change in its list.
+function reportPick(path) {
+  if (window.parent !== window) window.parent.postMessage({type: 'gdml-inspector:picked', path}, '*');
 }
 function clearSelection() {
   selectedObjectId = null;

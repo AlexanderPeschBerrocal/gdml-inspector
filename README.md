@@ -91,8 +91,10 @@ gdml-inspector --compare nominal.gdml modified.gdml --out compare.html
 ```
 
 Shows the two geometries side by side in one HTML page. With **Link cameras**
-on, orbiting, panning or zooming either view moves both. Highlighting the
-changes in the views is planned.
+on, orbiting, panning or zooming either view moves both. The page also runs the
+comparison above: a searchable change list with before/after values, status
+colours in both views, and selection that highlights and frames a change on each
+side.
 
 ### Export to glTF/GLB
 

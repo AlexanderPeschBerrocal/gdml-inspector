@@ -1,13 +1,17 @@
-"""Side-by-side comparison page: two standalone viewers with linked cameras.
+"""Side-by-side comparison page: two standalone viewers, linked cameras and
+the semantic diff's changes (issues #85 and #86).
 
-The first slice of #9's comparison UI (issue #85). Each pane is an ordinary
-standalone viewer in its own frame, so every viewer control works unchanged
-and independently; the page only adds a *Link cameras* toggle. While it is
-on, whichever pane the user navigates reports its camera and the page hands
-it to the other one (see the camera-link block in standalone.html). Cameras
-are copied whole -- target, distance, orientation and projection -- so both
-panes show the same region of the shared detector frame and a placement
-change appears as a displacement between them.
+Each pane is an ordinary standalone viewer in its own frame, so every viewer
+control works unchanged and independently. The page adds:
+
+- *Link cameras*: whichever pane the user navigates reports its camera and
+  the page hands it to the other one (see the camera-link block in
+  standalone.html). Cameras are copied whole -- target, distance,
+  orientation and projection -- so both panes show the same region of the
+  shared detector frame.
+- The ``--diff`` report of the same two files: a searchable change list with
+  before/after details, status colours in both panes, and selection that
+  highlights and frames a change's placements on each side.
 """
 
 from __future__ import annotations
@@ -18,15 +22,88 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import cast
 
 from . import __version__
+from . import geometry as base
 from ._assets import render_template
+from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
 from .geometry import QUALITY_SEGMENTS
+from .semantic import build_model
 from .server import serve_file
 from .standalone import builder_class, embed_json, render_html
 
+Box = list[float]
 
-def render_compare_page(pane_a: str, pane_b: str, label_a: str, label_b: str) -> str:
+
+def _union(boxes: list[Box]) -> Box | None:
+    if not boxes:
+        return None
+    return [
+        *(min(b[i] for b in boxes) for i in range(3)),
+        *(max(b[i] for b in boxes) for i in range(3, 6)),
+    ]
+
+
+def change_items(
+    report: dict[str, object],
+    boxes_a: dict[str, Box],
+    boxes_b: dict[str, Box],
+) -> list[dict[str, object]]:
+    """One list entry per added, removed, changed, ambiguous or uncomparable
+    placement (group), with the paths to select on each side and the union
+    of their drawn bounds there (None where nothing is drawn: absent on that
+    side, a container, or beyond the export's budget)."""
+    items: list[dict[str, object]] = []
+
+    def add(status: str, paths_a: list[str], paths_b: list[str], detail: dict) -> None:
+        path = paths_a[0] if paths_a else paths_b[0]
+        items.append(
+            {
+                "status": status,
+                "path": base.semantic_path(path),
+                "pathsA": paths_a,
+                "pathsB": paths_b,
+                "boxA": _union([boxes_a[p] for p in paths_a if p in boxes_a]),
+                "boxB": _union([boxes_b[p] for p in paths_b if p in boxes_b]),
+                "detail": detail,
+            }
+        )
+
+    for entry in cast(list[dict], report["added"]):
+        add("added", [], [entry["path"]], entry)
+    for entry in cast(list[dict], report["removed"]):
+        add("removed", [entry["path"]], [], entry)
+    for entry in cast(list[dict], report["changed"]):
+        add("changed", [entry["pathA"]], [entry["pathB"]], entry)
+    for entry in cast(list[dict], report["uncomparable"]):
+        add("uncomparable", [entry["pathA"]], [entry["pathB"]], entry)
+    for entry in cast(list[dict], report["ambiguous"]):
+        add("ambiguous", entry["pathsA"], entry["pathsB"], entry)
+    return items
+
+
+def render_compare_page(
+    pane_a: str,
+    pane_b: str,
+    label_a: str,
+    label_b: str,
+    report: dict[str, object],
+    items: list[dict[str, object]],
+) -> str:
+    summary = {
+        key: report[key]
+        for key in (
+            "digestA",
+            "digestB",
+            "summary",
+            "complete",
+            "limitations",
+            "tolerances",
+            "units",
+            "coverage",
+        )
+    }
     return render_template(
         "compare.html",
         {
@@ -34,6 +111,8 @@ def render_compare_page(pane_a: str, pane_b: str, label_a: str, label_b: str) ->
             "LABEL_A": html.escape(label_a),
             "LABEL_B": html.escape(label_b),
             "PANES": embed_json({"a": pane_a, "b": pane_b}),
+            "REPORT": embed_json(summary),
+            "CHANGES": embed_json(items),
         },
     )
 
@@ -67,6 +146,16 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--max-vertices", type=int, default=5_000_000, help="Per file, as for a viewer"
     )
     parser.add_argument(
+        "--tolerance",
+        type=float,
+        default=DEFAULT_TOLERANCE,
+        help="As for --diff: largest length difference (mm) treated as unchanged",
+    )
+    parser.add_argument("--angle-tolerance", type=float, default=None)
+    parser.add_argument(
+        "--relative-tolerance", type=float, default=DEFAULT_RELATIVE_TOLERANCE
+    )
+    parser.add_argument(
         "--redact-paths",
         action="store_true",
         help="Omit the absolute source paths from the HTML",
@@ -94,6 +183,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 3
 
     panes: list[str] = []
+    boxes: list[dict[str, Box]] = []
     for path in (args.gdml_a, args.gdml_b):
         builder = builder_cls(
             path,
@@ -108,12 +198,28 @@ def main(argv: Sequence[str] | None = None) -> int:
         panes.append(
             render_html(scene, builder.hierarchy_nodes(), builder.solids_table())
         )
+        boxes.append({o["path"]: o["bbox"] for o in scene["objects"]})
         meta = scene["meta"]
         print(
             f"{path.name}: {meta['objects']:,} objects, {meta['triangles']:,} triangles"
         )
         for warning in meta["warnings"][:3]:
             print(f"  - {warning}")
+
+    report = build_report(
+        build_model(args.gdml_a),
+        build_model(args.gdml_b),
+        tolerance=args.tolerance,
+        angle_tolerance=args.angle_tolerance,
+        relative_tolerance=args.relative_tolerance,
+    )
+    items = change_items(report, boxes[0], boxes[1])
+    counts = cast(dict[str, int], report["summary"])
+    print(
+        "Changes: "
+        + ", ".join(f"{n} {k}" for k, n in counts.items() if k != "unchanged")
+        + ("" if report["complete"] else " (comparison incomplete)")
+    )
 
     label_a, label_b = args.gdml_a.name, args.gdml_b.name
     if label_a == label_b:
@@ -125,7 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
-        render_compare_page(panes[0], panes[1], label_a, label_b), encoding="utf-8"
+        render_compare_page(panes[0], panes[1], label_a, label_b, report, items),
+        encoding="utf-8",
     )
     print(f"Wrote {output}")
     if args.serve:

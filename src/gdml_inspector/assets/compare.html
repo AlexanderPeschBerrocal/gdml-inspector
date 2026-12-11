@@ -7,38 +7,66 @@
 <style>
 :root {
   --bg: #f7f8fb; --panel: #ffffff; --text: #1d2430; --muted: #475569;
-  --border: #d7dde8; --accent: #2563eb;
+  --border: #d7dde8; --accent: #2563eb; --soft: #f1f5f9; --warn-bg: #fff7ed; --warn: #9a3412;
+  --added: #16a34a; --removed: #dc2626; --changed: #d97706; --ambiguous: #db2777; --uncomparable: #7c3aed;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f172a; --panel: #111827; --text: #e5e7eb; --muted: #a3b1c6;
-    --border: #334155; --accent: #60a5fa;
+    --border: #334155; --accent: #60a5fa; --soft: #1f2937; --warn-bg: #3b1d0b; --warn: #fdba74;
   }
 }
 html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
-body {
-  display: flex; flex-direction: column;
-  background: var(--bg); color: var(--text);
-}
+body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
 header {
   display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-  padding: 6px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
-  font-size: 14px;
+  padding: 6px 16px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 14px;
 }
 header h1 { font-size: 15px; margin: 0; font-weight: 600; }
 header label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-header .hint { color: var(--muted); }
-main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+.hint { color: var(--muted); }
+.legend { display: inline-flex; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.swatch.unchanged { background: #a0a6b2; opacity: .35; }
+main { flex: 1; display: grid; grid-template-columns: minmax(260px, 340px) 1fr 1fr; min-height: 0; }
+aside { border-right: 1px solid var(--border); background: var(--panel); overflow: auto; padding: 12px 14px; font-size: 13px; }
+aside h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+aside h2:first-child { margin-top: 0; }
+.source { display: grid; grid-template-columns: 18px 1fr; gap: 2px 6px; margin: 3px 0; }
+.source span { overflow-wrap: anywhere; }
+.source .digest { grid-column: 2; color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; }
+.counts { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 4px 0; }
+.warning { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.warning ul { margin: 6px 0 0; padding-left: 18px; }
+.ok { margin: 8px 0; font-weight: 600; }
+input[type=search] { width: 100%; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text); }
+.filters { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 6px 0; }
+.filters label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+#changeList { list-style: none; margin: 6px 0; padding: 0; }
+#changeList li { padding: 4px 6px; border-radius: 4px; cursor: pointer; display: grid; grid-template-columns: 14px 1fr; gap: 2px 6px; align-items: baseline; }
+#changeList li:hover { background: var(--soft); }
+#changeList li.selected { background: var(--soft); outline: 1px solid var(--accent); }
+#changeList .path { overflow-wrap: anywhere; }
+#changeList .aspects { grid-column: 2; color: var(--muted); font-size: 12px; }
+#changeList li.empty, #changeList li.more { display: block; cursor: default; color: var(--muted); }
+#details table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 4px 0 8px; }
+#details td, #details th { border-top: 1px solid var(--border); padding: 3px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+#details th { color: var(--muted); font-weight: 500; }
+#details .label { font-weight: 600; margin-top: 8px; }
+#details .path { overflow-wrap: anywhere; }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 2px solid transparent; }
 .pane + .pane { border-left: 1px solid var(--border); }
 .pane.active { border-color: var(--accent); }
-.pane-title {
-  padding: 4px 10px; font-size: 13px; color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
+.pane-title { display: flex; gap: 8px; padding: 4px 10px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.pane-title .name { overflow: hidden; text-overflow: ellipsis; }
+.pane-note { color: var(--warn); font-weight: 600; }
 iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
-@media (max-width: 800px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+@media (max-width: 1000px) {
+  main { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 40%) 1fr; }
+  aside { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--border); }
+}
+@media (max-width: 640px) {
+  main { grid-template-columns: 1fr; grid-template-rows: minmax(0, 40%) 1fr 1fr; }
   .pane + .pane { border-left: 0; border-top: 1px solid var(--border); }
 }
 </style>
@@ -47,42 +75,83 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
 <header>
   <h1>Compare geometries</h1>
   <label><input type="checkbox" id="linkCameras" checked> Link cameras</label>
-  <span class="hint" id="linkHint">Navigating either pane moves both.</span>
+  <label><input type="checkbox" id="highlightChanges" checked> Highlight changes</label>
+  <label><input type="checkbox" id="hideUnchanged"> Hide unchanged</label>
   <label><input type="checkbox" id="showControls"> Show controls</label>
+  <span class="legend" id="legend">
+    <span><span class="swatch" style="background:var(--added)"></span>added (B only)</span>
+    <span><span class="swatch" style="background:var(--removed)"></span>removed (A only)</span>
+    <span><span class="swatch" style="background:var(--changed)"></span>changed</span>
+    <span><span class="swatch" style="background:var(--ambiguous)"></span>ambiguous</span>
+    <span><span class="swatch" style="background:var(--uncomparable)"></span>uncomparable</span>
+    <span><span class="swatch unchanged"></span>unchanged</span>
+  </span>
+  <span class="hint" id="linkHint">Navigating either pane moves both.</span>
 </header>
 <main>
+  <aside>
+    <h2>Sources</h2>
+    <div class="source"><b>A</b><span>__LABEL_A__</span><span class="digest" id="digestA"></span></div>
+    <div class="source"><b>B</b><span>__LABEL_B__</span><span class="digest" id="digestB"></span></div>
+    <h2>Result</h2>
+    <div id="result"></div>
+    <h2>Changes</h2>
+    <input type="search" id="changeSearch" placeholder="Search paths" aria-label="Search changes">
+    <div class="filters" id="statusFilters"></div>
+    <ul id="changeList"></ul>
+    <div id="details"></div>
+  </aside>
   <section class="pane active" id="paneSectionA">
-    <div class="pane-title" title="__LABEL_A__">__LABEL_A__</div>
-    <iframe id="paneA" title="__LABEL_A__"></iframe>
+    <div class="pane-title"><b>A</b><span class="name" title="__LABEL_A__">__LABEL_A__</span><span class="pane-note" id="noteA"></span></div>
+    <iframe id="paneA" title="Geometry A: __LABEL_A__"></iframe>
   </section>
   <section class="pane" id="paneSectionB">
-    <div class="pane-title" title="__LABEL_B__">__LABEL_B__</div>
-    <iframe id="paneB" title="__LABEL_B__"></iframe>
+    <div class="pane-title"><b>B</b><span class="name" title="__LABEL_B__">__LABEL_B__</span><span class="pane-note" id="noteB"></span></div>
+    <iframe id="paneB" title="Geometry B: __LABEL_B__"></iframe>
   </section>
 </main>
 <script>
 // Each pane is a standalone viewer. A viewer in a frame reports its camera
 // ('gdml-inspector:camera') whenever it changes and adopts one sent with
 // 'gdml-inspector:set-camera' without reporting it back, so forwarding every
-// report to the other pane cannot loop.
+// report to the other pane cannot loop. The page also sends status colours
+// ('colors'), selections ('select-paths') and framing ('frame-box'); a pane
+// reports clicks on its geometry ('picked').
 const PANES = __PANES__;
+const REPORT = __REPORT__;
+const CHANGES = __CHANGES__;
+const STATUSES = ['added', 'removed', 'changed', 'ambiguous', 'uncomparable'];
+// Comparison colours, kept apart from material appearance. Unchanged
+// placements are a translucent grey so the changes stand out.
+const STATUS_RGBA = {
+  added: [22, 163, 74, 255], removed: [220, 38, 38, 255], changed: [217, 119, 6, 255],
+  ambiguous: [219, 39, 119, 255], uncomparable: [124, 58, 237, 255],
+};
+const UNCHANGED_RGBA = [160, 166, 178, 40];
+const LIST_LIMIT = 500;
+
 const frames = {a: document.getElementById('paneA'), b: document.getElementById('paneB')};
 const sections = {a: document.getElementById('paneSectionA'), b: document.getElementById('paneSectionB')};
+const notes = {a: document.getElementById('noteA'), b: document.getElementById('noteB')};
 const link = document.getElementById('linkCameras');
-const hint = document.getElementById('linkHint');
+const highlightChanges = document.getElementById('highlightChanges');
+const hideUnchanged = document.getElementById('hideUnchanged');
 const showControls = document.getElementById('showControls');
+const hint = document.getElementById('linkHint');
 // The latest camera each pane reported; null until its viewer is running.
 const latest = {a: null, b: null};
 let active = 'a';
+let selected = null;
 
 function other(key) { return key === 'a' ? 'b' : 'a'; }
+function post(key, message) { frames[key].contentWindow.postMessage(message, '*'); }
 function setActive(key) {
   active = key;
   sections.a.classList.toggle('active', key === 'a');
   sections.b.classList.toggle('active', key === 'b');
 }
 function send(key, camera) {
-  frames[key].contentWindow.postMessage({type: 'gdml-inspector:set-camera', camera}, '*');
+  post(key, {type: 'gdml-inspector:set-camera', camera});
   latest[key] = camera;
 }
 // Enabling the link (or both viewers becoming ready while it is on) moves
@@ -91,20 +160,209 @@ function align() {
   if (latest.a && latest.b) send(other(active), latest[active]);
 }
 function updateHint() {
-  hint.textContent = link.checked
-    ? 'Navigating either pane moves both.'
-    : 'Panes navigate independently.';
+  hint.textContent = link.checked ? 'Navigating either pane moves both.' : 'Panes navigate independently.';
 }
+
+// --- Status colours in the panes -----------------------------------------
+function paneColors(key) {
+  if (!highlightChanges.checked) return null;
+  const colors = {};
+  for (const item of CHANGES) {
+    for (const path of key === 'a' ? item.pathsA : item.pathsB) colors[path] = STATUS_RGBA[item.status];
+  }
+  return {colors, others: UNCHANGED_RGBA, hideOthers: hideUnchanged.checked};
+}
+function sendColors(key) { post(key, {type: 'gdml-inspector:colors', colors: paneColors(key)}); }
+function sendControls(key) { post(key, {type: 'gdml-inspector:show-controls', show: showControls.checked}); }
+
+// --- Result summary and limitations ----------------------------------------
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+}
+function shortDigest(digest) { return digest.replace(/^sha256:/, '').slice(0, 12); }
+function renderResult() {
+  for (const key of ['A', 'B']) {
+    const element = document.getElementById(`digest${key}`);
+    element.textContent = `sha256 ${shortDigest(REPORT[`digest${key}`])}…`;
+    element.title = REPORT[`digest${key}`];
+  }
+  const s = REPORT.summary;
+  const differences = s.added + s.removed + s.changed + s.ambiguous;
+  const t = REPORT.tolerances;
+  let out = `<div class="counts">${STATUSES.map(status =>
+    `<span><span class="swatch" style="background:var(--${status})"></span>${s[status]} ${status}</span>`).join('')}
+    <span><span class="swatch unchanged"></span>${s.unchanged} unchanged</span></div>`;
+  if (!differences) out += '<div class="ok" id="noDifferences">No differences in the compared fields.</div>';
+  if (!REPORT.complete || REPORT.limitations.length) {
+    const reasons = [];
+    if (s.ambiguous) reasons.push(`${s.ambiguous} ambiguous group(s) were not paired`);
+    if (s.uncomparable) reasons.push(`${s.uncomparable} placement(s) could not be compared`);
+    out += `<div class="warning" id="limitations"><b>${REPORT.complete ? 'Comparison limits' : 'Comparison incomplete'}</b>${
+      reasons.length ? ': ' + escapeHtml(reasons.join('; ')) + '.' : ''}${
+      !differences && !REPORT.complete ? ' "No differences" covers the compared fields only.' : ''}
+      <ul>${REPORT.limitations.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`;
+  }
+  out += `<div class="hint">Tolerances: ${t.length} mm, ${t.angle} rad, ${t.relative} relative.</div>`;
+  document.getElementById('result').innerHTML = out;
+}
+
+// --- Change list -------------------------------------------------------------
+const filters = Object.fromEntries(STATUSES.map(status => [status, true]));
+function aspectsOf(item) {
+  if (item.status === 'changed') {
+    return Object.keys(item.detail).filter(k => !['pathA', 'pathB', 'semanticPath', 'incomplete'].includes(k)).join(', ');
+  }
+  if (item.status === 'ambiguous') return `${item.pathsA.length} in A, ${item.pathsB.length} in B`;
+  if (item.status === 'uncomparable') return item.detail.reasons[0];
+  return item.detail.solidType;
+}
+function renderFilters() {
+  document.getElementById('statusFilters').innerHTML = STATUSES.map(status =>
+    `<label><input type="checkbox" data-status="${status}" ${filters[status] ? 'checked' : ''}>
+     <span class="swatch" style="background:var(--${status})"></span>${status} (${REPORT.summary[status]})</label>`).join('');
+}
+function visibleItems() {
+  const query = document.getElementById('changeSearch').value.trim().toLowerCase();
+  return CHANGES.filter(item => filters[item.status] && (!query
+    || item.path.toLowerCase().includes(query)
+    || [...item.pathsA, ...item.pathsB].some(p => p.toLowerCase().includes(query))));
+}
+function renderList() {
+  const list = document.getElementById('changeList');
+  if (!CHANGES.length) {
+    list.innerHTML = `<li class="empty">${REPORT.complete
+      ? 'No added, removed, changed, ambiguous or uncomparable placements.'
+      : 'Nothing classified as changed, but the comparison is incomplete (see above).'}</li>`;
+    return;
+  }
+  const items = visibleItems();
+  if (!items.length) { list.innerHTML = '<li class="empty">No changes match the search and filters.</li>'; return; }
+  list.innerHTML = items.slice(0, LIST_LIMIT).map(item => `
+    <li data-index="${CHANGES.indexOf(item)}" data-status="${item.status}" class="${item === selected ? 'selected' : ''}">
+      <span class="swatch" style="background:var(--${item.status})" title="${item.status}"></span>
+      <span class="path">${escapeHtml(item.path)}</span>
+      <span class="aspects">${escapeHtml(aspectsOf(item))}</span></li>`).join('')
+    + (items.length > LIST_LIMIT ? `<li class="more">${items.length - LIST_LIMIT} more; refine the search to see them.</li>` : '');
+}
+
+// --- Details -------------------------------------------------------------------
+function formatValue(value) {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'number') return String(Number(value.toPrecision(7)));
+  if (Array.isArray(value)) return '(' + value.map(formatValue).join(', ') + ')';
+  return escapeHtml(value);
+}
+function valueTable(changes) {
+  return `<table><tr><th>Field</th><th>A</th><th>B</th><th>Unit</th></tr>${Object.entries(changes).map(([key, c]) =>
+    `<tr><td>${escapeHtml(key)}</td><td>${formatValue(c.from)}</td><td>${formatValue(c.to)}</td><td>${escapeHtml(c.unit || '')}</td></tr>`).join('')}</table>`;
+}
+function pairTable(from, to, unit = '') {
+  return `<table><tr><th>A</th><td>${formatValue(from)}${unit}</td></tr><tr><th>B</th><td>${formatValue(to)}${unit}</td></tr></table>`;
+}
+function renderDetails(item) {
+  const details = document.getElementById('details');
+  if (!item) { details.innerHTML = ''; return; }
+  const d = item.detail;
+  let out = `<h2>${escapeHtml(item.status)}</h2><div class="path">${escapeHtml(item.path)}</div>`;
+  if (item.status === 'added' || item.status === 'removed') {
+    out += `<p class="hint">Only in ${item.status === 'added' ? 'B' : 'A'}.</p>
+      <table><tr><th>Material</th><td>${escapeHtml(d.material)}</td></tr><tr><th>Solid</th><td>${escapeHtml(d.solidType)}</td></tr></table>`;
+  } else if (item.status === 'ambiguous') {
+    out += `<p class="hint">Several placements share this path and none can be told apart, so they are not paired.</p>
+      <div class="label">A</div>${d.pathsA.map(p => `<div class="path">${escapeHtml(p)}</div>`).join('') || '—'}
+      <div class="label">B</div>${d.pathsB.map(p => `<div class="path">${escapeHtml(p)}</div>`).join('') || '—'}`;
+  } else if (item.status === 'uncomparable') {
+    out += `<div class="warning">Not compared, so not shown to be unchanged:<ul>${d.reasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
+  } else {
+    if (d.material) {
+      out += `<div class="label">Material</div>${pairTable(d.material.from, d.material.to)}`;
+      if (d.material.properties) out += valueTable(d.material.properties);
+    }
+    if (d.solidType) out += `<div class="label">Solid type</div>${pairTable(d.solidType.from, d.solidType.to)}`;
+    if (d.dimensions) out += `<div class="label">Dimensions</div>${valueTable(d.dimensions)}`;
+    if (d.solidStructure) out += `<div class="label">Solid structure</div>${valueTable(d.solidStructure)}`;
+    if (d.translation) {
+      out += `<div class="label">Translation</div><table><tr><th>A</th><td>${formatValue(d.translation.from)} mm</td></tr>
+        <tr><th>B</th><td>${formatValue(d.translation.to)} mm</td></tr><tr><th>Moved</th><td>${formatValue(d.translation.delta)} mm</td></tr></table>`;
+    }
+    if (d.scale) out += `<div class="label">Scale</div>${pairTable(d.scale.from, d.scale.to)}`;
+    if (d.orientation) out += '<div class="label">Orientation</div><p>Rotated or reflected.</p>';
+    if (d.unexpandedDaughters) out += `<div class="label">Unexpanded daughters</div>${valueTable(d.unexpandedDaughters)}`;
+    if (d.incomplete) out += `<div class="warning">Also not fully compared:<ul>${d.incomplete.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
+  }
+  details.innerHTML = out;
+}
+
+// --- Selection -----------------------------------------------------------------
+function unionBox(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3]), Math.max(a[4], b[4]), Math.max(a[5], b[5])];
+}
+// Frame a change with its surroundings: its bounds grown by their own size.
+function padBox(box) {
+  if (!box) return box;
+  const grow = [0, 1, 2].map(i => (box[i + 3] - box[i]) / 2);
+  return [box[0] - grow[0], box[1] - grow[1], box[2] - grow[2], box[3] + grow[0], box[4] + grow[1], box[5] + grow[2]];
+}
+function paneNote(paths, box) {
+  if (!paths.length) return 'not in this geometry';
+  if (!box) return 'not drawn in this export';
+  return '';
+}
+// Selecting a change highlights its placements on each side and frames the
+// union of their bounds. With linked cameras only the active pane is framed
+// and the link carries the camera over, so the panes cannot race.
+function selectItem(item, {frame = true, scroll = false} = {}) {
+  selected = item;
+  renderList();
+  renderDetails(item);
+  for (const key of ['a', 'b']) {
+    const paths = item ? (key === 'a' ? item.pathsA : item.pathsB) : [];
+    post(key, {type: 'gdml-inspector:select-paths', paths});
+    notes[key].textContent = item ? paneNote(paths, key === 'a' ? item.boxA : item.boxB) : '';
+  }
+  if (item && frame) {
+    const box = padBox(unionBox(item.boxA, item.boxB));
+    if (box) {
+      if (link.checked) post(active, {type: 'gdml-inspector:frame-box', box});
+      else for (const key of ['a', 'b']) post(key, {type: 'gdml-inspector:frame-box', box});
+    }
+  }
+  if (scroll) document.querySelector('#changeList li.selected')?.scrollIntoView({block: 'nearest'});
+}
+document.getElementById('changeList').addEventListener('click', event => {
+  const row = event.target.closest('li[data-index]');
+  if (row) selectItem(CHANGES[+row.dataset.index]);
+});
+document.getElementById('statusFilters').addEventListener('change', event => {
+  filters[event.target.dataset.status] = event.target.checked;
+  renderList();
+});
+document.getElementById('changeSearch').addEventListener('input', renderList);
 
 window.addEventListener('message', event => {
   const data = event.data;
   const key = event.source === frames.a.contentWindow ? 'a'
     : event.source === frames.b.contentWindow ? 'b' : null;
-  if (!key || !data || data.type !== 'gdml-inspector:camera') return;
+  if (!key || !data) return;
+  if (data.type === 'gdml-inspector:picked') {
+    // A click in a pane selects that placement's change, if it has one.
+    setActive(key);
+    const item = data.path === null ? null
+      : CHANGES.find(c => (key === 'a' ? c.pathsA : c.pathsB).includes(data.path)) || null;
+    if (item) selectItem(item, {frame: false, scroll: true});
+    else if (selected) {
+      selected = null; renderList(); renderDetails(null);
+      notes.a.textContent = ''; notes.b.textContent = '';
+    }
+    return;
+  }
+  if (data.type !== 'gdml-inspector:camera') return;
   const first = latest[key] === null;
   latest[key] = data.camera;
   // A viewer's first report is its initial view, not navigation.
-  if (first) { sendControls(key); if (link.checked) align(); return; }
+  if (first) { sendControls(key); sendColors(key); if (link.checked) align(); return; }
   setActive(key);
   if (link.checked) send(other(key), data.camera);
 });
@@ -113,11 +371,22 @@ window.addEventListener('blur', () => setTimeout(() => {
   if (document.activeElement === frames.a) setActive('a');
   else if (document.activeElement === frames.b) setActive('b');
 }));
-function sendControls(key) {
-  frames[key].contentWindow.postMessage({type: 'gdml-inspector:show-controls', show: showControls.checked}, '*');
-}
 link.addEventListener('change', () => { updateHint(); if (link.checked) align(); });
 showControls.addEventListener('change', () => { sendControls('a'); sendControls('b'); });
+// Hiding unchanged placements needs the status colours, so each toggle keeps
+// the other consistent.
+highlightChanges.addEventListener('change', () => {
+  if (!highlightChanges.checked) hideUnchanged.checked = false;
+  sendColors('a'); sendColors('b');
+});
+hideUnchanged.addEventListener('change', () => {
+  if (hideUnchanged.checked) highlightChanges.checked = true;
+  sendColors('a'); sendColors('b');
+});
+
+renderResult();
+renderFilters();
+renderList();
 frames.a.srcdoc = PANES.a;
 frames.b.srcdoc = PANES.b;
 </script>
