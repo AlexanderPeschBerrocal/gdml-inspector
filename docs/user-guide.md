@@ -299,17 +299,39 @@ the recorded build settings. It does not rerun parsing or strict diagnostics.
 gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
 ```
 
-The command writes JSON and prints a summary of additions, removals and changes
-to material references, solid types/parameters, translation, scale magnitude and
-orientation. Matching ignores regenerated Geant4 address suffixes and definition
-ordering; uncertain repeated placements are reported as ambiguous.
+The command parses both files without meshing, so every placement is compared
+whatever its solid, and nothing depends on a backend, mesh quality or budget. It
+prints and writes a summary of additions and removals and of changes to:
 
-`--tolerance` defaults to `1e-6`. Lengths are normalized to mm and solid angles to
-radians; scale and normalized orientation entries are dimensionless. This is not
-a rotation-angle tolerance. Exit codes: 0 no classified differences, 1 differences,
-2 missing file, 3 unavailable requested backend. Read the report's limitations:
-[comparison coverage](limitations.md#geometry-comparison) is incomplete. There is
-no comparison viewer yet.
+- the solid: its type and every parameter, including nested sections such as
+  `zplane[1].rmax` and Boolean operands and their transforms such as
+  `second.x` or `position.x`;
+- the material: density, state, Z/atom and composition through elements and
+  isotopes (`properties`), and its name when the content also differs;
+- translation, scale magnitude and orientation;
+- declared parameters of unexpanded replica/division/parameterised/file daughters.
+
+Named definitions are inlined and compared by content: renaming a solid, material
+or position, reordering definitions or composition entries, or writing lengths in
+other units does not create a difference. Matching ignores regenerated Geant4
+address suffixes. Repeated same-named placements pair when their volume, content
+and transform are identical on both sides; others that cannot be told apart are
+reported as ambiguous rather than guessed.
+
+A matched placement is *uncomparable* when something it depends on cannot be
+described, such as a dangling Boolean operand, a material component defined
+outside the file or an unexpanded daughter. The report's `complete` flag is false
+then, and also when a group is ambiguous; the text summary says why. Materials not
+defined in the file (Geant4 NIST materials such as `G4_Si`) are compared by name
+and listed under `coverage`.
+
+Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
+(rad, default: the length tolerance) for angles and normalized orientation
+entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
+quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
+accepted for compatibility and ignored. Exit codes: 0 no classified differences
+(check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
+file. There is no comparison viewer yet.
 
 ## Export to glTF/GLB
 

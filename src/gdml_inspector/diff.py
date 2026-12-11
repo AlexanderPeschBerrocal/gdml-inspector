@@ -1,10 +1,13 @@
 """Compare two GDML files and report semantic differences.
 
-This is the backend-only slice of issue #9: a CLI mode that classifies
-added/removed/moved/rotated/scaled/material/dimension changes between two
-GDML files, independently of Geant4's regenerated ``0x...`` address suffixes
-and of definition reordering. Synchronised side-by-side viewing is issue
-#9's UI half and is not implemented here.
+The backend half of issue #9, made independent of meshing by #88: both files
+are parsed into a semantic model (``semantic.py``) holding every placement,
+whatever its solid, plus name-independent descriptions of solids (nested
+sections, Boolean operands and their transforms) and materials (density and
+composition). Placements are matched by address-suffix-insensitive path and
+each pair is classified as unchanged, changed or uncomparable; repeated
+placements that cannot be told apart are reported as ambiguous. Synchronised
+side-by-side viewing is #9's UI half and is not implemented here.
 """
 
 from __future__ import annotations
@@ -13,22 +16,22 @@ import argparse
 import json
 import math
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Hashable, Sequence
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import Protocol, TypedDict, TypeVar, cast
 
 from . import __version__
 from . import geometry as base
-from .pyg4ometry_backend import Pyg4ometrySceneBuilder
+from .semantic import (
+    Description,
+    Placement,
+    SemanticModel,
+    build_model,
+    compare_values,
+)
 
 DEFAULT_TOLERANCE = 1e-6
-_BOOLEAN_SOLID_TYPES = {"union", "subtraction", "intersection"}
-
-SolidInfo = base.SolidInfo
-
-
-class DiffSceneDict(base.SceneDict):
-    solids: dict[str, SolidInfo]
+DEFAULT_RELATIVE_TOLERANCE = 1e-9
 
 
 class AmbiguousDict(TypedDict):
@@ -37,45 +40,11 @@ class AmbiguousDict(TypedDict):
     pathsB: list[str]
 
 
-class DiffMixin(base.GDMLSceneBuilder):
-    """Persists the per-object placement matrix and a solids dict that
-    plain exports don't need, so the standalone/lazy viewers stay lean.
-
-    Declares GDMLSceneBuilder as its base purely so mypy can check this
-    mixin's own ``super().add_volume()``/``super().to_dict()`` calls and
-    ``self.scene``/``self.solids`` accesses against a real contract: the
-    actual runtime MRO is unaffected, since DiffGDMLSceneBuilder/
-    DiffPyg4ometrySceneBuilder already list a GDMLSceneBuilder subtype as
-    their other base, and C3 linearization collapses the duplicate."""
-
-    def add_volume(self, volume: base.VolumeDef, matrix: base.Mat4, path: str) -> None:
-        count_before = len(self.scene.objects)
-        super().add_volume(volume, matrix, path)
-        if len(self.scene.objects) > count_before:
-            self.scene.objects[-1]["matrix"] = [v for row in matrix[:3] for v in row]
-
-    def to_dict(self) -> DiffSceneDict:
-        result = cast(DiffSceneDict, super().to_dict())
-        result["solids"] = {
-            ref: {"type": base.tag_name(el), "params": base.solid_params(el)}
-            for ref, el in self.solids.items()
-        }
-        return result
-
-    def build(self) -> DiffSceneDict:
-        # build() itself is unchanged; only re-declared so its return type
-        # reflects to_dict()'s override above (build() calls self.to_dict()
-        # polymorphically, which mypy can't see through GDMLSceneBuilder's
-        # own declared SceneDict return type).
-        return cast(DiffSceneDict, super().build())
+class _HasPath(Protocol):
+    def __getitem__(self, key: str, /) -> object: ...
 
 
-class DiffGDMLSceneBuilder(DiffMixin, base.GDMLSceneBuilder):
-    pass
-
-
-class DiffPyg4ometrySceneBuilder(DiffMixin, Pyg4ometrySceneBuilder):
-    pass
+_P = TypeVar("_P", bound=_HasPath)
 
 
 def _vec_sub(a: Sequence[float], b: Sequence[float]) -> list[float]:
@@ -123,23 +92,18 @@ def decompose_matrix(
     return translation, scale, normalized
 
 
-def group_by_semantic_path(
-    objects: list[base.ObjectDict],
-) -> dict[str, list[base.ObjectDict]]:
-    groups: dict[str, list[base.ObjectDict]] = {}
+def group_by_semantic_path(objects: list[_P]) -> dict[str, list[_P]]:
+    groups: dict[str, list[_P]] = {}
     for obj in objects:
-        groups.setdefault(base.semantic_path(obj["path"]), []).append(obj)
+        groups.setdefault(base.semantic_path(str(obj["path"])), []).append(obj)
     return groups
 
 
 def match_objects(
-    objects_a: list[base.ObjectDict], objects_b: list[base.ObjectDict]
-) -> tuple[
-    list[tuple[base.ObjectDict, base.ObjectDict]],
-    list[base.ObjectDict],
-    list[base.ObjectDict],
-    list[AmbiguousDict],
-]:
+    objects_a: list[_P],
+    objects_b: list[_P],
+    fingerprint: Callable[[_P], Hashable] | None = None,
+) -> tuple[list[tuple[_P, _P]], list[_P], list[_P], list[AmbiguousDict]]:
     """Match objects by address-suffix-insensitive placement path.
 
     Returns (matched, added, removed, ambiguous). Within a semantic-path
@@ -154,12 +118,18 @@ def match_objects(
     only remaining candidate, not a "nearest name" guess); anything else
     left over is reported ambiguous rather than guessed, per #9's acceptance
     criteria.
+
+    Before that last step, leftovers can pair by ``fingerprint`` (the
+    report uses volume and world transform): a fingerprint held by exactly
+    one leftover on each side identifies the same placement by content.
+    This pairs repeated same-named placements whose address suffixes were
+    regenerated, without pairing any that moved or changed.
     """
     groups_a = group_by_semantic_path(objects_a)
     groups_b = group_by_semantic_path(objects_b)
-    matched: list[tuple[base.ObjectDict, base.ObjectDict]] = []
-    added: list[base.ObjectDict] = []
-    removed: list[base.ObjectDict] = []
+    matched: list[tuple[_P, _P]] = []
+    added: list[_P] = []
+    removed: list[_P] = []
     ambiguous: list[AmbiguousDict] = []
     for key in sorted(set(groups_a) | set(groups_b)):
         a_list = groups_a.get(key, [])
@@ -170,14 +140,14 @@ def match_objects(
         if not b_list:
             removed.extend(a_list)
             continue
-        a_by_raw_path: dict[str, list[base.ObjectDict]] = {}
+        a_by_raw_path: dict[str, list[_P]] = {}
         for obj in a_list:
-            a_by_raw_path.setdefault(obj["path"], []).append(obj)
-        b_by_raw_path: dict[str, list[base.ObjectDict]] = {}
+            a_by_raw_path.setdefault(str(obj["path"]), []).append(obj)
+        b_by_raw_path: dict[str, list[_P]] = {}
         for obj in b_list:
-            b_by_raw_path.setdefault(obj["path"], []).append(obj)
-        leftover_a: list[base.ObjectDict] = []
-        leftover_b: list[base.ObjectDict] = []
+            b_by_raw_path.setdefault(str(obj["path"]), []).append(obj)
+        leftover_a: list[_P] = []
+        leftover_b: list[_P] = []
         for raw_path in sorted(set(a_by_raw_path) | set(b_by_raw_path)):
             a_group = a_by_raw_path.get(raw_path, [])
             b_group = b_by_raw_path.get(raw_path, [])
@@ -186,148 +156,310 @@ def match_objects(
             else:
                 leftover_a.extend(a_group)
                 leftover_b.extend(b_group)
+        if fingerprint is not None and (len(leftover_a) > 1 or len(leftover_b) > 1):
+            leftover_a, leftover_b = _pair_by_fingerprint(
+                leftover_a, leftover_b, fingerprint, matched
+            )
         if len(leftover_a) == 1 and len(leftover_b) == 1:
             matched.append((leftover_a[0], leftover_b[0]))
         elif leftover_a or leftover_b:
             ambiguous.append(
                 {
                     "semanticPath": key,
-                    "pathsA": [obj["path"] for obj in leftover_a],
-                    "pathsB": [obj["path"] for obj in leftover_b],
+                    "pathsA": [str(obj["path"]) for obj in leftover_a],
+                    "pathsB": [str(obj["path"]) for obj in leftover_b],
                 }
             )
     return matched, added, removed, ambiguous
 
 
-def classify_pair(
-    obj_a: base.ObjectDict,
-    obj_b: base.ObjectDict,
-    solids_a: dict[str, SolidInfo],
-    solids_b: dict[str, SolidInfo],
-    tolerance: float,
-    boolean_solids: set[tuple[str, str, str]],
-) -> dict[str, object] | None:
-    """Return the changed aspects of a matched pair, or None if unchanged
-    within tolerance. Records any Boolean-typed solid involved into
-    boolean_solids (label, ref, kind), since its dimensions are never
-    comparable regardless of whether anything else changed."""
-    changes: dict[str, object] = {}
+def _pair_by_fingerprint(
+    a_list: list[_P],
+    b_list: list[_P],
+    fingerprint: Callable[[_P], Hashable],
+    matched: list[tuple[_P, _P]],
+) -> tuple[list[_P], list[_P]]:
+    by_a: dict[Hashable, list[_P]] = {}
+    for obj in a_list:
+        by_a.setdefault(fingerprint(obj), []).append(obj)
+    by_b: dict[Hashable, list[_P]] = {}
+    for obj in b_list:
+        by_b.setdefault(fingerprint(obj), []).append(obj)
+    paired_a: set[int] = set()
+    paired_b: set[int] = set()
+    for key, group_a in by_a.items():
+        group_b = by_b.get(key, [])
+        if len(group_a) == 1 and len(group_b) == 1:
+            matched.append((group_a[0], group_b[0]))
+            paired_a.add(id(group_a[0]))
+            paired_b.add(id(group_b[0]))
+    return (
+        [o for o in a_list if id(o) not in paired_a],
+        [o for o in b_list if id(o) not in paired_b],
+    )
 
-    material_a = base.semantic_name(obj_a["material"])
-    material_b = base.semantic_name(obj_b["material"])
-    if material_a != material_b:
-        changes["material"] = {"from": material_a, "to": material_b}
 
-    missing_solid: SolidInfo = {"type": "missing", "params": {}}
-    solid_a = solids_a.get(obj_a["solid"], missing_solid)
-    solid_b = solids_b.get(obj_b["solid"], missing_solid)
-    for label, obj, solid in (("A", obj_a, solid_a), ("B", obj_b, solid_b)):
-        if solid["type"] in _BOOLEAN_SOLID_TYPES:
-            boolean_solids.add((label, obj["solid"], solid["type"]))
-    if solid_a["type"] != solid_b["type"]:
-        changes["solidType"] = {"from": solid_a["type"], "to": solid_b["type"]}
-    elif solid_a["type"] not in _BOOLEAN_SOLID_TYPES:
-        params_a, params_b = solid_a["params"], solid_b["params"]
-        dims = {}
-        for key in sorted(set(params_a) | set(params_b)):
-            va, vb = params_a.get(key), params_b.get(key)
-            if va is None or vb is None or abs(va - vb) > tolerance:
-                dims[key] = {"from": va, "to": vb}
+def _placement_fingerprint(obj: Placement) -> Hashable:
+    """Volume name, solid and material content and world transform (rounded
+    well below any tolerance a detector comparison would use), so that
+    identical placements agree exactly."""
+    return (
+        base.semantic_name(obj.volume),
+        obj.content,
+        tuple(round(v, 6) for v in obj.matrix),
+    )
+
+
+class _Comparator:
+    """Compares matched placements, caching per pair of solid and material
+    references since many placements share them."""
+
+    def __init__(
+        self,
+        model_a: SemanticModel,
+        model_b: SemanticModel,
+        tolerances: dict[str, float],
+    ) -> None:
+        self.a, self.b = model_a, model_b
+        self.tolerances = tolerances
+        self._solids: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
+        self._materials: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
+
+    def solid(self, ref_a: str, ref_b: str) -> tuple[dict[str, object], list[str]]:
+        key = (ref_a, ref_b)
+        if key not in self._solids:
+            self._solids[key] = self._compare_solids(
+                self.a.solids[ref_a], self.b.solids[ref_b]
+            )
+        return self._solids[key]
+
+    def _compare_solids(
+        self, desc_a: Description, desc_b: Description
+    ) -> tuple[dict[str, object], list[str]]:
+        changes: dict[str, object] = {}
+        issues = [f"A: {i}" for i in desc_a.issues] + [f"B: {i}" for i in desc_b.issues]
+        type_a, type_b = desc_a.values["type"][1], desc_b.values["type"][1]
+        if type_a != type_b:
+            changes["solidType"] = {"from": type_a, "to": type_b}
+            return changes, issues
+        dims: dict[str, object] = {}
+        structure: dict[str, object] = {}
+        for key, change in compare_values(
+            desc_a.values, desc_b.values, self.tolerances
+        ).items():
+            va, vb = desc_a.values.get(key), desc_b.values.get(key)
+            numeric = all(v is not None and v[0] != "text" for v in (va, vb))
+            (dims if numeric else structure)[key] = change
         if dims:
             changes["dimensions"] = dims
+        if structure:
+            changes["solidStructure"] = structure
+        return changes, issues
 
-    translation_a, scale_a, orientation_a = decompose_matrix(obj_a["matrix"])
-    translation_b, scale_b, orientation_b = decompose_matrix(obj_b["matrix"])
-    translation_delta = _vec_len(_vec_sub(translation_a, translation_b))
-    if translation_delta > tolerance:
-        changes["translation"] = {
-            "from": translation_a,
-            "to": translation_b,
-            "delta": translation_delta,
-        }
-    if any(abs(x - y) > tolerance for x, y in zip(scale_a, scale_b, strict=True)):
-        changes["scale"] = {"from": scale_a, "to": scale_b}
-    if any(
-        abs(x - y) > tolerance
-        for x, y in zip(orientation_a, orientation_b, strict=True)
-    ):
-        changes["orientation"] = {"changed": True}
+    def material(self, ref_a: str, ref_b: str) -> tuple[dict[str, object], list[str]]:
+        key = (ref_a, ref_b)
+        if key not in self._materials:
+            self._materials[key] = self._compare_materials(ref_a, ref_b)
+        return self._materials[key]
 
-    return changes or None
+    def _compare_materials(
+        self, ref_a: str, ref_b: str
+    ) -> tuple[dict[str, object], list[str]]:
+        name_a, name_b = base.semantic_name(ref_a), base.semantic_name(ref_b)
+        desc_a, desc_b = self.a.materials.get(ref_a), self.b.materials.get(ref_b)
+        renamed = {"from": name_a, "to": name_b}
+        if desc_a is None or desc_b is None:
+            # A material not defined in the file, such as a Geant4 NIST
+            # material, is known only by its name.
+            if name_a != name_b:
+                return {"material": renamed}, []
+            if desc_a is None and desc_b is None:
+                return {}, []
+            side = "A" if desc_a is None else "B"
+            return {}, [
+                f"material {name_a!r} is defined in only one file (not in {side}); "
+                "its content was not compared"
+            ]
+        issues = [f"A: {i}" for i in desc_a.issues] + [f"B: {i}" for i in desc_b.issues]
+        properties = compare_values(desc_a.values, desc_b.values, self.tolerances)
+        if properties:
+            return {"material": {**renamed, "properties": properties}}, issues
+        return {}, issues
+
+    def pair(
+        self, obj_a: Placement, obj_b: Placement
+    ) -> tuple[dict[str, object], list[str]]:
+        changes: dict[str, object] = {}
+        issues: list[str] = []
+        for part, part_issues in (
+            self.material(obj_a.material, obj_b.material),
+            self.solid(obj_a.solid, obj_b.solid),
+        ):
+            changes.update(part)
+            issues.extend(part_issues)
+
+        unexpanded_a, unexpanded_b = obj_a.unexpanded, obj_b.unexpanded
+        if unexpanded_a.values or unexpanded_b.values:
+            unexpanded = compare_values(
+                unexpanded_a.values, unexpanded_b.values, self.tolerances
+            )
+            if unexpanded:
+                changes["unexpandedDaughters"] = unexpanded
+            issues.extend(sorted(set(unexpanded_a.issues) | set(unexpanded_b.issues)))
+
+        if obj_a.matrix == obj_b.matrix:
+            return changes, issues
+        tol = self.tolerances
+        translation_a, scale_a, orientation_a = decompose_matrix(list(obj_a.matrix))
+        translation_b, scale_b, orientation_b = decompose_matrix(list(obj_b.matrix))
+        translation_delta = _vec_len(_vec_sub(translation_a, translation_b))
+        if translation_delta > tol["length"]:
+            changes["translation"] = {
+                "from": translation_a,
+                "to": translation_b,
+                "delta": translation_delta,
+            }
+        if any(
+            not math.isclose(x, y, rel_tol=tol["relative"], abs_tol=tol["relative"])
+            for x, y in zip(scale_a, scale_b, strict=True)
+        ):
+            changes["scale"] = {"from": scale_a, "to": scale_b}
+        if any(
+            abs(x - y) > tol["angle"]
+            for x, y in zip(orientation_a, orientation_b, strict=True)
+        ):
+            changes["orientation"] = {"changed": True}
+        return changes, issues
+
+
+def _summary_item(obj: Placement) -> dict[str, object]:
+    return {
+        "path": obj.path,
+        "material": obj.material,
+        "solidType": obj.solidType,
+    }
 
 
 def build_report(
-    path_a: Path,
-    path_b: Path,
-    scene_a: DiffSceneDict,
-    scene_b: DiffSceneDict,
-    tolerance: float,
+    model_a: SemanticModel,
+    model_b: SemanticModel,
+    tolerance: float = DEFAULT_TOLERANCE,
+    angle_tolerance: float | None = None,
+    relative_tolerance: float = DEFAULT_RELATIVE_TOLERANCE,
 ) -> dict[str, object]:
-    objects_a, objects_b = scene_a["objects"], scene_b["objects"]
-    solids_a, solids_b = scene_a["solids"], scene_b["solids"]
-    matched, added, removed, ambiguous = match_objects(objects_a, objects_b)
+    tolerances = {
+        "length": tolerance,
+        "angle": tolerance if angle_tolerance is None else angle_tolerance,
+        "relative": relative_tolerance,
+    }
+    objects_a, objects_b = model_a.placements, model_b.placements
+    matched, added, removed, ambiguous = match_objects(
+        objects_a, objects_b, _placement_fingerprint
+    )
+    comparator = _Comparator(model_a, model_b, tolerances)
 
-    boolean_solids: set[tuple[str, str, str]] = set()
     changed: list[dict[str, object]] = []
+    uncomparable: list[dict[str, object]] = []
     unchanged = 0
     for obj_a, obj_b in matched:
-        changes = classify_pair(
-            obj_a, obj_b, solids_a, solids_b, tolerance, boolean_solids
-        )
-        if changes is None:
+        changes, issues = comparator.pair(obj_a, obj_b)
+        identity = {
+            "pathA": obj_a.path,
+            "pathB": obj_b.path,
+            "semanticPath": base.semantic_path(obj_a.path),
+        }
+        if changes:
+            entry = {**identity, **changes}
+            if issues:
+                entry["incomplete"] = issues
+            changed.append(entry)
+        elif issues:
+            uncomparable.append({**identity, "reasons": issues})
+        else:
             unchanged += 1
-            continue
-        changed.append(
-            {
-                "pathA": obj_a["path"],
-                "pathB": obj_b["path"],
-                "semanticPath": base.semantic_path(obj_a["path"]),
-                **changes,
-            }
-        )
 
     limitations: list[str] = []
-    backend_a, backend_b = scene_a["meta"]["backend"], scene_b["meta"]["backend"]
-    if backend_a != backend_b:
-        limitations.append(
-            f"Backends differ ({backend_a} vs {backend_b}); mesh-derived "
-            "comparisons may not be meaningful."
+    coverage: dict[str, object] = {"matched": len(matched)}
+    for label, model, objects in (("A", model_a, objects_a), ("B", model_b, objects_b)):
+        incomplete = sorted(ref for ref, d in model.solids.items() if not d.complete)
+        incomplete_materials = sorted(
+            ref for ref, d in model.materials.items() if not d.complete
         )
-    for label, ref, kind in sorted(boolean_solids):
-        limitations.append(
-            f"Source {label} solid {ref!r} is a Boolean {kind}; its "
-            "dimensions were not compared."
-        )
-    for label, source_meta in (("A", scene_a["meta"]), ("B", scene_b["meta"])):
-        for message in source_meta["warnings"]:
-            limitations.append(f"Source {label}: {message}")
+        unexpanded: dict[str, int] = {}
+        for obj in objects:
+            for issue in obj.unexpanded.issues:
+                tag = issue.split(" ", 1)[0]
+                unexpanded[tag] = unexpanded.get(tag, 0) + 1
+        coverage[label] = {
+            "placements": len(objects),
+            "solids": len(model.solids),
+            "incompleteSolids": incomplete,
+            "materials": len(model.materials),
+            "incompleteMaterials": incomplete_materials,
+            "externalMaterials": sorted(
+                base.semantic_name(m) for m in model.external_materials
+            ),
+            "unexpandedConstructs": unexpanded,
+        }
+        if incomplete:
+            limitations.append(
+                f"Source {label}: {len(incomplete)} solid(s) could not be fully "
+                f"described (e.g. {incomplete[0]!r}); see uncomparable entries."
+            )
+        if incomplete_materials:
+            limitations.append(
+                f"Source {label}: {len(incomplete_materials)} material(s) refer to "
+                "components not defined in the file."
+            )
+        if model.external_materials:
+            limitations.append(
+                f"Source {label}: {len(model.external_materials)} material(s) are not "
+                "defined in the file and were compared by name only."
+            )
+        for tag, count in sorted(unexpanded.items()):
+            limitations.append(
+                f"Source {label}: {count} {tag} construct(s) are not expanded; "
+                "only their declared parameters were compared."
+            )
+        for diagnostic in model.diagnostics:
+            if diagnostic["severity"] == "error" and diagnostic["category"] in {
+                "reference",
+                "numeric",
+            }:
+                limitations.append(f"Source {label}: {diagnostic['message']}")
 
+    complete = not uncomparable and not any("incomplete" in entry for entry in changed)
     return {
-        "sourceA": str(path_a),
-        "sourceB": str(path_b),
-        "digestA": base.source_digest(path_a),
-        "digestB": base.source_digest(path_b),
-        "backendA": backend_a,
-        "backendB": backend_b,
+        "schema": 2,
+        "sourceA": str(model_a.source),
+        "sourceB": str(model_b.source),
+        "digestA": base.source_digest(model_a.source),
+        "digestB": base.source_digest(model_b.source),
+        "backendA": "structure",
+        "backendB": "structure",
         "tolerance": tolerance,
-        "units": {"length": "mm", "angle": "rad"},
+        "tolerances": tolerances,
+        "units": {
+            "length": "mm",
+            "angle": "rad",
+            "density": "g/cm3",
+            "molarMass": "g/mole",
+        },
+        "complete": complete and not ambiguous,
         "summary": {
             "added": len(added),
             "removed": len(removed),
             "changed": len(changed),
             "ambiguous": len(ambiguous),
+            "uncomparable": len(uncomparable),
             "unchanged": unchanged,
         },
-        "added": [
-            {"path": o["path"], "material": o["material"], "solidType": o["solidType"]}
-            for o in added
-        ],
-        "removed": [
-            {"path": o["path"], "material": o["material"], "solidType": o["solidType"]}
-            for o in removed
-        ],
+        "added": [_summary_item(o) for o in added],
+        "removed": [_summary_item(o) for o in removed],
         "changed": changed,
+        "uncomparable": uncomparable,
         "ambiguous": ambiguous,
+        "coverage": coverage,
         "limitations": limitations,
     }
 
@@ -345,18 +477,16 @@ def _print_bucket(
 
 
 def print_summary(report: dict[str, object]) -> None:
-    # report's own shape (build_report()'s return value) is deliberately
-    # left as dict[str, object] in this PR, unlike scene.objects' ObjectDict
-    # -- a different, separate contract explicitly deferred to a follow-up
-    # (see docs/limitations.md); casts below bridge that untyped boundary
-    # for this purely cosmetic CLI printing, not a scene/export contract.
+    # The report stays a plain JSON-shaped dict; casts bridge that boundary
+    # for this purely cosmetic printing.
     print(f"Comparing {report['sourceA']} vs {report['sourceB']}")
-    print(f"  A: {report['digestA']}  backend={report['backendA']}")
-    print(f"  B: {report['digestB']}  backend={report['backendB']}")
+    print(f"  A: {report['digestA']}")
+    print(f"  B: {report['digestB']}")
     s = cast(dict, report["summary"])
     print(
         f"Added: {s['added']}  Removed: {s['removed']}  Changed: {s['changed']}  "
-        f"Ambiguous: {s['ambiguous']}  Unchanged: {s['unchanged']}"
+        f"Ambiguous: {s['ambiguous']}  Uncomparable: {s['uncomparable']}  "
+        f"Unchanged: {s['unchanged']}"
     )
     _print_bucket("Added", cast(list, report["added"]), lambda o: cast(dict, o)["path"])
     _print_bucket(
@@ -368,7 +498,9 @@ def print_summary(report: dict[str, object]) -> None:
         lambda o: (
             f"{cast(dict, o)['semanticPath']}: "
             + ", ".join(
-                k for k in cast(dict, o) if k not in {"pathA", "pathB", "semanticPath"}
+                k
+                for k in cast(dict, o)
+                if k not in {"pathA", "pathB", "semanticPath", "incomplete"}
             )
         ),
     )
@@ -380,13 +512,33 @@ def print_summary(report: dict[str, object]) -> None:
             f"{len(cast(dict, o)['pathsB'])} in B"
         ),
     )
+    _print_bucket(
+        "Uncomparable",
+        cast(list, report["uncomparable"]),
+        lambda o: f"{cast(dict, o)['semanticPath']}: {cast(dict, o)['reasons'][0]}",
+    )
     _print_bucket("Limitations", cast(list, report["limitations"]), lambda item: item)
+    differences = s["added"] or s["removed"] or s["changed"] or s["ambiguous"]
+    if not differences:
+        print("No differences in the compared fields.")
+    if not report["complete"]:
+        reasons = []
+        if s["ambiguous"]:
+            reasons.append(f"{s['ambiguous']} ambiguous group(s) were not paired")
+        if s["uncomparable"] or any(
+            "incomplete" in cast(dict, o) for o in cast(list, report["changed"])
+        ):
+            reasons.append("some fields could not be compared")
+        print(f"Comparison incomplete: {'; '.join(reasons)} (see the report).")
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="gdml-inspector --diff",
-        description="Compare two GDML files and report added/removed/changed placements.",
+        description=(
+            "Compare two GDML files by their parsed structure and report added, "
+            "removed, changed, ambiguous and uncomparable placements."
+        ),
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -394,22 +546,42 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("gdml_a", type=Path, metavar="A.gdml")
     parser.add_argument("gdml_b", type=Path, metavar="B.gdml")
     parser.add_argument(
-        "--backend", choices=["auto", "python", "pyg4ometry"], default="auto"
-    )
-    parser.add_argument(
         "--tolerance",
         type=float,
         default=DEFAULT_TOLERANCE,
-        help="Maximum absolute difference (mm or rad) treated as unchanged",
+        help="Largest length difference (mm) treated as unchanged; also the "
+        "angle tolerance unless --angle-tolerance is given",
     )
-    parser.add_argument("--max-objects", type=int, default=1_000_000)
-    parser.add_argument("--max-vertices", type=int, default=50_000_000)
+    parser.add_argument(
+        "--angle-tolerance",
+        type=float,
+        default=None,
+        help="Largest angle difference (rad) treated as unchanged, and the "
+        "largest change of a normalized orientation entry",
+    )
+    parser.add_argument(
+        "--relative-tolerance",
+        type=float,
+        default=DEFAULT_RELATIVE_TOLERANCE,
+        help="Largest relative difference of dimensionless and material "
+        "quantities and of scale treated as unchanged",
+    )
     parser.add_argument(
         "--report",
         type=Path,
         default=None,
         help="Write the full structured comparison as JSON to this path",
     )
+    # Accepted for compatibility: the comparison no longer meshes anything,
+    # so neither the tessellation backend nor the export budgets apply.
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "python", "pyg4ometry"],
+        default="auto",
+        help="Ignored; the comparison does not mesh solids",
+    )
+    parser.add_argument("--max-objects", type=int, default=None, help="Ignored")
+    parser.add_argument("--max-vertices", type=int, default=None, help="Ignored")
     return parser.parse_args(argv)
 
 
@@ -420,38 +592,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"GDML file {label} not found: {path}", file=sys.stderr)
             return 2
 
-    builder_cls: type[DiffGDMLSceneBuilder] | type[DiffPyg4ometrySceneBuilder] = (
-        DiffGDMLSceneBuilder
+    report = build_report(
+        build_model(args.gdml_a),
+        build_model(args.gdml_b),
+        tolerance=args.tolerance,
+        angle_tolerance=args.angle_tolerance,
+        relative_tolerance=args.relative_tolerance,
     )
-    if args.backend in {"auto", "pyg4ometry"}:
-        try:
-            import pyg4ometry  # noqa: F401
-
-            builder_cls = DiffPyg4ometrySceneBuilder
-            print("Using pyg4ometry backend for solid tessellation.")
-        except ModuleNotFoundError:
-            if args.backend == "pyg4ometry":
-                print(
-                    "pyg4ometry is not installed in this Python environment. "
-                    "Install it or rerun with --backend python.",
-                    file=sys.stderr,
-                )
-                return 3
-            print("pyg4ometry not installed; using pure-Python backend.")
-
-    def build(path: Path) -> DiffSceneDict:
-        return builder_cls(
-            path,
-            quality="fast",
-            include_containers=True,
-            include_world=True,
-            max_objects=args.max_objects,
-            max_vertices=args.max_vertices,
-        ).build()
-
-    scene_a = build(args.gdml_a)
-    scene_b = build(args.gdml_b)
-    report = build_report(args.gdml_a, args.gdml_b, scene_a, scene_b, args.tolerance)
     print_summary(report)
 
     if args.report is not None:

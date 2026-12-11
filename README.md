@@ -80,10 +80,11 @@ Lazy loading reduces browser work; Python still builds the export before serving
 gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
 ```
 
-Reports added, removed and changed placements, including material references,
-solid parameters and transforms. Comparison currently produces text and JSON;
-visual side-by-side comparison is planned. It does not compare every GDML
-construct: read the [comparison limits](docs/limitations.md#geometry-comparison)
+Reports added, removed, changed, ambiguous and uncomparable placements, from the
+parsed structure rather than from meshes: solid parameters including nested
+sections and Boolean operands, material density and composition, and transforms.
+Comparison currently produces text and JSON; visual side-by-side comparison is
+planned. Read the [comparison limits](docs/limitations.md#geometry-comparison)
 before interpreting a result with no differences.
 
 ### Export to glTF/GLB
