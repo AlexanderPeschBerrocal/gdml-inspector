@@ -1,8 +1,8 @@
 # Feature roadmap
 
-The [README capability table](../../README.md#existing-capabilities) describes
+The [user-guide capability table](../user-guide.md#existing-capabilities) describes
 the current viewers. This index distinguishes completed work from remaining
-scope as of 2026-12-04. The adjacent Markdown files are historical copies of
+scope as of 2026-12-09. The adjacent Markdown files are historical copies of
 the original proposals, not descriptions of the current implementation; the
 linked GitHub issues retain their discussion and acceptance criteria.
 
@@ -35,7 +35,8 @@ compatibility policy.
 
 ## Remaining work
 
-- [#9: Geometry comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9): semantic JSON/text reports exist; synchronised comparison views remain.
+- [#9: Geometry comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9): semantic JSON/text reports exist with the coverage limits documented in [limitations](../limitations.md#geometry-comparison). Focused follow-ups are [#86: Visual comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/86), reusing [#85: Linked cameras](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/85), and [#88: Complete semantic comparison independently of meshing](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/88).
+- [#83: Solid fidelity](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/83): the Python backend now meshes nine primitive types; broader solid/Boolean reliability remains. [#87: Placement coverage and completeness](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/87) covers unsupported daughter/definition constructs and explicit reporting of omitted, approximated and truncated geometry. These are follow-ups to the completed foundational parsing work in #1, not claims of full GDML conformance.
 - [#12: ROOT Explorer integration](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12): the public geometry API exists; the consumer adapter and shared parity fixtures remain cross-repository work.
 - [#13: Material overlays](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13): an external-data interface remains planned. Material computation stays in DRIFT or separate tools.
 - [#19: Documentation site](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/19): the contributor guide exists; a navigable site and documentation build checks remain.

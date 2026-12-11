@@ -1,21 +1,29 @@
 # Benchmarks and stress testing
 
-Issue #7 asks for numbers before optimisation, so this repository ships a
-redistributable stress generator and a benchmark runner instead of committing
-large detector files. Both live in `benchmarks/` (not in the installed wheel).
+[Documentation index](README.md) · [Resource limits](limitations.md#rendering-and-size-limits)
+
+The repository includes a redistributable stress generator and benchmark runner
+in `benchmarks/` (not the installed wheel). Use them to measure a particular
+checkout and machine; the tables below preserve historical runs, not current
+performance guarantees.
 
 ## Running
 
+Set up the [development environment](contributing.md#development-setup) first.
+Browser runs need Chromium installed; `--backend pyg4ometry` also needs that extra.
+
 ```bash
 # Synthetic scenes (generated on the fly; nothing is committed)
-python benchmarks/run_benchmarks.py --sizes small medium nested large
+uv run --no-sync python benchmarks/run_benchmarks.py --sizes small medium nested large
 
 # Real detector files, with browser measurements (needs the browser group)
-python benchmarks/run_benchmarks.py --gdml detector.gdml --browser --backend pyg4ometry
+uv run --no-sync python benchmarks/run_benchmarks.py --gdml detector.gdml --browser --backend pyg4ometry
 
 # Just generate a scene to export by hand
-python benchmarks/stress_gdml.py stress.gdml --placements 20000 --logical 100 [--single-layer]
+uv run --no-sync python benchmarks/stress_gdml.py stress.gdml --placements 20000 --logical 100
 ```
+
+Add `--single-layer` to generate one layer.
 
 `stress_gdml.py` writes a deterministic GDML file: `--placements` objects
 sharing `--logical` distinct logical volumes (so repetition is
@@ -43,13 +51,21 @@ load before it is recorded as "did not load".
 | JS heap (MiB) | browser: `performance.memory.usedJSHeapSize` after loading (approximate) |
 | est. GPU (MiB) | lazy: layout-aware buffer estimate. Current baked chunks use 22 B/vertex; instanced chunks use 13 B/unique mesh vertex plus 53 B/instance. Active appearance overrides add 4 B/instance. |
 
-## Baseline
+## Historical measurements
 
-The baseline below predates instancing: its lazy rows are what `--instancing off`
-produces today.
+The following tables come from several stages of development. Their original
+run dates and exact commit IDs were not recorded here; feature-stage descriptions
+are the available provenance. The documentation revision date is not a measurement
+date. No numbers have been remeasured during this documentation cleanup.
 
-Its GPU estimates also predate feature-edge masks; see the measurement below for
-the current overhead.
+Current code includes instancing, metadata sharding, incremental chunk spilling,
+compact placement records and feature-edge masks. Each table below describes the
+stage it measured. Do not combine them into one current baseline.
+
+### Before instancing
+
+These runs predate instancing, metadata sharding and feature-edge masks. Turning
+instancing off today does not reproduce all of those historical conditions.
 
 Measured on one Linux machine (64 cores, 124 GB RAM, Python 3.12.16), exports
 with `--quality fast`, browser metrics from headless Chromium using **software
@@ -85,10 +101,10 @@ Lazy exports, `--quality fast`, same machine and software WebGL as above.
 | COCOA, pyg4ometry backend (4.4 million vertices) | off | 91.5 | 83.6 | 87.6 | 12.8 |
 | COCOA, pyg4ometry backend | auto | 11.2 | 3.3 | 3.2 | 3.5 |
 
-(chunk bytes = output minus `placements.json`: 11.4 MiB for the synthetic scene,
-7.9 MiB for COCOA.) Instancing shrinks the real detector's chunks about 25-fold
-and its GPU buffers about 27-fold; what remains is `placements.json`, which now
-dominates the output and is the next thing to split (slice 4). Frame rates on
+(The metadata then occupied 11.4 MiB for the synthetic scene and 7.9 MiB for
+COCOA; total output also includes the HTML shell.) Instancing shrinks the real detector's chunks about 25-fold
+and its GPU buffers about 27-fold; the monolithic `placements.json` dominated the remaining output at that stage.
+The later metadata-sharding measurements below document the next improvement. Frame rates on
 software WebGL were no better (the synthetic scene went from 3 to 1 frames per
 second): software rasterisation pays for the extra matrix work per vertex, so a
 real GPU measurement is still needed before claiming a rendering speed-up.
@@ -117,7 +133,7 @@ instancing; peak RSS and time stayed within run-to-run noise.
 ### Effect of splitting the placements metadata
 
 The single `placements.json` became a compact index plus per-chunk detail shards
-(see `docs/limitations.md`). Same machine, `--quality fast`:
+(see [placement metadata](export-formats.md#placement-metadata)). Same machine, `--quality fast`:
 
 | scene | single file | index | shards (all) | a first pick fetches |
 | --- | ---: | ---: | ---: | --- |
@@ -162,27 +178,27 @@ output went to a network disk. The parsed GDML tree (about 1.4 KB per placement)
 now the largest single cost; replacing ElementTree with a streaming parse is not
 done.
 
-### What the baseline shows
+## Interpreting the historical results
 
-- **Repeated placements duplicate their triangles.** The 20,000-placement scenes
-  share 100 logical volumes yet write 2.1 million vertices (about 43 MiB of lazy
-  chunks); with one stored mesh per logical volume the geometry would be about
-  200 times smaller. This is the case for instancing (slice 3 of #7).
-- **Export memory grows with the whole scene.** Peak RSS scales roughly linearly
-  with placements (lazy: 185 MiB at 20,000, 786 MiB at 100,000; standalone 738 MiB
-  and 3.6 GiB) because every mesh is built in memory before anything is written
-  (streaming preprocessing, slice 4).
-- **The single-file export stops being usable around 10^5 placements.** The
-  100,000-placement standalone page (515 MiB of HTML) did not load within 150 s;
-  the lazy export of the same scene loads in about 80 s on software WebGL,
-  with an initial transfer of 0.3 MiB.
-- **`placements.json` was not small** (this baseline predates the split): about
-  600 bytes per placement, 11 MiB at 20,000 and 58 MiB at 100,000. See the next
-  section for what splitting it did.
-- **Initial transfer is tiny** (0.1 to 0.4 MiB) in every lazy scenario because the
-  default layers are small; loading everything transfers the whole output.
-- The pyg4ometry backend gives the real detector about 6.6 times the vertices of
-  the Python backend (4.4 million against 0.66 million), which dominates its cost.
+- The pre-instancing runs duplicated triangles for repeated placements; later
+  instancing measurements show the reduction in stored geometry and GPU buffers.
+  This is not a measured hardware-GPU frame-rate improvement.
+- Chunk spilling and compact placement records reduced export memory in the
+  recorded cases. XML and placement metadata still grow with scene size; the
+  open-array budget is not a total-memory cap.
+- One historical 100,000-placement standalone page (515 MiB HTML) failed to load
+  within 150 seconds on software WebGL. This is a result for that fixture and
+  environment, not a universal placement-count limit.
+- Metadata sharding reduced the transfer needed for first inspection. The entire
+  index is still loaded, and loading all geometry still transfers all its chunks.
+- Backend tessellation changed vertex counts substantially for the recorded COCOA
+  input. Compare fidelity, settings and backend versions alongside timings.
 
-Results from other machines should be added next to these with their hardware
-named, not mixed into them.
+## Recording a new measurement
+
+Record the run date, exact Git commit, tool/backend versions, OS/CPU/RAM,
+GPU/renderer, input identity, command/options and repeat count. Save raw results
+with `--json FILE`; use `--repeat N` for repeated export measurements. Distinguish
+local from network storage and software from hardware rendering. Report changed
+settings explicitly and compare like-for-like runs. Keep results from different
+machines separate rather than replacing their labels or implying a single speed.

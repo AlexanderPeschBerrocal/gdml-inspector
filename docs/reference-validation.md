@@ -1,5 +1,7 @@
 # Reference validation against ROOT's TGeo GDML importer
 
+[Documentation index](README.md) · [Testing](testing.md) · [Fidelity limits](limitations.md)
+
 This documents a one-time, manual comparison of gdml-inspector's placement
 conventions against an independent GDML reader, as called for by
 [#1](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/1)'s
