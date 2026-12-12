@@ -225,7 +225,7 @@ def test_dimension_only_change_reports_just_the_changed_parameter(write_gdml):
     report = _report(path_a, path_b)
     (entry,) = report["changed"]
     assert _only_changed_aspects(entry) == {"dimensions"}
-    assert entry["dimensions"] == {"y": {"from": 4.0, "to": 5.0}}
+    assert entry["dimensions"] == {"y": {"from": 4.0, "to": 5.0, "unit": "mm"}}
 
 
 def test_material_only_change_is_classified_as_material(write_gdml):
@@ -236,7 +236,7 @@ def test_material_only_change_is_classified_as_material(write_gdml):
     assert _only_changed_aspects(entry) == {"material"}
     material = entry["material"]
     assert (material["from"], material["to"]) == ("G4_Si", "Galactic")
-    assert material["properties"]["D"] == {"from": 2.33, "to": 1e-25}
+    assert material["properties"]["D"] == {"from": 2.33, "to": 1e-25, "unit": "g/cm3"}
 
 
 def test_solid_type_change_is_reported_without_a_dimension_comparison(write_gdml):
@@ -457,21 +457,23 @@ def test_changed_zplane_is_reported_by_its_nested_key(write_gdml):
     path_a = _placed_leaf_gdml(write_gdml, solid=POLYCONE.format(r=4))
     path_b = _placed_leaf_gdml(write_gdml, solid=POLYCONE.format(r=4.5))
     (entry,) = _report(path_a, path_b)["changed"]
-    assert entry["dimensions"] == {"zplane[1].rmax": {"from": 4.0, "to": 4.5}}
+    assert entry["dimensions"] == {
+        "zplane[1].rmax": {"from": 4.0, "to": 4.5, "unit": "mm"}
+    }
 
 
 def test_changed_boolean_operand_dimension_is_reported(write_gdml):
     path_a = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0))
     path_b = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1.5, px=0))
     (entry,) = _report(path_a, path_b)["changed"]
-    assert entry["dimensions"] == {"second.x": {"from": 1.0, "to": 1.5}}
+    assert entry["dimensions"] == {"second.x": {"from": 1.0, "to": 1.5, "unit": "mm"}}
 
 
 def test_changed_boolean_operand_transform_is_reported(write_gdml):
     path_a = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0))
     path_b = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0.5))
     (entry,) = _report(path_a, path_b)["changed"]
-    assert entry["dimensions"] == {"position.x": {"from": 0.0, "to": 0.5}}
+    assert entry["dimensions"] == {"position.x": {"from": 0.0, "to": 0.5, "unit": "mm"}}
 
 
 def test_boolean_operand_named_transform_is_resolved(write_gdml):
@@ -512,7 +514,7 @@ def test_same_named_material_with_changed_density_is_reported(write_gdml):
     assert entry["material"] == {
         "from": "Water",
         "to": "Water",
-        "properties": {"D": {"from": 1.0, "to": 1.1}},
+        "properties": {"D": {"from": 1.0, "to": 1.1, "unit": "g/cm3"}},
     }
 
 
@@ -580,7 +582,7 @@ def test_unsupported_solid_is_still_compared(write_gdml):
     path_b = _placed_leaf_gdml(write_gdml, solid=sphere.format(r=3))
     report = _report(path_a, path_b)
     (entry,) = report["changed"]
-    assert entry["dimensions"] == {"rmax": {"from": 2.0, "to": 3.0}}
+    assert entry["dimensions"] == {"rmax": {"from": 2.0, "to": 3.0, "unit": "mm"}}
 
 
 def test_unsupported_placement_addition_is_reported(write_gdml):
