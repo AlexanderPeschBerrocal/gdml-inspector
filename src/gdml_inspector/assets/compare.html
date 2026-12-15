@@ -75,6 +75,7 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
 <header>
   <h1>Compare geometries</h1>
   <label><input type="checkbox" id="linkCameras" checked> Link cameras</label>
+  <label><input type="checkbox" id="linkClipping" checked> Link clipping</label>
   <label><input type="checkbox" id="highlightChanges" checked> Highlight changes</label>
   <label><input type="checkbox" id="hideUnchanged"> Hide unchanged</label>
   <label><input type="checkbox" id="showControls"> Show controls</label>
@@ -86,7 +87,7 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
     <span><span class="swatch" style="background:var(--uncomparable)"></span>uncomparable</span>
     <span><span class="swatch unchanged"></span>unchanged</span>
   </span>
-  <span class="hint" id="linkHint">Navigating either pane moves both.</span>
+  <span class="hint" id="linkHint">Navigating either pane moves both. Clipping applies to both.</span>
 </header>
 <main>
   <aside>
@@ -116,7 +117,9 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
 // 'gdml-inspector:set-camera' without reporting it back, so forwarding every
 // report to the other pane cannot loop. The page also sends status colours
 // ('colors'), selections ('select-paths') and framing ('frame-box'); a pane
-// reports clicks on its geometry ('picked').
+// reports clicks on its geometry ('picked'). Clipping edits work like the
+// camera: a pane reports them ('clipping') and adopts one sent with
+// 'set-clipping' without reporting it back.
 const PANES = __PANES__;
 const REPORT = __REPORT__;
 const CHANGES = __CHANGES__;
@@ -134,6 +137,7 @@ const frames = {a: document.getElementById('paneA'), b: document.getElementById(
 const sections = {a: document.getElementById('paneSectionA'), b: document.getElementById('paneSectionB')};
 const notes = {a: document.getElementById('noteA'), b: document.getElementById('noteB')};
 const link = document.getElementById('linkCameras');
+const linkClipping = document.getElementById('linkClipping');
 const highlightChanges = document.getElementById('highlightChanges');
 const hideUnchanged = document.getElementById('hideUnchanged');
 const showControls = document.getElementById('showControls');
@@ -141,6 +145,8 @@ const hint = document.getElementById('linkHint');
 // The latest camera each pane reported; null until its viewer is running.
 const latest = {a: null, b: null};
 let active = 'a';
+// The pane whose clipping was edited last and its state; null until an edit.
+let lastClip = null;
 let selected = null;
 
 function other(key) { return key === 'a' ? 'b' : 'a'; }
@@ -160,7 +166,12 @@ function align() {
   if (latest.a && latest.b) send(other(active), latest[active]);
 }
 function updateHint() {
-  hint.textContent = link.checked ? 'Navigating either pane moves both.' : 'Panes navigate independently.';
+  hint.textContent = (link.checked ? 'Navigating either pane moves both.' : 'Panes navigate independently.')
+    + (linkClipping.checked ? ' Clipping applies to both.' : ' Clipping is per pane.');
+}
+// Linking clipping copies the state of the pane edited last to the other.
+function alignClipping() {
+  if (lastClip) post(other(lastClip.key), {type: 'gdml-inspector:set-clipping', clipping: lastClip.clipping});
 }
 
 // --- Status colours in the panes -----------------------------------------
@@ -358,6 +369,11 @@ window.addEventListener('message', event => {
     }
     return;
   }
+  if (data.type === 'gdml-inspector:clipping') {
+    lastClip = {key, clipping: data.clipping};
+    if (linkClipping.checked) alignClipping();
+    return;
+  }
   if (data.type !== 'gdml-inspector:camera') return;
   const first = latest[key] === null;
   latest[key] = data.camera;
@@ -372,6 +388,7 @@ window.addEventListener('blur', () => setTimeout(() => {
   else if (document.activeElement === frames.b) setActive('b');
 }));
 link.addEventListener('change', () => { updateHint(); if (link.checked) align(); });
+linkClipping.addEventListener('change', () => { updateHint(); if (linkClipping.checked) alignClipping(); });
 showControls.addEventListener('change', () => { sendControls('a'); sendControls('b'); });
 // Hiding unchanged placements needs the status colours, so each toggle keeps
 // the other consistent.

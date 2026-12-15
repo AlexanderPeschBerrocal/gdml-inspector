@@ -1,4 +1,5 @@
-"""The --compare page's linked cameras (#85), driven in headless Chromium.
+"""The --compare page's linked cameras (#85) and clipping (#86), driven in
+headless Chromium.
 
 Two small fixtures differ by one known placement change (pixel_b moved by
 40 mm), so the panes start with different bounds and so different default
@@ -177,3 +178,121 @@ def test_controls_start_hidden_and_can_be_shown(compare_page):
     settle(page)
     for key in ("a", "b"):
         assert pane(page, key).is_visible("aside")
+
+
+def clipping(page, key):
+    return pane(page, key).evaluate("JSON.stringify(getClipState())")
+
+
+def enabled_clips(page, key):
+    state = json.loads(clipping(page, key))
+    planes = {p["id"]: p.get("value") for p in state["planes"] if p["enabled"]}
+    return planes, state["phi"]["enabled"]
+
+
+def count_clip_reports(page):
+    page.evaluate(
+        """() => { window.clipReports = 0;
+        window.addEventListener('message', e => {
+          if (e.data && e.data.type === 'gdml-inspector:clipping') window.clipReports++;
+        }); }"""
+    )
+
+
+@pytest.mark.parametrize("source,target", [("a", "b"), ("b", "a")])
+def test_clipping_edits_apply_to_both_panes(compare_page, source, target):
+    page = compare_page
+    assert page.is_checked("#linkClipping")
+    page.check("#showControls")
+    settle(page)
+    pane(page, source).click("#clipPresetTransverse")
+    settle(page)
+    planes, _ = enabled_clips(page, target)
+    assert list(planes) == ["z-min"]
+    assert clipping(page, target) == clipping(page, source)
+    # The adopted state shows in the target pane's own controls.
+    assert pane(page, target).is_checked("#clipPlane-z-min-enabled")
+    pane(page, source).fill("#clipPlane-z-min-number", "12.5")
+    pane(page, source).check("#clipPhiEnabled")
+    settle(page)
+    planes, phi = enabled_clips(page, target)
+    assert planes == {"z-min": 12.5} and phi
+    assert clipping(page, target) == clipping(page, source)
+
+
+def test_linked_clipping_does_not_echo(compare_page):
+    page = compare_page
+    count_clip_reports(page)
+    pane(page, "a").evaluate(
+        "setClipState({planes: [{id: 'x-max', enabled: true, value: 0}]})"
+    )
+    for _ in range(3):
+        settle(page)
+    # Only A's edit is reported: B adopts it silently.
+    assert page.evaluate("window.clipReports") == 1
+    assert enabled_clips(page, "b") == ({"x-max": 0}, False)
+
+
+def test_clipping_link_is_independent_of_the_camera_link(compare_page):
+    page = compare_page
+    page.uncheck("#linkCameras")
+    pane(page, "b").evaluate("setClipState({phi: {enabled: true}})")
+    settle(page)
+    assert enabled_clips(page, "a") == ({}, True)
+    page.check("#linkCameras")
+    page.uncheck("#linkClipping")
+    settle(page)
+    drag(page, "a", 50, 0)
+    assert camera(page, "a") == camera(page, "b")
+    pane(page, "a").evaluate("setClipState({})")
+    settle(page)
+    assert enabled_clips(page, "a") == ({}, False)
+    assert enabled_clips(page, "b") == ({}, True)
+
+
+def test_relinking_clipping_copies_the_last_edited_pane(compare_page):
+    page = compare_page
+    page.uncheck("#linkClipping")
+    pane(page, "b").evaluate(
+        "setClipState({planes: [{id: 'y-min', enabled: true, value: -3}]})"
+    )
+    pane(page, "a").evaluate(
+        "setClipState({planes: [{id: 'z-max', enabled: true, value: 7}]})"
+    )
+    settle(page)
+    assert enabled_clips(page, "b") == ({"y-min": -3}, False)
+    # Navigating B makes it the active pane, but A was clipped last.
+    drag(page, "b", 30, 0)
+    page.check("#linkClipping")
+    settle(page)
+    assert enabled_clips(page, "b") == ({"z-max": 7}, False)
+    assert clipping(page, "a") == clipping(page, "b")
+
+
+# Renders one frame and counts the pixels that differ from the clear colour.
+DRAWN_PIXELS_JS = """() => {
+  render();
+  const w = canvas.width, h = canvas.height;
+  const buf = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+  let drawn = 0;
+  for (let i = 0; i < buf.length; i += 4) {
+    if (Math.abs(buf[i] - buf[0]) + Math.abs(buf[i + 1] - buf[1]) + Math.abs(buf[i + 2] - buf[2]) > 9) drawn++;
+  }
+  return drawn;
+}"""
+
+
+def test_linked_clipping_reaches_the_gpu_output(compare_page):
+    """A cut made in pane A at x <= 0 removes pixel_b (at x = 90) from pane
+    B's drawing and keeps pixel_a (at x = -50)."""
+    page = compare_page
+    page.uncheck("#highlightChanges")  # opaque material colours
+    settle(page)
+    before = pane(page, "b").evaluate(DRAWN_PIXELS_JS)
+    pane(page, "a").evaluate(
+        "setClipState({planes: [{id: 'x-max', enabled: true, value: 0}]})"
+    )
+    settle(page)
+    after = pane(page, "b").evaluate(DRAWN_PIXELS_JS)
+    assert 0 < after < 0.9 * before

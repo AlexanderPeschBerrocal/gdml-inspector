@@ -339,10 +339,25 @@ document.getElementById('downloadDiagnostics').onclick = () => {
 // Shared clipping state (see assets/clipping.js); every fragment shader
 // below, including the picking pass, applies it through clipDiscard().
 let clipData = null;
+// Clipping link for the comparison page (#86), like the camera link below:
+// inside a frame, every edit is reported to the parent as
+// 'gdml-inspector:clipping' and a state the parent sends is adopted without
+// being reported back. Null while the panel is built, so the initial state
+// is not reported as an edit.
+let lastLinkedClip = null;
+function reportLinkedClip() {
+  if (window.parent === window || lastLinkedClip === null) return;
+  const state = getClipState();
+  const text = JSON.stringify(state);
+  if (text === lastLinkedClip) return;
+  lastLinkedClip = text;
+  window.parent.postMessage({type: 'gdml-inspector:clipping', clipping: state}, '*');
+}
 buildClipPanel(document.getElementById('clipPanel'), {
   bbox: SCENE.meta.bbox,
-  onChange: data => { clipData = data; },
+  onChange: data => { clipData = data; reportLinkedClip(); },
 });
+lastLinkedClip = JSON.stringify(getClipState());
 
 function shader(type, src) {
   const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
@@ -707,6 +722,11 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
     return;
   }
   if (data.type === 'gdml-inspector:frame-box') { frameBox(data.box); return; }
+  if (data.type === 'gdml-inspector:set-clipping') {
+    lastLinkedClip = JSON.stringify(sanitizeClipState(data.clipping, SCENE.meta.bbox));
+    setClipState(data.clipping);
+    return;
+  }
   if (data.type !== 'gdml-inspector:set-camera') return;
   const c = data.camera;
   yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.panX; panY = c.panY;
