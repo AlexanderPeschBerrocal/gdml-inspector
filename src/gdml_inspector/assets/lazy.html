@@ -43,6 +43,7 @@ h2 { font-size: 13px; margin: 16px 0 7px; color: var(--accent); text-transform: 
 .camera-actions button { font-size: 11px; padding: 5px 2px; }
 .axis-key { display: flex; gap: 10px; margin: 5px 0; font-size: 12px; font-weight: 700; }
 .axis-x { color: #ef4444; }
+.eta-label { color: #a855f7; font-size: 12px; }
 .axis-y { color: #22c55e; }
 .axis-z { color: #3b82f6; }
 .axis-label { position: absolute; display: none; pointer-events: none; font-size: 13px; font-weight: 800; transform: translate(-50%, -50%); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg); }
@@ -158,6 +159,9 @@ input[type=range] { width: 100%; }
     <label><input id="coordinateAxes" type="checkbox" checked> Coordinate axes</label>
   </div>
   <div class="row">
+    <label title="Lines of constant pseudorapidity from the origin, in the r-z plane facing the camera"><input id="etaLines" type="checkbox"> η lines</label>
+  </div>
+  <div class="row">
     <label><input id="wireframe" type="checkbox"> Wireframe overlay</label>
   </div>
   <div class="row">
@@ -215,12 +219,14 @@ input[type=range] { width: 100%; }
   <span id="axisLabelX" class="axis-label axis-x">X</span>
   <span id="axisLabelY" class="axis-label axis-y">Y</span>
   <span id="axisLabelZ" class="axis-label axis-z">Z</span>
+  <div id="etaLabels"></div>
   <div id="scaleBar" aria-label="Length scale"><div id="scaleBarLine"></div><span id="scaleBarLabel"></span></div>
   <div id="overlay">Drag: rotate · Shift+drag: pan · Wheel: zoom</div>
 </main>
 <script>
 __CLIPPING_JS__
 __CAMERA_JS__
+__ETA_JS__
 __SCREENSHOT_JS__
 __OIT_JS__
 __PICKING_JS__
@@ -872,6 +878,10 @@ const axisColors=new Uint8Array([
 ]);
 const axisPosBuffer=makeBuffer(axisPositions);
 const axisColorBuffer=makeBuffer(axisColors);
+const etaBox=etaEnvelope(bbox);
+const etaPosBuffer=makeBuffer(new Float32Array(ETA_VERTEX_COUNT*3));
+const etaColorBuffer=makeBuffer(new Uint8Array(ETA_VERTEX_COUNT*4).map((_v,i)=>ETA_RGBA[i%4]));
+let etaLabels=[];
 let yaw=-0.65,pitch=0.45,dist=radius*1.35,panX=0,panY=0,renderPending=false;
 let viewCenter=center.slice();
 let cameraUp=[0,1,0];
@@ -996,6 +1006,24 @@ function render() {
     gl.drawArrays(gl.LINES,0,6);
   }
   updateAxisLabels(mvp,axesEnabled);
+  const etaEnabled=document.getElementById('etaLines').checked;
+  if (etaEnabled) {
+    const eta=etaLines(mvp,etaBox);
+    etaLabels=eta.labels;
+    gl.disable(gl.DEPTH_TEST);
+    gl.uniform1f(locations.opacity,1);
+    uploadClip(gl,clipLoc,null);
+    gl.uniform1f(locations.selected,0);
+    gl.uniform1f(locations.wire,0); gl.uniform1f(locations.fill,1);
+    gl.disableVertexAttribArray(locations.bary); gl.vertexAttrib4f(locations.bary,0,0,0,1);
+    gl.bindBuffer(gl.ARRAY_BUFFER,etaPosBuffer); gl.bufferData(gl.ARRAY_BUFFER,eta.positions,gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(locations.pos); gl.vertexAttribPointer(locations.pos,3,gl.FLOAT,false,0,0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,etaColorBuffer); gl.enableVertexAttribArray(locations.color); gl.vertexAttribPointer(locations.color,4,gl.UNSIGNED_BYTE,true,0,0);
+    bindIdAttribute(gl,locations.id,null);
+    bindVisibilityAttribute(gl,locations.vis,null);
+    gl.drawArrays(gl.LINES,0,ETA_VERTEX_COUNT);
+  }
+  placeEtaLabels(document.getElementById('etaLabels'),etaLabels,mvp,canvas,etaEnabled);
   updateScaleBar();
   document.getElementById('fitSelection').disabled=selectedPath===null;
 }
@@ -1020,6 +1048,7 @@ document.getElementById('viewXZNeg').onclick=()=>setCamera(0,-Math.PI/2,[0,0,1])
 document.getElementById('viewYZPos').onclick=()=>setCamera(Math.PI/2,0,[0,0,1]);
 document.getElementById('viewYZNeg').onclick=()=>setCamera(-Math.PI/2,0,[0,0,1]);
 document.getElementById('coordinateAxes').addEventListener('change',requestRender);
+document.getElementById('etaLines').addEventListener('change',requestRender);
 document.getElementById('wireframe').addEventListener('change',requestRender);
 document.getElementById('wireframeMode').addEventListener('change',requestRender);
 document.getElementById('oit').addEventListener('change',requestRender);
@@ -1502,6 +1531,7 @@ function captureViewSections() {
       oit: document.getElementById('oit').checked,
       opacity: +document.getElementById('opacity').value,
       axes: document.getElementById('coordinateAxes').checked,
+      etaLines: document.getElementById('etaLines').checked,
       wireframe: document.getElementById('wireframe').checked,
       wireframeMode: document.getElementById('wireframeMode').value,
       theme: isDark() ? 'dark' : 'light',
@@ -1538,6 +1568,7 @@ async function applyViewSections(state, report) {
     if (d.oit !== undefined) input('oit').checked = d.oit && oit.supported;
     if (d.opacity !== undefined) { input('opacity').value = d.opacity; fire('opacity', 'input'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
+    if (d.etaLines !== undefined) { input('etaLines').checked = d.etaLines; fire('etaLines', 'change'); }
     if (d.releaseHidden !== undefined) input('releaseHidden').checked = d.releaseHidden;
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe && Boolean(derivativesExt); fire('wireframe', 'change'); }
     if (d.wireframeMode !== undefined) {
@@ -1661,6 +1692,8 @@ buildScreenshotPanel(document.getElementById('screenshotPanel'), {
   mvp: cameraMvp,
   axes: () => [['X',[axisLength,0,0],'#ef4444'],['Y',[0,axisLength,0],'#22c55e'],['Z',[0,0,axisLength],'#3b82f6']]
     .map(([text,point,color]) => ({text,point,color})),
+  labels: () => document.getElementById('etaLines').checked
+    ? etaLines(cameraMvp(),etaBox).labels.map(l => ({...l,color:ETA_COLOR})) : [],
   info() {
     const loaded=MANIFEST.chunks.filter(c => states[c.key].loaded && states[c.key].visible).length;
     const tool=MANIFEST.provenance && MANIFEST.provenance.tool;

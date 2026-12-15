@@ -58,7 +58,8 @@ input[type=checkbox] { width: auto; }
 #scaleBar { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; pointer-events: none; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; }
 #scaleBarLine { height: 0; border-top: 3px solid var(--text); border-left: 1px solid var(--text); border-right: 1px solid var(--text); box-sizing: content-box; min-width: 2px; }
 .axis-key { display: flex; gap: 10px; margin: 5px 0; font-size: 12px; font-weight: 700; }
-.axis-x { color: #ef4444; } .axis-y { color: #22c55e; } .axis-z { color: #3b82f6; }
+.axis-x { color: #ef4444; }
+.eta-label { color: #a855f7; font-size: 12px; } .axis-y { color: #22c55e; } .axis-z { color: #3b82f6; }
 .range-value { flex: 0 0 48px; text-align: right; font-variant-numeric: tabular-nums; }
 #hierarchyTree { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 4px; }
 .tree-row { display: flex; align-items: center; gap: 4px; padding: 2px; border-radius: 4px; font-size: 12px; }
@@ -119,6 +120,7 @@ input[type=checkbox] { width: auto; }
   <label><input id="wireframe" type="checkbox"> Wireframe overlay</label>
   <label>Wireframe edges<select id="wireframeMode"><option value="feature">Feature edges (30°)</option><option value="all">All triangle edges</option></select></label>
   <label><input id="coordinateAxes" type="checkbox" checked> Coordinate axes</label>
+  <label title="Lines of constant pseudorapidity from the origin, in the r-z plane facing the camera"><input id="etaLines" type="checkbox"> η lines</label>
   <div class="axis-key"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span></div>
   <label><input id="darkMode" type="checkbox"> Dark mode</label>
   <h2>Presentation</h2>
@@ -153,6 +155,7 @@ input[type=checkbox] { width: auto; }
   <span id="axisLabelX" class="axis-label axis-x">X</span>
   <span id="axisLabelY" class="axis-label axis-y">Y</span>
   <span id="axisLabelZ" class="axis-label axis-z">Z</span>
+  <div id="etaLabels"></div>
   <div id="scaleBar" aria-label="Length scale"><div id="scaleBarLine"></div><span id="scaleBarLabel"></span></div>
   <div id="hud">Drag rotate. Wheel zoom. Shift-drag pan. Click inspect.</div>
 </main>
@@ -160,6 +163,7 @@ input[type=checkbox] { width: auto; }
 <script>
 __CLIPPING_JS__
 __CAMERA_JS__
+__ETA_JS__
 __SCREENSHOT_JS__
 __OIT_JS__
 __PICKING_JS__
@@ -493,6 +497,12 @@ const axisPosBuf = makeBuffer(axisPositions, gl.STATIC_DRAW);
 const axisColBuf = makeBuffer(axisColors, gl.STATIC_DRAW);
 const axisVisBuf = makeBuffer(axisVisible, gl.STATIC_DRAW);
 const axisHighlightBuf = makeBuffer(new Float32Array(6), gl.STATIC_DRAW);
+const etaBox = etaEnvelope(bbox);
+const etaPosBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT * 3), gl.DYNAMIC_DRAW);
+const etaColBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT * 4).map((_v, i) => ETA_RGBA[i % 4] / 255), gl.STATIC_DRAW);
+const etaVisBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT).fill(1), gl.STATIC_DRAW);
+const etaHighlightBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT), gl.STATIC_DRAW);
+let etaLabels = [];
 let yaw = -0.65, pitch = 0.45, dist = radius * 1.35, panX = 0, panY = 0;
 let cameraUp = [0,1,0];
 // The camera always looks at viewCenter, not the fixed global center -- a
@@ -675,6 +685,20 @@ function drawFrame() {
     gl.drawArrays(gl.LINES, 0, axisPositions.length/3);
   }
   updateAxisLabels(mvp, axesEnabled);
+  const etaEnabled = document.getElementById('etaLines').checked;
+  if (etaEnabled) {
+    const eta = etaLines(mvp, etaBox);
+    etaLabels = eta.labels;
+    gl.bindBuffer(gl.ARRAY_BUFFER, etaPosBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, eta.positions);
+    setAttrib(locPos, etaPosBuf, 3);
+    setAttrib(locCol, etaColBuf, 4);
+    setAttrib(locVis, etaVisBuf, 1);
+    setAttrib(locHighlight, etaHighlightBuf, 1);
+    gl.uniform1f(uOpacity, 1.0);
+    uploadClip(gl, clipLoc, null);
+    gl.drawArrays(gl.LINES, 0, ETA_VERTEX_COUNT);
+  }
+  placeEtaLabels(document.getElementById('etaLabels'), etaLabels, mvp, canvas, etaEnabled);
   updateScaleBar();
 }
 // Camera link for the comparison page (--compare, issue #85). Inside a frame,
@@ -961,6 +985,7 @@ function captureViewSections() {
       wireframe: input('wireframe').checked,
       wireframeMode: input('wireframeMode').value,
       axes: input('coordinateAxes').checked,
+      etaLines: input('etaLines').checked,
       theme: document.body.classList.contains('dark') ? 'dark' : 'light',
     },
     appearance: appearance.state(),
@@ -988,6 +1013,7 @@ async function applyViewSections(state, report) {
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe; fire('wireframe', 'change'); }
     if (d.wireframeMode !== undefined) { input('wireframeMode').value = d.wireframeMode; fire('wireframeMode', 'change'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
+    if (d.etaLines !== undefined) { input('etaLines').checked = d.etaLines; fire('etaLines', 'change'); }
     if (d.theme !== undefined) { input('darkMode').checked = d.theme === 'dark'; fire('darkMode', 'change'); }
     if (d.background !== undefined) { presentation.set(d.background); presentationChanged(); }
     report.applied.push('display');
@@ -1075,6 +1101,8 @@ buildScreenshotPanel(document.getElementById('screenshotPanel'), {
   mvp: cameraMvp,
   axes: () => [['X', [axisLength, 0, 0], '#ef4444'], ['Y', [0, axisLength, 0], '#22c55e'], ['Z', [0, 0, axisLength], '#3b82f6']]
     .map(([text, point, color]) => ({text, point, color})),
+  labels: () => document.getElementById('etaLines').checked
+    ? etaLines(cameraMvp(), etaBox).labels.map(l => ({...l, color: ETA_COLOR})) : [],
   info() {
     const meta = SCENE.meta, tool = meta.provenance && meta.provenance.tool;
     const lines = [meta.sourceFile || (meta.source || '').split('/').pop(),

@@ -15,6 +15,8 @@
 //   camera()                      the camera state (camera.js)
 //   mvp()                         the model-view-projection matrix of that frame
 //   axes()                        [{text, point, color}] world-space axis ends
+//   labels()                      (optional) [{text, point, color}] labels drawn whatever
+//                                 the axes option, such as the eta lines' (eta.js)
 //   info()                        caption lines
 //   materials()                   (async) [{name, color}] to list in the legend
 //   dark()                        whether the current theme is dark
@@ -35,7 +37,7 @@ function drawPanel(ctx, x, y, w, h, fill) {
 
 // Draws the annotations onto `ctx` (an w x h canvas that holds the render).
 async function annotateScreenshot(ctx, w, h, hooks, options, light, materials) {
-  const drawn = {lines: [], legend: [], scaleBar: null};
+  const drawn = {lines: [], legend: [], scaleBar: null, labels: []};
   const font = Math.max(12, Math.min(40, Math.round(h / 55)));
   const pad = Math.round(font * 0.7);
   const ink = light ? '#e6edf7' : '#16202e';
@@ -43,10 +45,12 @@ async function annotateScreenshot(ctx, w, h, hooks, options, light, materials) {
   ctx.textBaseline = 'top';
   ctx.font = `${font}px system-ui, sans-serif`;
 
-  if (options.axes) {
+  const pointLabels = [...(options.axes ? hooks.axes() : []), ...(hooks.labels ? hooks.labels() : [])];
+  drawn.labels = pointLabels.map(l => l.text);
+  if (pointLabels.length) {
     const mvp = hooks.mvp();
     ctx.font = `bold ${font}px system-ui, sans-serif`;
-    for (const axis of hooks.axes()) {
+    for (const axis of pointLabels) {
       const p = axis.point;
       const tx = mvp[0] * p[0] + mvp[4] * p[1] + mvp[8] * p[2] + mvp[12];
       const ty = mvp[1] * p[0] + mvp[5] * p[1] + mvp[9] * p[2] + mvp[13];
@@ -157,7 +161,7 @@ async function captureScreenshot(hooks, options) {
   } finally {
     hooks.restore();
   }
-  // `lines`, `legend` and `scaleBar` describe exactly what was drawn, for tests and scripts.
+  // `lines`, `legend`, `scaleBar` and `labels` describe exactly what was drawn, for tests and scripts.
   return {canvas: out, width, height, ...drawn};
 }
 

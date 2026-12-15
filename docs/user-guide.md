@@ -47,6 +47,21 @@ switching projection keeps the camera orientation and target.
 - The scale bar is exact throughout an orthographic view. In perspective it is
   labelled **at the target** because nearer and farther surfaces have different scales.
 
+### Read pseudorapidity
+
+**η lines**, next to **Coordinate axes**, draws lines of constant pseudorapidity
+η = 0, ±1, ±2, ±3 and ±4 from the origin, at polar angle θ = 2·atan(e^−η) from
++z. They lie in the r–z plane facing the camera: the plane through the z axis
+and whichever screen direction lies more across the beam. Each η is drawn on
+both sides of the beam line and labelled on the side towards screen right or up.
+Use an XZ or YZ view for a flat r–z picture.
+
+Lines end on the detector envelope: the cylinder around z with the largest |x|
+or |y| and the largest |z| of the scene's bounding box. They start at the global
+origin, because GDML records no interaction point, and measure η from the GDML
+z axis. Clipping does not cut them. Saved views store the setting, and screenshots
+include the lines and their labels whenever they are on.
+
 ## Find and inspect a component
 
 Click a visible surface or select a hierarchy row. The placement inspector shows
@@ -111,7 +126,7 @@ Sliders and numeric inputs stay synchronized; positions use global mm.
 
 Cuts are **open and uncapped**. They remove surface fragments without filling
 cross-sections. Clipping affects surfaces, wireframe, highlight and picking,
-but not coordinate axes. Saved views retain the full clipping state.
+but not coordinate axes or η lines. Saved views retain the full clipping state.
 
 ## Change appearance
 
