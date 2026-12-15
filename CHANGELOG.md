@@ -93,8 +93,8 @@ process (issue #22) this now builds on top of this policy.
 - `--compare A.gdml B.gdml` writes one page with a standalone viewer for each
   file side by side (#85). A **Link cameras** toggle, on by default, keeps the
   cameras identical whichever pane is navigated; enabling it aligns the other
-  pane to the last navigated one. Clipping, filters, appearance and selection
-  stay independent per pane. The viewers' control panels start hidden behind
+  pane to the last navigated one. Filters, appearance and selection stay
+  independent per pane. The viewers' control panels start hidden behind
   a **Show controls** toggle.
 - The `--compare` page shows the semantic comparison of its two files (#86):
   sources and digests, counts, tolerances and limitations; a searchable,
@@ -105,6 +105,11 @@ process (issue #22) this now builds on top of this policy.
   side, frames old and new positions together, and marks a side without a
   counterpart. Clicking a placement selects its change. Changed values in the
   `--diff` report now carry their `unit`.
+- A **Link clipping** toggle on the `--compare` page, on by default (#86):
+  a clipping edit in either pane (wedge, planes, presets, reset) applies to
+  both, since both share the global detector frame. Turning it on copies the
+  clipping of the pane edited last to the other. It is independent of
+  **Link cameras**.
 
 - `eltube` (elliptical tube) in the Python backend, as used by COCOA's pixel
   support tube; `dx`, `dy` and `dz` are read unhalved like Geant4's reader.

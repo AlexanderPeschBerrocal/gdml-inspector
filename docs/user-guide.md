@@ -350,8 +350,16 @@ panning, zooming, axis views, *Fit* and the projection setting in either pane
 move both. Cameras are copied whole, including the target, so both panes look at
 the same region of the shared detector frame and a moved placement appears
 displaced between them. Turning the link on aligns the other pane to the pane you
-navigated last (outlined); turning it off leaves both where they are. Clipping,
-filters, appearance and selection stay independent.
+navigated last (outlined); turning it off leaves both where they are. Filters,
+appearance and selection stay independent.
+
+**Link clipping** (on by default) does the same for the clipping panel: a wedge,
+plane, preset or reset in either pane applies to both. Clipping positions are
+global coordinates in mm, so the same cut removes the same region of the
+detector frame in both files. Turning the link on copies the clipping of the
+pane edited last to the other; turning it off keeps both cuts as they are. The
+clipping link is independent of the camera link. Clipping is edited in a pane's
+control panel (**Show controls**).
 
 The page also runs the `--diff` comparison of the two files (it accepts the same
 `--tolerance`, `--angle-tolerance` and `--relative-tolerance`) and shows:
@@ -376,8 +384,7 @@ The page also runs the `--diff` comparison of the two files (it accepts the same
   its candidates on both sides without pairing them. Clicking a placement in a view
   selects its change in the list.
 
-There is no overlay mode (both geometries in one view) and clipping is not linked
-yet; both are open in #86.
+There is no overlay mode (both geometries in one view) yet; it is open in #86.
 
 ## Export to glTF/GLB
 
