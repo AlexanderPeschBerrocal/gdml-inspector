@@ -1,5 +1,15 @@
 name: Tests and distribution
-on: [push, pull_request]
+# Branch pushes are tested through their pull request, so each commit runs
+# once; main is tested after every merge. A newer push to the same pull
+# request cancels the run it replaces.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -41,10 +51,10 @@ jobs:
 
   browser:
     runs-on: ubuntu-latest
-    # The suite takes about 30 minutes on software WebGL (overlay included),
-    # and a slow runner has needed more than 40. Keep headroom for runner
-    # variance, with pytest still stopping at the first failure.
-    timeout-minutes: 60
+    # Run one at a time the suite takes 30-40 minutes on software WebGL;
+    # pytest-xdist spreads it over the runner's cores. The limit keeps
+    # headroom for a slow runner.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install the project uv version
@@ -62,7 +72,7 @@ jobs:
         # Headless Chromium falls back to software WebGL on a GPU-less
         # runner; the suite fails visibly if no WebGL context can be made.
         run: >-
-          uv run --no-sync pytest tests/test_*browser*.py -v --maxfail=1 --tb=short
+          uv run --no-sync pytest tests/test_*browser*.py -n auto -v --maxfail=1 --tb=short
           --screenshot only-on-failure --tracing retain-on-failure
           --output test-results
       - name: Upload failure screenshots, traces and browser logs

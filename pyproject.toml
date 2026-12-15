@@ -34,6 +34,9 @@ test = [
 browser = [
     "playwright>=1.47,<2",
     "pytest-playwright>=0.5,<1",
+    # Browser tests are page-load and software-WebGL bound; spreading them
+    # over workers is what keeps the suite's wall time manageable.
+    "pytest-xdist>=3.6,<4",
 ]
 lint = ["ruff==0.16.5"]
 typing = [
