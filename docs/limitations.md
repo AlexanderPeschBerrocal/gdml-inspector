@@ -113,9 +113,11 @@ list alone.
 
 `--compare` shows the comparison in two standalone viewers side by side. It does
 not use lazy exports, so each file must fit a standalone viewer's budget; the
-change list lists placements beyond the budget but cannot draw them. There is no
-overlay mode yet, and the change list shows at most 500
-matches at a time.
+change list lists placements beyond the budget but cannot draw them. The change
+list shows at most 500 matches at a time. The overlay draws a placement whose
+geometry is identical in both files once, as A's copy; an ambiguous or
+uncomparable placement is drawn from both files and may flicker where the two
+copies coincide.
 It compares the parsed structure, so unsupported or unmeshable solids, world and
 containers are all included and no budget applies. Remaining limits:
 

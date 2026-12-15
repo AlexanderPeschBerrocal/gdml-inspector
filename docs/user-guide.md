@@ -384,7 +384,26 @@ The page also runs the `--diff` comparison of the two files (it accepts the same
   its candidates on both sides without pairing them. Clicking a placement in a view
   selects its change in the list.
 
-There is no overlay mode (both geometries in one view) yet; it is open in #86.
+**View: Overlay** draws both geometries in one viewer instead of side by side.
+The overlay is built the first time it is shown, from the scenes the page already
+carries, so it adds nothing to the page size. In it:
+
+- Each placement is in the tree under a root per file, **A** and **B**, with
+  its path prefixed `A/` or `B/`.
+- Removed placements are red, added green. A changed placement is drawn twice:
+  its A version faint amber, its B version full amber. Ambiguous and
+  uncomparable placements are drawn from both files.
+- An unchanged placement is drawn once, as A's copy, so coinciding surfaces do
+  not flicker. **Show A** and **Show B** hide one file; with A hidden, B's own
+  unchanged placements are drawn instead.
+- **Highlight changes** and **Hide unchanged** work as in the panes. Without
+  highlighting both copies of a changed placement use material colours.
+- Selecting a change highlights both versions; clicking either selects it.
+- A solid name that the two files define differently appears as `name [B]` for
+  B's placements, so the inspector shows each file's own parameters.
+
+Switching views carries the camera of the view you leave to the views you switch
+to. Linked cameras and clipping include the overlay.
 
 ## Export to glTF/GLB
 
