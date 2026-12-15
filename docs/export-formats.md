@@ -101,7 +101,7 @@ The source digest and settings are provenance, not proof of geometry fidelity.
 `.view.json` uses a separate `format` discriminator and `version: 1`. It records:
 
 - Input name/digest/schema, camera target/orientation/distance/pan/up and projection.
-- Display state: global opacity, axes, wireframe mode, theme/background, fill,
+- Display state: global opacity, axes, η lines, wireframe mode, theme/background, fill,
   transparency and preset; appearance palettes and overrides.
 - Clipping, filters, selected/hidden/isolated placement paths, hierarchy search
   and expansion; lazy layer selections and unload-hidden preference.

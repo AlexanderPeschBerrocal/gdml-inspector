@@ -95,6 +95,10 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- An **η lines** toggle in both viewers draws lines of constant pseudorapidity
+  (η = 0, ±1, …, ±4) from the origin to the detector envelope, in the r–z plane
+  facing the camera, with labels (#98). Saved views store it as
+  `display.etaLines`, and screenshots include the lines and labels.
 - `--compare A.gdml B.gdml` writes one page with a standalone viewer for each
   file side by side (#85). A **Link cameras** toggle, on by default, keeps the
   cameras identical whichever pane is navigated; enabling it aligns the other
