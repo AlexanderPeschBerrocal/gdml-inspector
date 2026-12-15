@@ -12,6 +12,11 @@ control works unchanged and independently. The page adds:
 - The ``--diff`` report of the same two files: a searchable change list with
   before/after details, status colours in both panes, and selection that
   highlights and frames a change's placements on each side.
+- An overlay view: both geometries in one viewer (assets/overlay.js).
+
+The page carries each file's scene once, as JSON; the viewers read it from
+the page instead of embedding a copy, and the overlay is assembled from the
+same two scenes in the browser.
 """
 
 from __future__ import annotations
@@ -26,12 +31,13 @@ from typing import cast
 
 from . import __version__
 from . import geometry as base
-from ._assets import render_template
+from ._assets import read_asset, render_template
 from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
 from .geometry import QUALITY_SEGMENTS
+from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
 from .server import serve_file
-from .standalone import builder_class, embed_json, render_html
+from .standalone import builder_class, embed_json, render_viewer
 
 Box = list[float]
 
@@ -83,9 +89,22 @@ def change_items(
     return items
 
 
+# The --compare panes read their data from the page (compareInput in
+# compare.html), keyed by their frame's id.
+PANE_INPUT = "window.parent.compareInput(window.frameElement.id)"
+
+
+def pane_input(
+    scene: base.SceneDict,
+    hierarchy: list[HierarchyNodeDict],
+    solids: dict[str, base.SolidInfo],
+) -> dict[str, object]:
+    return {"scene": scene, "hierarchy": hierarchy, "solids": solids}
+
+
 def render_compare_page(
-    pane_a: str,
-    pane_b: str,
+    input_a: dict[str, object],
+    input_b: dict[str, object],
     label_a: str,
     label_b: str,
     report: dict[str, object],
@@ -110,7 +129,19 @@ def render_compare_page(
             "TITLE": html.escape(f"{label_a} vs {label_b}"),
             "LABEL_A": html.escape(label_a),
             "LABEL_B": html.escape(label_b),
-            "PANES": embed_json({"a": pane_a, "b": pane_b}),
+            "PANE_HTML": embed_json(
+                render_viewer(
+                    "comparison pane",
+                    f"{PANE_INPUT}.scene",
+                    f"{PANE_INPUT}.hierarchy",
+                    f"{PANE_INPUT}.solids",
+                    "null",
+                )
+            ),
+            "LABELS": embed_json({"a": label_a, "b": label_b}),
+            "INPUT_A": embed_json(input_a),
+            "INPUT_B": embed_json(input_b),
+            "OVERLAY_JS": read_asset("overlay.js"),
             "REPORT": embed_json(summary),
             "CHANGES": embed_json(items),
         },
@@ -182,7 +213,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if builder_cls is None:
         return 3
 
-    panes: list[str] = []
+    inputs: list[dict[str, object]] = []
     boxes: list[dict[str, Box]] = []
     for path in (args.gdml_a, args.gdml_b):
         builder = builder_cls(
@@ -195,8 +226,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         builder.redact_paths = args.redact_paths
         scene = builder.build()
-        panes.append(
-            render_html(scene, builder.hierarchy_nodes(), builder.solids_table())
+        inputs.append(
+            pane_input(scene, builder.hierarchy_nodes(), builder.solids_table())
         )
         boxes.append({o["path"]: o["bbox"] for o in scene["objects"]})
         meta = scene["meta"]
@@ -231,7 +262,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
-        render_compare_page(panes[0], panes[1], label_a, label_b, report, items),
+        render_compare_page(inputs[0], inputs[1], label_a, label_b, report, items),
         encoding="utf-8",
     )
     print(f"Wrote {output}")

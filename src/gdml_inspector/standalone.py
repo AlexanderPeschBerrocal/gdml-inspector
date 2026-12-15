@@ -41,13 +41,12 @@ def embed_json(value: object) -> str:
     return json.dumps(value, separators=(",", ":")).replace("</", "<\\/")
 
 
-def render_html(
-    scene: SceneDict,
-    hierarchy: list[HierarchyNodeDict],
-    solids: dict[str, SolidInfo],
-    view_state: dict[str, object] | None = None,
+def render_viewer(
+    title: str, scene_js: str, hierarchy_js: str, solids_js: str, view_state_js: str
 ) -> str:
-    embed = embed_json
+    """The standalone viewer with its data given as JavaScript expressions:
+    embedded JSON for a single-file export, or a lookup in the parent page
+    for the --compare panes."""
     return render_template(
         "standalone.html",
         {
@@ -63,12 +62,27 @@ def render_html(
             "INSPECTOR_JS": read_asset("inspector.js"),
             "COMMON_JS": read_asset("common.js"),
             "VIEWSTATE_JS": read_asset("viewstate.js"),
-            "TITLE": html.escape(Path(scene["meta"]["source"]).name),
-            "SCENE": embed(scene),
-            "HIERARCHY": embed(hierarchy),
-            "SOLIDS": embed(solids),
-            "VIEW_STATE": embed(view_state),
+            "TITLE": html.escape(title),
+            "SCENE": scene_js,
+            "HIERARCHY": hierarchy_js,
+            "SOLIDS": solids_js,
+            "VIEW_STATE": view_state_js,
         },
+    )
+
+
+def render_html(
+    scene: SceneDict,
+    hierarchy: list[HierarchyNodeDict],
+    solids: dict[str, SolidInfo],
+    view_state: dict[str, object] | None = None,
+) -> str:
+    return render_viewer(
+        Path(scene["meta"]["source"]).name,
+        embed_json(scene),
+        embed_json(hierarchy),
+        embed_json(solids),
+        embed_json(view_state),
     )
 
 

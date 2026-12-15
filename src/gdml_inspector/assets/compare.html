@@ -61,19 +61,31 @@ input[type=search] { width: 100%; box-sizing: border-box; padding: 5px 8px; bord
 .pane-title .name { overflow: hidden; text-overflow: ellipsis; }
 .pane-note { color: var(--warn); font-weight: 600; }
 iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
+.pane.overlay { display: none; grid-column: 2 / -1; }
+body.overlay .pane.side { display: none; }
+body.overlay .pane.overlay { display: flex; border-left: 0; }
+body:not(.overlay) .overlay-only, body.overlay .side-only { display: none !important; }
+.swatch.before { background: var(--changed); opacity: .4; }
 @media (max-width: 1000px) {
   main { grid-template-columns: 1fr 1fr; grid-template-rows: minmax(0, 40%) 1fr; }
   aside { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--border); }
+  .pane.overlay { grid-column: 1 / -1; }
 }
 @media (max-width: 640px) {
   main { grid-template-columns: 1fr; grid-template-rows: minmax(0, 40%) 1fr 1fr; }
   .pane + .pane { border-left: 0; border-top: 1px solid var(--border); }
+  body.overlay main { grid-template-rows: minmax(0, 40%) 1fr; }
 }
 </style>
 </head>
 <body>
 <header>
   <h1>Compare geometries</h1>
+  <label>View <select id="viewMode">
+    <option value="side">Side by side</option><option value="overlay">Overlay</option></select></label>
+  <span class="overlay-only" id="overlayControls">
+    <label><input type="checkbox" id="showA" checked> Show A</label>
+    <label><input type="checkbox" id="showB" checked> Show B</label></span>
   <label><input type="checkbox" id="linkCameras" checked> Link cameras</label>
   <label><input type="checkbox" id="linkClipping" checked> Link clipping</label>
   <label><input type="checkbox" id="highlightChanges" checked> Highlight changes</label>
@@ -82,12 +94,13 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
   <span class="legend" id="legend">
     <span><span class="swatch" style="background:var(--added)"></span>added (B only)</span>
     <span><span class="swatch" style="background:var(--removed)"></span>removed (A only)</span>
-    <span><span class="swatch" style="background:var(--changed)"></span>changed</span>
+    <span class="side-only"><span class="swatch" style="background:var(--changed)"></span>changed</span>
+    <span class="overlay-only"><span class="swatch before"></span>changed in A <span class="swatch" style="background:var(--changed)"></span>in B</span>
     <span><span class="swatch" style="background:var(--ambiguous)"></span>ambiguous</span>
     <span><span class="swatch" style="background:var(--uncomparable)"></span>uncomparable</span>
     <span><span class="swatch unchanged"></span>unchanged</span>
   </span>
-  <span class="hint" id="linkHint">Navigating either pane moves both. Clipping applies to both.</span>
+  <span class="hint" id="linkHint">Navigating any view moves all. Clipping applies to all.</span>
 </header>
 <main>
   <aside>
@@ -102,15 +115,24 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
     <ul id="changeList"></ul>
     <div id="details"></div>
   </aside>
-  <section class="pane active" id="paneSectionA">
+  <section class="pane side active" id="paneSectionA">
     <div class="pane-title"><b>A</b><span class="name" title="__LABEL_A__">__LABEL_A__</span><span class="pane-note" id="noteA"></span></div>
     <iframe id="paneA" title="Geometry A: __LABEL_A__"></iframe>
   </section>
-  <section class="pane" id="paneSectionB">
+  <section class="pane side" id="paneSectionB">
     <div class="pane-title"><b>B</b><span class="name" title="__LABEL_B__">__LABEL_B__</span><span class="pane-note" id="noteB"></span></div>
     <iframe id="paneB" title="Geometry B: __LABEL_B__"></iframe>
   </section>
+  <section class="pane overlay" id="paneSectionO">
+    <div class="pane-title"><b>A + B</b><span class="name" title="__LABEL_A__ + __LABEL_B__">__LABEL_A__ + __LABEL_B__</span><span class="pane-note" id="noteO"></span></div>
+    <iframe id="paneO" title="Overlay of A and B"></iframe>
+  </section>
 </main>
+<script type="application/json" id="inputA">__INPUT_A__</script>
+<script type="application/json" id="inputB">__INPUT_B__</script>
+<script>
+__OVERLAY_JS__
+</script>
 <script>
 // Each pane is a standalone viewer. A viewer in a frame reports its camera
 // ('gdml-inspector:camera') whenever it changes and adopts one sent with
@@ -120,7 +142,24 @@ iframe { flex: 1; width: 100%; border: 0; min-height: 0; }
 // reports clicks on its geometry ('picked'). Clipping edits work like the
 // camera: a pane reports them ('clipping') and adopts one sent with
 // 'set-clipping' without reporting it back.
-const PANES = __PANES__;
+//
+// The viewers read their data from this page (compareInput below) rather
+// than carrying a copy each: panes A and B get their own file's scene, and
+// the overlay pane (created on first use) gets both, concatenated by
+// overlay.js under the side roots 'A/' and 'B/'.
+const PANE_HTML = __PANE_HTML__;
+const LABELS = __LABELS__;
+const INPUTS = {
+  a: JSON.parse(document.getElementById('inputA').textContent),
+  b: JSON.parse(document.getElementById('inputB').textContent),
+};
+let overlayInput = null;
+window.compareInput = frameId => {
+  if (frameId === 'paneA') return INPUTS.a;
+  if (frameId === 'paneB') return INPUTS.b;
+  if (!overlayInput) overlayInput = buildOverlay(INPUTS.a, INPUTS.b, LABELS);
+  return overlayInput;
+};
 const REPORT = __REPORT__;
 const CHANGES = __CHANGES__;
 const STATUSES = ['added', 'removed', 'changed', 'ambiguous', 'uncomparable'];
@@ -131,11 +170,18 @@ const STATUS_RGBA = {
   ambiguous: [219, 39, 119, 255], uncomparable: [124, 58, 237, 255],
 };
 const UNCHANGED_RGBA = [160, 166, 178, 40];
+// In the overlay a changed placement's A version is a faint amber, its B
+// version the full one.
+const CHANGED_BEFORE_RGBA = [217, 119, 6, 90];
 const LIST_LIMIT = 500;
 
-const frames = {a: document.getElementById('paneA'), b: document.getElementById('paneB')};
-const sections = {a: document.getElementById('paneSectionA'), b: document.getElementById('paneSectionB')};
-const notes = {a: document.getElementById('noteA'), b: document.getElementById('noteB')};
+const KEYS = ['a', 'b', 'o'];
+const frames = Object.fromEntries(KEYS.map(k => [k, document.getElementById(`pane${k.toUpperCase()}`)]));
+const sections = Object.fromEntries(KEYS.map(k => [k, document.getElementById(`paneSection${k.toUpperCase()}`)]));
+const notes = Object.fromEntries(KEYS.map(k => [k, document.getElementById(`note${k.toUpperCase()}`)]));
+const viewMode = document.getElementById('viewMode');
+const showA = document.getElementById('showA');
+const showB = document.getElementById('showB');
 const link = document.getElementById('linkCameras');
 const linkClipping = document.getElementById('linkClipping');
 const highlightChanges = document.getElementById('highlightChanges');
@@ -143,35 +189,41 @@ const hideUnchanged = document.getElementById('hideUnchanged');
 const showControls = document.getElementById('showControls');
 const hint = document.getElementById('linkHint');
 // The latest camera each pane reported; null until its viewer is running.
-const latest = {a: null, b: null};
+const latest = {a: null, b: null, o: null};
 let active = 'a';
+// The side-by-side pane used last, to return to from the overlay.
+let sideActive = 'a';
 // The pane whose clipping was edited last and its state; null until an edit.
 let lastClip = null;
 let selected = null;
 
-function other(key) { return key === 'a' ? 'b' : 'a'; }
+// The running panes other than `key`.
+function others(key) { return KEYS.filter(k => k !== key && latest[k] !== null); }
+function running() { return KEYS.filter(k => latest[k] !== null); }
+function shownKeys() { return viewMode.value === 'overlay' ? ['o'] : ['a', 'b']; }
 function post(key, message) { frames[key].contentWindow.postMessage(message, '*'); }
 function setActive(key) {
   active = key;
-  sections.a.classList.toggle('active', key === 'a');
-  sections.b.classList.toggle('active', key === 'b');
+  if (key !== 'o') sideActive = key;
+  for (const k of KEYS) sections[k].classList.toggle('active', k === key);
 }
 function send(key, camera) {
   post(key, {type: 'gdml-inspector:set-camera', camera});
   latest[key] = camera;
 }
-// Enabling the link (or both viewers becoming ready while it is on) moves
-// the other pane to the active pane's camera.
+// Enabling the link (or a viewer becoming ready while it is on) moves the
+// other panes to the active pane's camera.
 function align() {
-  if (latest.a && latest.b) send(other(active), latest[active]);
+  if (latest[active]) for (const k of others(active)) send(k, latest[active]);
 }
 function updateHint() {
-  hint.textContent = (link.checked ? 'Navigating either pane moves both.' : 'Panes navigate independently.')
-    + (linkClipping.checked ? ' Clipping applies to both.' : ' Clipping is per pane.');
+  hint.textContent = (link.checked ? 'Navigating any view moves all.' : 'Views navigate independently.')
+    + (linkClipping.checked ? ' Clipping applies to all.' : ' Clipping is per view.');
 }
-// Linking clipping copies the state of the pane edited last to the other.
+// Linking clipping copies the state of the pane edited last to the others.
 function alignClipping() {
-  if (lastClip) post(other(lastClip.key), {type: 'gdml-inspector:set-clipping', clipping: lastClip.clipping});
+  if (!lastClip) return;
+  for (const k of others(lastClip.key)) post(k, {type: 'gdml-inspector:set-clipping', clipping: lastClip.clipping});
 }
 
 // --- Status colours in the panes -----------------------------------------
@@ -183,8 +235,42 @@ function paneColors(key) {
   }
   return {colors, others: UNCHANGED_RGBA, hideOthers: hideUnchanged.checked};
 }
-function sendColors(key) { post(key, {type: 'gdml-inspector:colors', colors: paneColors(key)}); }
+// The overlay draws each unchanged placement once, as A's copy: B's copy
+// coincides with it. Show A / Show B hide a whole side; with A hidden, B's
+// unchanged placements are drawn instead.
+const PATHS_A = INPUTS.a.scene.objects.map(o => o.path);
+const PATHS_B = INPUTS.b.scene.objects.map(o => o.path);
+const CHANGED_B = new Set(CHANGES.flatMap(item => item.pathsB));
+const UNCHANGED_B = PATHS_B.filter(path => !CHANGED_B.has(path));
+function overlayColors() {
+  let hidden = [];
+  if (!showA.checked) hidden = hidden.concat(PATHS_A.map(p => overlayPath('A', p)));
+  if (!showB.checked) hidden = hidden.concat(PATHS_B.map(p => overlayPath('B', p)));
+  else if (showA.checked) hidden = hidden.concat(UNCHANGED_B.map(p => overlayPath('B', p)));
+  if (!highlightChanges.checked) return {colors: {}, others: null, hideOthers: false, hidden};
+  const colors = {};
+  for (const item of CHANGES) {
+    for (const path of item.pathsA) {
+      colors[overlayPath('A', path)] = item.status === 'changed' ? CHANGED_BEFORE_RGBA : STATUS_RGBA[item.status];
+    }
+    for (const path of item.pathsB) colors[overlayPath('B', path)] = STATUS_RGBA[item.status];
+  }
+  return {colors, others: UNCHANGED_RGBA, hideOthers: hideUnchanged.checked, hidden};
+}
+function sendColors(key) {
+  post(key, {type: 'gdml-inspector:colors', colors: key === 'o' ? overlayColors() : paneColors(key)});
+}
 function sendControls(key) { post(key, {type: 'gdml-inspector:show-controls', show: showControls.checked}); }
+function itemPaths(item, key) {
+  if (key === 'a') return item.pathsA;
+  if (key === 'b') return item.pathsB;
+  return item.pathsA.map(p => overlayPath('A', p)).concat(item.pathsB.map(p => overlayPath('B', p)));
+}
+function itemNote(item, key) {
+  if (!item) return '';
+  if (key === 'o') return item.boxA || item.boxB ? '' : 'not drawn in this export';
+  return paneNote(itemPaths(item, key), key === 'a' ? item.boxA : item.boxB);
+}
 
 // --- Result summary and limitations ----------------------------------------
 function escapeHtml(value) {
@@ -328,16 +414,15 @@ function selectItem(item, {frame = true, scroll = false} = {}) {
   selected = item;
   renderList();
   renderDetails(item);
-  for (const key of ['a', 'b']) {
-    const paths = item ? (key === 'a' ? item.pathsA : item.pathsB) : [];
-    post(key, {type: 'gdml-inspector:select-paths', paths});
-    notes[key].textContent = item ? paneNote(paths, key === 'a' ? item.boxA : item.boxB) : '';
+  for (const key of running()) {
+    post(key, {type: 'gdml-inspector:select-paths', paths: item ? itemPaths(item, key) : []});
   }
+  for (const key of KEYS) notes[key].textContent = itemNote(item, key);
   if (item && frame) {
     const box = padBox(unionBox(item.boxA, item.boxB));
     if (box) {
-      if (link.checked) post(active, {type: 'gdml-inspector:frame-box', box});
-      else for (const key of ['a', 'b']) post(key, {type: 'gdml-inspector:frame-box', box});
+      const targets = link.checked ? [active] : shownKeys();
+      for (const key of targets) if (latest[key]) post(key, {type: 'gdml-inspector:frame-box', box});
     }
   }
   if (scroll) document.querySelector('#changeList li.selected')?.scrollIntoView({block: 'nearest'});
@@ -354,18 +439,19 @@ document.getElementById('changeSearch').addEventListener('input', renderList);
 
 window.addEventListener('message', event => {
   const data = event.data;
-  const key = event.source === frames.a.contentWindow ? 'a'
-    : event.source === frames.b.contentWindow ? 'b' : null;
+  const key = KEYS.find(k => event.source === frames[k].contentWindow);
   if (!key || !data) return;
   if (data.type === 'gdml-inspector:picked') {
     // A click in a pane selects that placement's change, if it has one.
     setActive(key);
-    const item = data.path === null ? null
-      : CHANGES.find(c => (key === 'a' ? c.pathsA : c.pathsB).includes(data.path)) || null;
+    let side = key === 'b' ? 'B' : 'A', path = data.path;
+    if (key === 'o' && path !== null) [side, path] = overlaySplitPath(path) || [null, null];
+    const item = path === null ? null
+      : CHANGES.find(c => (side === 'A' ? c.pathsA : c.pathsB).includes(path)) || null;
     if (item) selectItem(item, {frame: false, scroll: true});
     else if (selected) {
       selected = null; renderList(); renderDetails(null);
-      notes.a.textContent = ''; notes.b.textContent = '';
+      for (const k of KEYS) notes[k].textContent = '';
     }
     return;
   }
@@ -378,34 +464,56 @@ window.addEventListener('message', event => {
   const first = latest[key] === null;
   latest[key] = data.camera;
   // A viewer's first report is its initial view, not navigation.
-  if (first) { sendControls(key); sendColors(key); if (link.checked) align(); return; }
+  if (first) {
+    sendControls(key);
+    sendColors(key);
+    if (key === 'o') {
+      // The overlay opens on the view it replaces, with the current
+      // clipping (when linked) and selection.
+      if (latest[sideActive]) send('o', latest[sideActive]);
+      if (linkClipping.checked && lastClip) post('o', {type: 'gdml-inspector:set-clipping', clipping: lastClip.clipping});
+      if (selected) post('o', {type: 'gdml-inspector:select-paths', paths: itemPaths(selected, 'o')});
+    } else if (link.checked) align();
+    return;
+  }
   setActive(key);
-  if (link.checked) send(other(key), data.camera);
+  if (link.checked) for (const k of others(key)) send(k, data.camera);
 });
 // Clicking into a pane focuses its frame, which blurs this window.
 window.addEventListener('blur', () => setTimeout(() => {
-  if (document.activeElement === frames.a) setActive('a');
-  else if (document.activeElement === frames.b) setActive('b');
+  const key = KEYS.find(k => document.activeElement === frames[k]);
+  if (key) setActive(key);
 }));
+// Switching views carries the camera of the view left to the views shown.
+function setViewMode() {
+  const overlay = viewMode.value === 'overlay';
+  const from = active;
+  document.body.classList.toggle('overlay', overlay);
+  setActive(overlay ? 'o' : sideActive);
+  if (overlay && !frames.o.srcdoc) { frames.o.srcdoc = PANE_HTML; return; }
+  if (latest[from]) for (const k of shownKeys()) if (k !== from && latest[k]) send(k, latest[from]);
+}
+viewMode.addEventListener('change', setViewMode);
 link.addEventListener('change', () => { updateHint(); if (link.checked) align(); });
 linkClipping.addEventListener('change', () => { updateHint(); if (linkClipping.checked) alignClipping(); });
-showControls.addEventListener('change', () => { sendControls('a'); sendControls('b'); });
+showControls.addEventListener('change', () => running().forEach(sendControls));
 // Hiding unchanged placements needs the status colours, so each toggle keeps
 // the other consistent.
 highlightChanges.addEventListener('change', () => {
   if (!highlightChanges.checked) hideUnchanged.checked = false;
-  sendColors('a'); sendColors('b');
+  running().forEach(sendColors);
 });
 hideUnchanged.addEventListener('change', () => {
   if (hideUnchanged.checked) highlightChanges.checked = true;
-  sendColors('a'); sendColors('b');
+  running().forEach(sendColors);
 });
+for (const box of [showA, showB]) box.addEventListener('change', () => { if (latest.o) sendColors('o'); });
 
 renderResult();
 renderFilters();
 renderList();
-frames.a.srcdoc = PANES.a;
-frames.b.srcdoc = PANES.b;
+frames.a.srcdoc = PANE_HTML;
+frames.b.srcdoc = PANE_HTML;
 </script>
 </body>
 </html>

@@ -6,7 +6,7 @@
 // never reach the DOM, so a large tree costs only what the user opens.
 //
 //   const tree = createHierarchyTree(document.getElementById('hierarchyTree'), {
-//     nodes, worldPath,
+//     nodes, worldPath,                  // the root's path, or several roots' paths
 //     selected: () => selectedPath,        // current selection (for the highlight)
 //     onSelect: path => ...,               // a row was clicked / activated
 //     actions: [{label: 'Focus', onClick: path => ...}],
@@ -27,7 +27,8 @@ function createHierarchyTree(root, options) {
   for (const node of nodes) {
     if (node.parentPath !== null) (childrenByPath[node.parentPath] ||= []).push(node.path);
   }
-  const expandedPaths = options.expandedPaths || new Set([worldPath]);
+  const rootPaths = Array.isArray(worldPath) ? worldPath : [worldPath];
+  const expandedPaths = options.expandedPaths || new Set(rootPaths);
   const rowElements = new Map();
   let lastFocusedPath = null;
 
@@ -120,14 +121,16 @@ function createHierarchyTree(root, options) {
     root.setAttribute('role', 'tree');
     root.innerHTML = '';
     rowElements.clear();
-    root.appendChild(createRow(worldPath, 0));
-    if (expandedPaths.has(worldPath)) {
-      const sub = document.createElement('div');
-      sub.className = 'tree-children';
-      root.appendChild(sub);
-      renderChildren(sub, worldPath, 1);
+    for (const rootPath of rootPaths) {
+      root.appendChild(createRow(rootPath, 0));
+      if (expandedPaths.has(rootPath)) {
+        const sub = document.createElement('div');
+        sub.className = 'tree-children';
+        root.appendChild(sub);
+        renderChildren(sub, rootPath, 1);
+      }
     }
-    setRovingTabIndex(rowElements.has(lastFocusedPath) ? lastFocusedPath : worldPath);
+    setRovingTabIndex(rowElements.has(lastFocusedPath) ? lastFocusedPath : rootPaths[0]);
     refreshStates();
   }
   function toggleExpand(path) {

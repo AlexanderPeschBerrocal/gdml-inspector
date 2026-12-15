@@ -70,6 +70,11 @@ process (issue #22) this now builds on top of this policy.
   accepted but ignored, so exit code 3 no longer occurs.
 - Traversal finds each volume's daughter lists once, however often the
   volume is placed.
+- The `--compare` page carries each file's scene once, as JSON that the
+  viewers read from the page, instead of a complete viewer page per pane; the
+  overlay is assembled from the same data in the browser. The viewer's
+  hierarchy tree accepts several roots, and the comparison colour message
+  accepts `others: null` (material colours) and a `hidden` path list.
 
 ### Fixed
 
@@ -110,6 +115,12 @@ process (issue #22) this now builds on top of this policy.
   both, since both share the global detector frame. Turning it on copies the
   clipping of the pane edited last to the other. It is independent of
   **Link cameras**.
+- An overlay view on the `--compare` page (#86): **View: Overlay** shows
+  both files in one viewer, under tree roots `A` and `B`. Removed placements
+  are red, added green, a changed placement's A version faint amber and its B
+  version full amber; unchanged placements are drawn once. **Show A** and
+  **Show B** hide one side. Camera and clipping links, selection and picking
+  include the overlay, and switching views keeps the camera.
 
 - `eltube` (elliptical tube) in the Python backend, as used by COCOA's pixel
   support tube; `dx`, `dy` and `dz` are read unhalved like Geant4's reader.

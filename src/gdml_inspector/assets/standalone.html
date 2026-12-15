@@ -243,12 +243,14 @@ const appearance = buildAppearancePanel(document.getElementById('appearancePanel
   onChange: () => { presentation.customize(); return applyAppearance(); },
 });
 // The comparison page can replace material colours with its own status
-// colours: {byId: Map(objectId -> rgba), others: rgba, hideOthers}, or null
-// for none. hideOthers hides every placement without a colour of its own.
+// colours: {byId: Map(objectId -> rgba), others: rgba or null for material
+// colours, hideOthers, hidden: Set(objectId)}, or null for none. hideOthers
+// hides every placement without a colour of its own; hidden hides those
+// placements whatever their colour.
 let colorOverride = null;
 function applyAppearance() {
   const perObject = SCENE.objects.map((o, id) => colorOverride
-    ? (colorOverride.byId.get(id) || colorOverride.others)
+    ? (colorOverride.byId.get(id) || colorOverride.others || appearance.rgba(o.material, null, o.path))
     : appearance.rgba(o.material, null, o.path));
   for (let i = 0; i < ids.length; i++) {
     const c = perObject[ids[i]];
@@ -697,12 +699,14 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
     return;
   }
   if (data.type === 'gdml-inspector:colors') {
-    // {colors: {path: rgba}, others: rgba, hideOthers} or null to restore
-    // material colours.
+    // {colors: {path: rgba}, others: rgba or null, hideOthers, hidden: [path]}
+    // or null to restore material colours.
+    const hiddenPaths = new Set(data.colors ? data.colors.hidden || [] : []);
     colorOverride = data.colors && {
       byId: new Map(SCENE.objects.map((o, id) => [id, data.colors.colors[o.path]]).filter(e => e[1])),
-      others: data.colors.others,
+      others: data.colors.others || null,
       hideOthers: !!data.colors.hideOthers,
+      hidden: new Set(SCENE.objects.filter(o => hiddenPaths.has(o.path)).map(o => o.id)),
     };
     applyAppearance();
     applyFilters();
@@ -777,6 +781,7 @@ function applyFilters() {
     if (hierarchyHidden.has(id)) return 0;
     if (isolatedPath && !pathIsDescendantOrSelf(o.path, isolatedPath)) return 0;
     if (colorOverride && colorOverride.hideOthers && !colorOverride.byId.has(id)) return 0;
+    if (colorOverride && colorOverride.hidden.has(id)) return 0;
     return match ? 1 : 0;
   });
   filterPanel.setCounts({total: SCENE.objects.length, matched, shown: objectVisible.reduce((a, b) => a + b, 0)});
@@ -799,7 +804,8 @@ canvas.addEventListener('click', e => {
 // Built from HIERARCHY, a flat pre-order list of every placement (rendered
 // or not) keyed by path, independent of SCENE.objects; see HierarchyMixin in
 // hierarchy.py. Unexpanded subtrees never reach the DOM.
-const worldPath = SCENE.meta.world;
+// The --compare overlay has two roots, one per geometry (meta.worlds).
+const worldPath = SCENE.meta.worlds || SCENE.meta.world;
 const approximatedSolids = new Set(
   SCENE.meta.diagnostics.filter(d => d.category === 'unsupported').map(d => d.identifier)
 );

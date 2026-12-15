@@ -7,9 +7,22 @@ import re
 from gdml_inspector import cli, compare
 
 
-def _panes(html):
-    match = re.search(r"const PANES = (\{.*?\});\n", html, re.S)
-    return json.loads(match.group(1))
+def _inputs(html):
+    """The two scenes the page carries, as its script parses them."""
+    return {
+        key: json.loads(
+            re.search(
+                rf'<script type="application/json" id="input{key.upper()}">(.*?)</script>',
+                html,
+                re.S,
+            ).group(1)
+        )
+        for key in ("a", "b")
+    }
+
+
+def _pane_html(html):
+    return json.loads(re.search(r"const PANE_HTML = (\".*?\");\n", html).group(1))
 
 
 def test_writes_one_page_embedding_both_viewers(example_gdml, tmp_path, capsys):
@@ -27,11 +40,16 @@ def test_writes_one_page_embedding_both_viewers(example_gdml, tmp_path, capsys):
     )
     assert code == 0
     html = out.read_text(encoding="utf-8")
-    panes = _panes(html)
-    assert set(panes) == {"a", "b"}
-    for pane in panes.values():
-        assert "const SCENE = " in pane
-        assert "gdml-inspector:set-camera" in pane
+    inputs = _inputs(html)
+    for side in inputs.values():
+        assert set(side) == {"scene", "hierarchy", "solids"}
+        assert side["scene"]["meta"]["sourceFile"] == "detector.gdml"
+    # One viewer template, reading its scene from the page: the scenes are
+    # not embedded a second time.
+    pane = _pane_html(html)
+    assert "const SCENE = window.parent.compareInput(" in pane
+    assert "gdml-inspector:set-camera" in pane
+    assert '"positions"' not in pane
     # Same file name on both sides: the labels say which is which.
     assert "A: detector.gdml" in html and "B: detector.gdml" in html
     assert "Wrote" in capsys.readouterr().out
@@ -52,8 +70,12 @@ def test_embedded_viewers_cannot_close_the_script_element(tmp_path, write_gdml):
         == 0
     )
     html = out.read_text(encoding="utf-8")
-    assert html.count("</script>") == 1
-    assert "leaf<\\/script>" in _panes(html)["a"]
+    # Only the page's own four script elements close (two scene blocks,
+    # overlay.js and the page script); the name survives parsing.
+    assert html.count("</script>") == 4
+    assert "leaf<\\/script>" in html
+    names = {o["volume"] for o in _inputs(html)["a"]["scene"]["objects"]}
+    assert names == {"leaf</script>"}
 
 
 def test_missing_file_exits_2(example_gdml, tmp_path, capsys):
