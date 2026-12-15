@@ -1,5 +1,15 @@
 name: pyg4ometry backend
-on: [push, pull_request]
+# Branch pushes are tested through their pull request, so each commit runs
+# once; main is tested after every merge. A newer push to the same pull
+# request cancels the run it replaces.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:

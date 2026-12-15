@@ -31,9 +31,16 @@ uv run --no-sync pytest tests/test_units.py tests/test_transforms.py tests/test_
 ```bash
 uv sync --locked --no-default-groups --group test --group browser
 uv run --no-sync playwright install chromium
-uv run --no-sync pytest tests/test_*browser*.py -v --maxfail=1 --tb=short \
+uv run --no-sync pytest tests/test_*browser*.py -n auto -v --maxfail=1 --tb=short \
   --screenshot only-on-failure --tracing retain-on-failure --output test-results
 ```
+
+`-n auto` runs the cases in parallel on one worker per CPU core (pytest-xdist,
+part of the `browser` group). Every case starts its own loopback server on a free
+port and writes only below its own temporary directory, so cases need no ordering.
+Run one at a time, the suite takes 30–40 minutes on software WebGL. While working
+on one feature, run just the modules you touched, and `--lf` to rerun only the
+last failures.
 
 Linux may also need browser system libraries. CI installs them with
 `playwright install --with-deps chromium`; that option can require system package
@@ -159,11 +166,15 @@ largely unexercised in that run. Generate a fresh report for today's code.
 
 | Workflow | Trigger | Checks or action |
 | --- | --- | --- |
-| `ci.yml` | Push/PR | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and isolated-wheel/build jobs |
-| `mypy.yml` | Push/PR | Package and script type checks |
-| `pyg4ometry.yml` | Push/PR | Optional backend tests |
+| `ci.yml` | PR, push to `main`, manual | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and isolated-wheel/build jobs |
+| `mypy.yml` | PR, push to `main`, manual | Package and script type checks |
+| `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests |
 | `release.yml` | Manual dispatch | Prepare and push an explicitly requested release commit/tag |
 | `publish-release.yml` | `v*` tag push | Validate, build, smoke-test and publish GitHub Release artifacts |
+
+Branch pushes run only through their pull request, so each commit is tested
+once; a newer push to the same pull request cancels the run it replaces. Runs on
+`main` are never cancelled.
 
 Workflow files under [.github/workflows](../.github/workflows/) are authoritative
 for tool versions and job details. Ordinary CI does not push commits or publish
