@@ -101,3 +101,37 @@ around this ROOT-side limitation.
 - pyg4ometry was not used for this round; `TGeoManager::Import()` was readily
   available in the same environment and already gave an independent reader
   from a different codebase.
+
+## Placement and solid coverage for issue #87
+
+The redistributable fixtures in [test_placements.py](../tests/test_placements.py)
+exercise repeated and external placements, definitions and failure cases.
+They compare copy transforms, radial intervals, bounds and signed volume
+with analytic values. The optional [orientation tests](../tests/test_solid_orientation.py)
+also compare a scaled, translated triangular extrusion with an independently
+constructed pyg4ometry solid.
+
+A separate local check used the 42 GDML files in COCOA's
+`COCOA/geometry_examples`, including the CMSSW 16_1_4 snapshots. These files
+used ordinary physical placements. Their solid tags comprised the eleven
+primitives in the [support table](limitations.md#solid-support-and-fidelity)
+and all three Boolean operations. The two full Run 4 snapshots accounted
+for 3,804 `xtru` definitions.
+
+Using the Python backend at fast quality, the check built up to 50 objects
+per file, then called `solid_mesh` for every registered solid independent of
+the traversal budget. All 121,449 primitive definitions produced positive
+signed mesh volume. All 19,876 Boolean definitions returned a mesh without
+the approximation fallback. These checks do not establish dimensional
+accuracy or verify every placement in the multi-million-placement scenes.
+
+For `Geantino.geometry.gdml`, standalone validation at fast quality and lazy
+validation at medium quality both reached all 7,477 placements, drawing
+7,402 and excluding 75 containers or world placements. To repeat the lazy
+check from a checkout alongside COCOA, run
+
+```bash
+gdml-inspector --lazy ../cocoa-hep/COCOA/geometry_examples/Geantino.geometry.gdml \
+  --backend python --quality medium --max-objects 8000 --max-vertices 5000000 \
+  --validate-only --strict --report-format full --report geantino.json
+```

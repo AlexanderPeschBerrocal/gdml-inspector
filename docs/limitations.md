@@ -17,10 +17,11 @@ raise rather than silently using identity transforms.
 
 | Construct | Current behaviour |
 | --- | --- |
-| `replicavol`, `divisionvol` | Diagnosed without expansion; the mother is still drawn as an approximation |
-| `paramvol`, external `file` daughters | Diagnosed without expansion; the mother is treated as an unrendered container |
+| `replicavol`, `divisionvol` | Box along x/y/z and tube along z/rho/phi, with a matching daughter solid type |
+| `paramvol` | Consecutive `parameters` entries with `box_dimensions` under `parameterised_position_size` |
+| `physvol/file` | Local relative paths, optional `volname`, nested files and named transforms |
 | Constants, variables and numeric expressions | Basic arithmetic, parentheses and selected math functions are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
-| `quantity`, `matrix` definitions | Not supported |
+| `quantity`, `matrix`, `expression` | Length and angle quantities, numeric matrices and scalar expressions in definition order |
 | Unknown length/angle units | `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
 | Duplicate solid/volume/assembly/define names | Warning; the later definition wins |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
@@ -30,14 +31,47 @@ placement rotations use Geant4's inverse convention, with scale applied before
 rotation. Boolean operand rotations are used as supplied, not inverted. The
 [reference comparison](reference-validation.md) checks a subset of these conventions.
 
-Both backends share this traversal. Installing pyg4ometry can improve a mesh but
-cannot expand daughter constructs the local parser does not traverse.
+### Repeated placements and dependencies
+
+Both backends use the same expansion. Copy names end in `[0]`, `[1]`, etc.
+Replicas require a single axis and a width that fills the mother across all
+copies. Cartesian copies use the supplied daughter shape and zero offset.
+Radial replicas use the offset as the initial radius. Phi replicas rotate a
+wedge to the centre of each interval starting at the angular offset.
+Divisions derive the slice dimensions from the mother, measured from its
+lower boundary plus offset. Specify a count, width or both. Use GDML axis
+names `kXAxis`, `kYAxis`, `kZAxis`, `kRho` or `kPhi`. Widths and offsets
+use length units except for phi, which takes angle units.
+
+Parameterised boxes use full x/y/z lengths in `lunit` and optional position
+and rotation transforms. Each declaration must have between 1 and 100,000
+copies. Unsupported forms remain unexpanded and produce an
+`unsupported-daughter` warning on the containing volume. Use
+`--strict --fail-on unsupported` to reject these warnings. Object and vertex
+budgets limit rendering after expansion.
+
+A file name is relative to the declaring file. Resolved files must stay
+inside the top-level input directory. Without `volname` the referenced
+world is placed. Files have separate definition scopes. Missing files,
+cycles, references deeper than 64 files and invalid targets produce
+`external-file` errors that fail default `--strict` validation. Successful
+dependencies appear in `provenance.input.dependencies` with SHA-256 digests.
+Rebuild multi-file exports when dependencies change. The optional backend
+uses the Python mesher for generated solids and falls back to the shared
+reader and mesher for external files.
+
+A quantity becomes a scalar in mm or radians. A consuming attribute applies
+its own unit multiplier, so use base units on that attribute to avoid scaling
+twice. Matrices use whitespace-separated expressions in row-major order,
+with one-based `M[row,column]` indexing and `M[row]` for one column.
+No dimensional analysis is performed. Unknown quantity units are errors.
+Invalid matrices and unresolved expressions warn.
 
 ### Solid support and fidelity
 
 | GDML solid or operation | Python backend | pyg4ometry backend |
 | --- | --- | --- |
-| `box`, `trd`, `trap`, `polyhedra` | Exact planar boundaries | Tessellated when the reader/mesher supports the input and succeeds |
+| `box`, `trd`, `trap`, `polyhedra`, `xtru` (simple polygon, increasing section heights and positive scales) | Exact planar boundaries | Tessellated when the reader/mesher supports the input and succeeds |
 | `tube`, `cutTube`, `eltube`, `cone`, `polycone`, `torus` | Faceted curves, including partial sweeps and stepped polycones | Tessellated when supported and meshing succeeds |
 | `union`, `subtraction`, `intersection` | Exact Boolean of the operand meshes, with both operand transforms | pyg4ometry's Boolean mesh; a failed mesh falls back to the Python result with a `pyg4ometry-fallback` diagnostic |
 | Other solid tags | Omitted with `unsupported-solid-type` | Support depends on the installed backend and input; unsupported/fallback results are diagnosed |
@@ -102,12 +136,12 @@ counted once, as:
 
 Placements that traversal never reached after a budget stop count as
 truncated: the known total comes from expanding the volume tree without meshing
-it. Replica, division, parameterised and external-file daughters are listed by
-tag instead, because their contents are unknown; with any of them, the known
-total is a lower bound. Counts are placements, not volume or material: a yoke
+it. Unresolved daughters are listed by tag, including those beyond a
+budget stop. Their presence makes the known total a lower bound. Counts are placements, not volume or material: a yoke
 and a sensor each count once. The summary describes the export, not what a
-viewer has hidden or has not yet loaded. `--report` still writes the diagnostics
-list alone.
+viewer has hidden or has not yet loaded. Use `--report report.json --report-format full` to save
+`diagnostics`, `completeness` and `provenance` together. The default report
+format remains the diagnostics list.
 
 ## Geometry comparison
 

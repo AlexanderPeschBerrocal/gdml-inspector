@@ -115,3 +115,30 @@ def test_lazy_cli_actually_selects_the_pyg4ometry_backend(single_volume, capsys)
     exit_code = lazy.main([str(path), "--backend", "pyg4ometry", "--validate-only"])
     assert exit_code == 0
     assert "Using pyg4ometry backend" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "daughter",
+    [
+        """<replicavol number="4"><volumeref ref="layer"/>
+    <replicate_along_axis><direction x="1"/><width value="250" unit="mm"/>
+    <offset value="0" unit="mm"/></replicate_along_axis></replicavol>""",
+        '<divisionvol axis="kXAxis" number="4" width="250" offset="0" unit="mm"><volumeref ref="layer"/></divisionvol>',
+        """<paramvol ncopies="1"><volumeref ref="layer"/>
+    <parameterised_position_size><parameters number="1"><position x="5"/>
+    <box_dimensions x="2" y="4" z="6" lunit="mm"/></parameters></parameterised_position_size></paramvol>""",
+    ],
+)
+def test_expanded_daughters_match_python(write_gdml, daughter):
+    path = write_gdml(
+        solids='<box name="slice" x="250" y="1000" z="1000"/>',
+        structure=f"""<volume name="layer"><materialref ref="G4_Si"/><solidref ref="slice"/></volume>
+        <volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>{daughter}</volume>""",
+    )
+    ours = scene_builder(path).build()
+    theirs = pyg4ometry_builder(path).build()
+    assert theirs["meta"]["completeness"] == ours["meta"]["completeness"]
+    assert theirs["meta"]["bbox"] == pytest.approx(ours["meta"]["bbox"])
+    assert [o["path"] for o in theirs["objects"]] == [
+        o["path"] for o in ours["objects"]
+    ]

@@ -254,7 +254,7 @@ not every diagnostic has a placement target. Lazy diagnostics do not offer that 
 
 ```bash
 gdml-inspector examples/detector.gdml --backend python \
-  --validate-only --strict --fail-on budget --report diagnostics.json
+  --validate-only --strict --fail-on budget --report diagnostics.json --report-format full
 ```
 
 `--validate-only` builds and reports without writing a viewer. `--strict` returns
@@ -263,7 +263,9 @@ categories to fail on. A strict export without `--validate-only` still writes
 its viewer for inspection. These controls belong to standalone/lazy exports;
 `--diff` has separate exit semantics and `--gltf` exposes `--report` only.
 
-Reports include code, severity, category, construct, identifier, backend, message
+With `--report-format full`, the JSON object contains `completeness`,
+`provenance` and `diagnostics`. By default the file contains only the diagnostics
+array. Each diagnostic includes code, severity, category, construct, identifier, backend, message
 and occurrence count. Categories distinguish unsupported constructs, references,
 budgets, numeric fallbacks, backend issues and degenerate geometry. Counts
 aggregate diagnostics, not detector completeness. See
