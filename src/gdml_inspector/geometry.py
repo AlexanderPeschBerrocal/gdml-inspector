@@ -11,6 +11,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from array import array
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
@@ -18,7 +19,7 @@ from importlib.metadata import version as _distribution_version
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import __version__, csg
+from . import __version__, csg, placements
 from .feature_edges import feature_edge_masks
 
 Vec3 = tuple[float, float, float]
@@ -48,9 +49,9 @@ QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}
 # Matches ROOT Explorer's limit: deep enough for real detectors, shallow
 # enough to fail with an actionable error well before the Python call stack.
 MAX_NESTING_DEPTH = 256
-# Daughter constructs that are not expanded.
 BOOLEAN_SOLIDS = frozenset({"union", "subtraction", "intersection"})
 
+# Declarations left after normalization have unknown contents.
 UNSUPPORTED_DAUGHTERS = {"replicavol", "paramvol", "divisionvol", "file"}
 # Replicas and divisions fill their mother, which is therefore still drawn as
 # an approximation; parameterised and external daughters make it a container.
@@ -91,6 +92,16 @@ NUMERIC_EXPRESSION_KEYS = {
     "rtor",
     "numsides",
 }
+_EXTRA_KEYS = {
+    "section": {"scalingFactor", "xOffset", "yOffset", "zOrder", "zPosition"},
+    "direction": {"rho"},
+    "width": {"value"},
+    "offset": {"value"},
+    "replicavol": {"number"},
+    "divisionvol": {"number", "width", "offset"},
+    "paramvol": {"ncopies"},
+    "parameters": {"number"},
+}
 _EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
     ast.Sub: operator.sub,
@@ -119,7 +130,12 @@ _EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
 }
 
 
-def evaluate_expression(text: str, constants: dict[str, float]) -> float | None:
+MatrixValues = dict[str, tuple[int, list[float]]]
+
+
+def evaluate_expression(
+    text: str, constants: dict[str, float], matrices: MatrixValues | None = None
+) -> float | None:
     """Safely evaluate a GDML numeric expression without Python's ``eval``.
 
     Supports named constants/variables, ``+ - * / % **`` (and GDML's ``^`` as
@@ -135,6 +151,29 @@ def evaluate_expression(text: str, constants: dict[str, float]) -> float | None:
             return visit(node.body)
         if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
             return float(node.value)
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Name)
+            and matrices
+            and node.value.id in matrices
+        ):
+            columns, values = matrices[node.value.id]
+            indices = (
+                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
+            )
+            if len(indices) == 1 and columns == 1:
+                indices = [*indices, ast.Constant(1)]
+            if len(indices) != 2:
+                raise ValueError
+            row, col = (float(visit(index)) for index in indices)
+            if not (
+                row.is_integer()
+                and col.is_integer()
+                and 1 <= row <= len(values) // columns
+                and 1 <= col <= columns
+            ):
+                raise ValueError
+            return values[(int(row) - 1) * columns + int(col) - 1]
         if isinstance(node, ast.Name):
             if node.id not in constants:
                 raise ValueError(f"Unknown GDML constant or variable: {node.id}")
@@ -155,8 +194,9 @@ def evaluate_expression(text: str, constants: dict[str, float]) -> float | None:
 
     try:
         tree = ast.parse(text.replace("^", "**"), mode="eval")
-        return float(visit(tree))
-    except (SyntaxError, ValueError, TypeError, ZeroDivisionError, RecursionError):
+        result = float(visit(tree))
+        return result if math.isfinite(result) else None
+    except (SyntaxError, ValueError, TypeError, ArithmeticError, RecursionError):
         return None
 
 
@@ -501,6 +541,70 @@ def _mesh_revolved_profile(
     return tris
 
 
+def _mesh_xtru(el: ET.Element) -> list[Triangle]:
+    """Ear-clip a simple polygon once, then connect corresponding section edges."""
+    unit = LEN_UNITS.get(el.get("lunit") or el.get("unit"), 1.0)
+    try:
+        polygon = [
+            (float(v.attrib["x"]), float(v.attrib["y"]))
+            for v in children(el, "twoDimVertex")
+        ]
+        sections = sorted(
+            children(el, "section"), key=lambda s: float(s.attrib["zOrder"])
+        )
+        rings: list[list[Vec3]] = []
+        for section in sections:
+            scale = float(section.get("scalingFactor", "1"))
+            dx = float(section.get("xOffset", "0"))
+            dy = float(section.get("yOffset", "0"))
+            z = float(section.attrib["zPosition"]) * unit
+            if len(polygon) < 3 or scale <= 0 or (rings and z <= rings[-1][0][2]):
+                return []
+            rings.append(
+                [
+                    ((x * scale + dx) * unit, (y * scale + dy) * unit, z)
+                    for x, y in polygon
+                ]
+            )
+    except (ValueError, KeyError):
+        return []
+    if len(rings) < 2:
+        return []
+
+    def cross(a: int, b: int, c: int) -> float:
+        x, y = polygon[a]
+        u, v = polygon[b]
+        p, q = polygon[c]
+        return (u - x) * (q - y) - (v - y) * (p - x)
+
+    tris: list[Triangle] = []
+    remaining = list(range(len(polygon)))
+    if sum(cross(0, i - 1, i) for i in remaining) < 0:
+        remaining.reverse()
+    for lower, upper in zip(rings, rings[1:], strict=False):
+        for i, b in enumerate(remaining):
+            a = remaining[i - 1]
+            add_quad(tris, lower[a], lower[b], upper[b], upper[a])
+    while len(remaining) >= 3:
+        for i, b in enumerate(remaining):
+            a, c = remaining[i - 1], remaining[(i + 1) % len(remaining)]
+            if cross(a, b, c) <= 0:
+                continue
+            if any(
+                min(cross(a, b, p), cross(b, c, p), cross(c, a, p)) >= 0
+                for p in remaining
+                if p not in (a, b, c)
+            ):
+                continue
+            add_tri(tris, rings[0][c], rings[0][b], rings[0][a])
+            add_tri(tris, rings[-1][a], rings[-1][b], rings[-1][c])
+            remaining.pop(i)
+            break
+        else:
+            return []
+    return tris
+
+
 def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
     """Mesh one primitive GDML solid as a closed, outward-wound surface."""
     tris = _mesh_primitive(el, segments)
@@ -510,6 +614,8 @@ def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
 def _mesh_primitive(el: ET.Element, segments: int) -> list[Triangle]:
     attrs = el.attrib
     kind = tag_name(el)
+    if kind == "xtru":
+        return _mesh_xtru(el)
     if kind == "box":
         return mesh_box(attrs)
     if kind == "tube":
@@ -1142,13 +1248,17 @@ class GDMLSceneBuilder:
         self.rotations: dict[str, ET.Element] = {}
         self.scales: dict[str, ET.Element] = {}
         self.constants: dict[str, float] = {"pi": math.pi}
+        self.matrices: MatrixValues = {}
+        self.dependencies: dict[Path, str] = {}
+        self.has_files = False
+        self.generated_solids: set[str] = set()
+        self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
         self.mesh_cache: dict[str, tuple[list[Triangle], str]] = {}
         # "exact", "approximated" or "none" for every solid meshed so far; a
         # Boolean is approximated when it or any operand fell back.
         self.solid_fidelity: dict[str, str] = {}
         self.placement_counts = dict.fromkeys(PLACEMENT_STATUSES, 0)
-        self.unexpanded_counts: dict[str, int] = {}
         self.feature_edge_cache: dict[str, bytes] = {}
         self._local_matrices: dict[int, Mat4] = {}
         # Each volume's daughter lists, found once however often the volume
@@ -1187,14 +1297,18 @@ class GDMLSceneBuilder:
         element's usual numeric parsing, which already defaults gracefully on
         unparseable input."""
         for element in self.root.iter():
-            for key in NUMERIC_EXPRESSION_KEYS.intersection(element.attrib):
+            keys = NUMERIC_EXPRESSION_KEYS.intersection(element.attrib)
+            extra = _EXTRA_KEYS.get(tag_name(element))
+            if extra:
+                keys.update(extra.intersection(element.attrib))
+            for key in keys:
                 value = element.attrib[key]
                 try:
                     float(value)
                     continue
                 except ValueError:
                     pass
-                resolved = evaluate_expression(value, self.constants)
+                resolved = evaluate_expression(value, self.constants, self.matrices)
                 if resolved is None:
                     construct = tag_name(element)
                     self.scene.diagnose(
@@ -1251,6 +1365,12 @@ class GDMLSceneBuilder:
                 )
 
     def parse(self) -> None:
+        self._parse_local()
+        placements.resolve_files(self)
+        placements.expand(self)
+        self._inventory_cache = None
+
+    def _parse_local(self) -> None:
         solids_el = child(self.root, "solids")
         structure = child(self.root, "structure")
         if solids_el is None or structure is None:
@@ -1262,13 +1382,72 @@ class GDMLSceneBuilder:
             # reference any name already defined earlier in the same block.
             for el in list(define):
                 tag = tag_name(el)
-                if tag not in {"constant", "variable"}:
+                if tag not in {
+                    "constant",
+                    "variable",
+                    "quantity",
+                    "matrix",
+                    "expression",
+                }:
                     continue
                 name = el.attrib.get("name")
                 if name is None:
                     continue
-                value_text = el.attrib.get("value", "")
-                value = evaluate_expression(value_text, self.constants)
+                if tag == "matrix":
+                    columns = evaluate_expression(
+                        el.get("coldim", ""), self.constants, self.matrices
+                    )
+                    entries = [
+                        evaluate_expression(token, self.constants, self.matrices)
+                        for token in el.get("values", "").split()
+                    ]
+                    if (
+                        not columns
+                        or not columns.is_integer()
+                        or columns < 1
+                        or not entries
+                        or len(entries) % int(columns)
+                        or None in entries
+                    ):
+                        self.scene.diagnose(
+                            "unevaluable-expression",
+                            "warning",
+                            "numeric",
+                            tag,
+                            f"Invalid GDML matrix {name!r}: check coldim and values.",
+                            identifier=name,
+                        )
+                        continue
+                    if name in self.matrices:
+                        self.scene.diagnose(
+                            "duplicate-definition",
+                            "warning",
+                            "reference",
+                            tag,
+                            f"Duplicate GDML matrix definition: {name}",
+                            identifier=name,
+                        )
+                    self.matrices[name] = (
+                        int(columns),
+                        [v for v in entries if v is not None],
+                    )
+                    continue
+                value_text = el.get("value", (el.text or "").strip())
+                value = evaluate_expression(value_text, self.constants, self.matrices)
+                if tag == "quantity" and value is not None:
+                    unit = el.get("unit")
+                    factor = (LEN_UNITS | ANGLE_UNITS).get(unit)
+                    if factor is None:
+                        self.scene.diagnose(
+                            "unknown-unit",
+                            "error",
+                            "numeric",
+                            tag,
+                            f"Unsupported unit {unit!r} for quantity {name!r}.",
+                            identifier=name,
+                        )
+                        continue
+                    value *= factor
                 if value is None:
                     self.scene.diagnose(
                         "unevaluable-expression",
@@ -1362,6 +1541,7 @@ class GDMLSceneBuilder:
             "box",
             "tube",
             "cutTube",
+            "xtru",
             "eltube",
             "cone",
             "trd",
@@ -1372,6 +1552,15 @@ class GDMLSceneBuilder:
         }:
             tris = mesh_solid_primitive(el, self.segments)
             self.solid_fidelity[ref] = "exact" if tris else "none"
+            if not tris:
+                self.scene.diagnose(
+                    "invalid-solid",
+                    "error",
+                    "geometry",
+                    kind,
+                    f"Cannot mesh {kind} solid {ref!r}. Check dimensions and vertices.",
+                    identifier=ref,
+                )
         elif kind in BOOLEAN_SOLIDS:
             tris, subkind = self._boolean_mesh(el, kind, ref, depth, ancestors | {ref})
             kind = f"{kind}/{subkind}"
@@ -1648,6 +1837,23 @@ class GDMLSceneBuilder:
         for pv in physvols:
             ref_el = child(pv, "volumeref")
             if ref_el is None:
+                missing_file = child(pv, "file")
+                name = pv.get("name", "file" if missing_file is not None else "physvol")
+                self._on_placement(
+                    f"{path}/{name}",
+                    path,
+                    placement_matrix(pv, self.positions, self.rotations, self.scales),
+                    False,
+                )
+                if missing_file is None:
+                    self.scene.diagnose(
+                        "missing-volume-reference",
+                        "error",
+                        "reference",
+                        "physvol",
+                        f"Missing volumeref in {path}/{name}",
+                        identifier=name,
+                    )
                 continue
             ref = ref_el.attrib.get("ref", "")
             pv_name = pv.attrib.get("name", ref)
@@ -1724,20 +1930,6 @@ class GDMLSceneBuilder:
                 {tag: children(volume.element, tag) for tag in UNSUPPORTED_DAUGHTERS},
             )
         phys, unsupported = daughters
-        for tag, elements in unsupported.items():
-            if elements:
-                self.unexpanded_counts[tag] = self.unexpanded_counts.get(tag, 0) + len(
-                    elements
-                )
-                self.scene.diagnose(
-                    "unsupported-daughter",
-                    "warning",
-                    "unsupported",
-                    tag,
-                    f"Unsupported GDML daughter construct {tag!r} in volume "
-                    f"{volume.name!r}; not expanded",
-                    identifier=volume.name,
-                )
         container = (
             bool(phys)
             or volume.material.startswith("Galactic")
@@ -1762,39 +1954,56 @@ class GDMLSceneBuilder:
         self.placement_counts[status] += 1
         self.place_physvols(phys, matrix, path, depth, ancestors)
 
-    def known_placements(self) -> int:
-        """How many logical-volume placements the world's tree expands to,
-        counting through assemblies like traversal does but without meshing.
-        Unexpanded constructs (replicas, divisions, parameterised and file
-        daughters) contribute nothing, so with any of them it is a lower
-        bound. Dangling references count as nothing; cycles were already
-        rejected by traversal."""
-        memo: dict[tuple[str, str], int] = {}
+    def _inventory(self) -> tuple[int, Counter[str]]:
+        """Count whole subtrees, including unknown daughters beyond a budget stop."""
+        if self._inventory_cache is not None:
+            return self._inventory_cache
+        memo: dict[tuple[str, str], tuple[int, Counter[str]]] = {}
 
-        def count(kind: str, name: str, depth: int) -> int:
+        def count(kind: str, name: str, depth: int) -> tuple[int, Counter[str]]:
             key = (kind, name)
             if key in memo:
                 return memo[key]
             if depth > MAX_NESTING_DEPTH:
-                return 0
-            memo[key] = 0  # guards against cycles
+                return 0, Counter({"depth": 1})
+            memo[key] = (0, Counter({"cycle": 1}))
             if kind == "assembly":
                 element = self.assemblies[name]
                 total = 0
             else:
                 element = self.volumes[name].element
                 total = 1
-            for pv in children(element, "physvol"):
+            unknown: Counter[str] = Counter()
+            for pv in element:
+                tag = tag_name(pv)
+                if tag in UNSUPPORTED_DAUGHTERS:
+                    unknown[tag] += 1
+                if tag != "physvol":
+                    continue
                 ref_el = child(pv, "volumeref")
-                ref = ref_el.attrib.get("ref", "") if ref_el is not None else ""
+                ref = ref_el.get("ref", "") if ref_el is not None else ""
                 if ref in self.assemblies:
-                    total += count("assembly", ref, depth + 1)
+                    n, missing = count("assembly", ref, depth + 1)
                 elif ref in self.volumes:
-                    total += count("volume", ref, depth + 1)
-            memo[key] = total
-            return total
+                    n, missing = count("volume", ref, depth + 1)
+                else:
+                    unknown["file" if child(pv, "file") is not None else "physvol"] += 1
+                    continue
+                total += n
+                if missing:
+                    unknown.update(missing)
+            memo[key] = (total, unknown)
+            return memo[key]
 
-        return count("volume", self.world, 0) if self.world in self.volumes else 0
+        self._inventory_cache = (
+            count("volume", self.world, 0)
+            if self.world in self.volumes
+            else (0, Counter())
+        )
+        return self._inventory_cache
+
+    def known_placements(self) -> int:
+        return self._inventory()[0]
 
     def completeness(self) -> CompletenessDict:
         """Summarise how much of the geometry the export represents.
@@ -1805,10 +2014,10 @@ class GDMLSceneBuilder:
         because their contents, and so the true total, are unknown.
         """
         counts = dict(self.placement_counts)
-        known = self.known_placements()
+        known, unknown = self._inventory()
         reached = sum(counts.values())
         counts["truncated"] += max(0, known - reached)
-        unexpanded = dict(sorted(self.unexpanded_counts.items()))
+        unexpanded = dict(sorted(unknown.items()))
         return {
             "placements": counts,
             "knownPlacements": max(known, reached),
@@ -1840,6 +2049,15 @@ class GDMLSceneBuilder:
             "file": self.gdml.name,
             "sha256": hashlib.sha256(self.gdml.read_bytes()).hexdigest(),
         }
+        if self.has_files:
+            source["dependencies"] = [
+                {
+                    "file": path.name,
+                    "sha256": digest,
+                    **({} if self.redact_paths else {"path": str(path)}),
+                }
+                for path, digest in self.dependencies.items()
+            ]
         if not self.redact_paths:
             source["path"] = str(self.gdml)
         return {

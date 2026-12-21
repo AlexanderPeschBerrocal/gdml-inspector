@@ -1,0 +1,243 @@
+"""Analytic fixtures for the shared GDML placement normalizer."""
+
+import json
+import math
+
+import pytest
+
+from gdml_inspector import cli
+from gdml_inspector.geometry import signed_volume
+
+from .helpers import bounds, hierarchy_nodes, lazy_builder, scene_builder, vertices
+
+BOX = '<box name="slice" x="250" y="1000" z="1000"/>'
+
+
+def fixture(write_gdml, daughter, solids=BOX, mother="world_box", define=""):
+    return write_gdml(
+        solids=solids,
+        define=define,
+        structure=f"""
+    <volume name="layer"><materialref ref="G4_Si"/><solidref ref="slice"/></volume>
+    <volume name="world"><solidref ref="{mother}"/>{daughter}</volume>""",
+    )
+
+
+def replica(axis, width, unit="mm", offset=0):
+    return f"""<replicavol number="4"><volumeref ref="layer"/>
+    <replicate_along_axis><direction {axis}="1"/><width value="{width}" unit="{unit}"/>
+    <offset value="{offset}" unit="{unit}"/></replicate_along_axis></replicavol>"""
+
+
+@pytest.mark.parametrize("axis", "xyz")
+def test_replica_transforms_and_exports(write_gdml, axis):
+    box = (
+        '<box name="slice" '
+        + " ".join(f'{key}="{250 if key == axis else 1000}"' for key in "xyz")
+        + "/>"
+    )
+    path = fixture(
+        write_gdml,
+        replica(axis, "sizes[1,2]", "cm"),
+        box,
+        define="""
+    <quantity name="pitch" type="length" value="2.5" unit="cm"/>
+    <matrix name="sizes" coldim="2" values="0 pitch"/>""",
+    )
+    scene, nodes = hierarchy_nodes(path)
+    assert scene["meta"]["bbox"] == pytest.approx([-500] * 3 + [500] * 3)
+    assert [
+        nodes[f"world/layer[{i}]"]["localMatrix"][4 * "xyz".index(axis) + 3]
+        for i in range(4)
+    ] == [-375, -125, 125, 375]
+    lazy = lazy_builder(path)
+    lazy.build_chunks()
+    assert lazy.completeness() == scene["meta"]["completeness"]
+    assert lazy.completeness()["knownPlacements"] == 5
+    assert (
+        scene_builder(path, max_objects=1).build()["meta"]["completeness"][
+            "placements"
+        ]["truncated"]
+        == 3
+    )
+
+
+@pytest.mark.parametrize("spec", ['number="3" width="30"', 'width="30"', 'number="3"'])
+def test_offset_division_resizes_box(write_gdml, spec):
+    path = fixture(
+        write_gdml,
+        f'<divisionvol axis="kYAxis" {spec} offset="10" unit="cm"><volumeref ref="layer"/></divisionvol>',
+    )
+    scene, nodes = hierarchy_nodes(path)
+    assert [nodes[f"world/layer[{i}]"]["localMatrix"][7] for i in range(3)] == [
+        -250,
+        50,
+        350,
+    ]
+    assert scene["meta"]["bbox"] == pytest.approx([-500, -400, -500, 500, 500, 500])
+
+
+TUBES = '<tube name="mother" rmin="2" rmax="10" z="8"/><tube name="slice" rmin="2" rmax="10" z="8"/>'
+
+
+@pytest.mark.parametrize("replicated", [False, True])
+def test_radial_shells(write_gdml, replicated):
+    decl = (
+        replica("rho", 2, offset=2)
+        if replicated
+        else '<divisionvol axis="kRho" number="4"><volumeref ref="layer"/></divisionvol>'
+    )
+    path = fixture(write_gdml, decl, TUBES, "mother")
+    builder = scene_builder(path)
+    assert builder.build()["meta"]["objects"] == 4
+    for i, pv in enumerate(builder.volumes["world"].element.findall("physvol")):
+        ref = pv.find("volumeref").get("ref")
+        mesh, _ = builder.solid_mesh(builder.volumes[ref].solid)
+        radii = [math.hypot(x, y) for x, y, z in vertices(mesh)]
+        assert [min(radii), max(radii)] == pytest.approx([2 + 2 * i, 4 + 2 * i])
+
+
+@pytest.mark.parametrize("replicated", [False, True])
+def test_phi_wedges(write_gdml, replicated):
+    decl = (
+        replica("phi", 90, "deg")
+        if replicated
+        else '<divisionvol axis="kPhi" number="4" width="90" unit="deg"><volumeref ref="layer"/></divisionvol>'
+    )
+    scene, nodes = hierarchy_nodes(fixture(write_gdml, decl, TUBES, "mother"))
+    assert nodes["world/layer[0]"]["localMatrix"][:2] == pytest.approx(
+        [math.sqrt(0.5), -math.sqrt(0.5)]
+    )
+    assert bounds(
+        [
+            scene["positions"][i : i + 3]
+            for i in range(0, len(scene["positions"]) // 4, 3)
+        ]
+    ) == pytest.approx([0, 0, -4, 10, 10, 4], abs=1e-6)
+
+
+def test_parameterised_boxes(write_gdml):
+    path = fixture(
+        write_gdml,
+        """<paramvol ncopies="2"><volumeref ref="layer"/>
+    <parameterised_position_size>
+    <parameters number="1"><position x="-2" unit="cm"/><box_dimensions x="1" y="2" z="3" lunit="cm"/></parameters>
+    <parameters number="2"><position x="10"/><rotation z="90" unit="deg"/><box_dimensions x="4" y="6" z="8"/></parameters>
+    </parameterised_position_size></paramvol>""",
+    )
+    assert scene_builder(path).build()["meta"]["bbox"] == pytest.approx(
+        [-25, -10, -15, 13, 10, 15]
+    )
+
+
+def test_nested_external_file_scopes_and_provenance(write_gdml, tmp_path):
+    sub = tmp_path / "pieces"
+    sub.mkdir()
+    part = fixture(
+        write_gdml,
+        '<physvol><volumeref ref="layer"/></physvol>',
+        '<box name="slice" x="a" y="4" z="6"/>',
+        define='<constant name="a" value="2"/>',
+    )
+    part.rename(sub / "part.gdml")
+    middle = fixture(
+        write_gdml,
+        '<physvol name="part"><file name="part.gdml" volname="layer"/><position y="3"/></physvol>',
+    )
+    middle.rename(sub / "middle.gdml")
+    path = fixture(
+        write_gdml,
+        '<physvol name="middle"><file name="pieces/middle.gdml"/><position x="1" unit="cm"/></physvol>',
+        define='<constant name="a" value="50"/>',
+    )
+    builder = scene_builder(path)
+    builder.redact_paths = True
+    meta = builder.build()["meta"]
+    assert meta["bbox"] == pytest.approx([9, 1, -3, 11, 5, 3])
+    deps = meta["provenance"]["input"]["dependencies"]
+    assert [d["file"] for d in deps] == ["middle.gdml", "part.gdml"]
+    assert all(len(d["sha256"]) == 64 and "path" not in d for d in deps)
+
+
+@pytest.mark.parametrize("name", ["missing.gdml", "fixture-1.gdml"])
+def test_failed_files_are_locatable(write_gdml, name):
+    path = fixture(
+        write_gdml, f'<physvol name="sensor"><file name="{name}"/></physvol>'
+    )
+    scene, nodes = hierarchy_nodes(path)
+    assert not nodes["world/sensor"]["rendered"]
+    assert scene["meta"]["completeness"]["unexpandedConstructs"] == {"file": 1}
+    assert "sensor" in scene["meta"]["warnings"][0]
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_json_summary_and_strict_policy(write_gdml, tmp_path, lazy):
+    path = fixture(write_gdml, replica("x", 250) + "<paramvol/>")
+    report = tmp_path / "full.json"
+    args = (["--lazy"] if lazy else []) + [
+        str(path),
+        "--backend",
+        "python",
+        "--validate-only",
+        "--strict",
+        "--fail-on",
+        "unsupported",
+        "--report",
+        str(report),
+        "--report-format",
+        "full",
+    ]
+    assert cli.main(args) != 0
+    data = json.loads(report.read_text())
+    assert data["completeness"] == scene_builder(path).build()["meta"]["completeness"]
+    assert data["diagnostics"][0]["identifier"] == "world"
+
+
+def test_concave_scaled_extrusion(write_gdml):
+    points = [(0, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 2)]
+    polygon = "".join(f'<twoDimVertex x="{x}" y="{y}"/>' for x, y in reversed(points))
+    path = fixture(
+        write_gdml,
+        '<physvol><volumeref ref="layer"/></physvol>',
+        f"""
+    <xtru name="slice" lunit="cm">{polygon}
+    <section zOrder="1" zPosition="3" xOffset="1" scalingFactor="2"/>
+    <section zOrder="0" zPosition="0" scalingFactor="1"/></xtru>""",
+    )
+    builder = scene_builder(path)
+    assert builder.build()["meta"]["bbox"] == pytest.approx([0, 0, 0, 50, 40, 30])
+    mesh, _ = builder.solid_mesh("slice")
+    assert signed_volume(mesh) == pytest.approx(21000)
+
+
+def test_unknown_daughters_beyond_a_budget_stop(write_gdml):
+    path = write_gdml(
+        solids=BOX,
+        structure="""
+    <volume name="layer"><solidref ref="slice"/></volume>
+    <volume name="unknown"><solidref ref="slice"/><paramvol ncopies="3"/></volume>
+    <volume name="world"><solidref ref="world_box"/>
+    <physvol name="first"><volumeref ref="layer"/></physvol>
+    <physvol name="second"><volumeref ref="layer"/></physvol>
+    <physvol name="last"><volumeref ref="unknown"/></physvol></volume>""",
+    )
+    meta = scene_builder(path, max_objects=1).build()["meta"]
+    summary = meta["completeness"]
+    assert summary["knownPlacementsIsLowerBound"]
+    assert summary["unexpandedConstructs"] == {"paramvol": 1}
+    assert summary["placements"]["truncated"] == 2
+    assert any(d["identifier"] == "unknown" for d in meta["diagnostics"])
+
+
+def test_matrix_index_and_angle_quantity(write_gdml):
+    path = fixture(
+        write_gdml,
+        '<physvol><volumeref ref="layer"/><rotation z="rot[2]"/></physvol>',
+        '<box name="slice" x="2" y="4" z="6"/>',
+        define="""<quantity name="quarter" value="90" type="angle" unit="deg"/>
+                 <matrix name="rot" coldim="1" values="0 quarter"/>
+                 <expression name="bad">rot[0]</expression>""",
+    )
+    meta = scene_builder(path).build()["meta"]
+    assert meta["bbox"] == pytest.approx([-2, -1, -3, 2, 1, 3])
+    assert [d["identifier"] for d in meta["diagnostics"]] == ["bad"]

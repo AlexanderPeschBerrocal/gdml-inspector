@@ -201,10 +201,16 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "category; repeatable. Defaults to 'error' alone.",
     )
     parser.add_argument(
+        "--report-format",
+        choices=("diagnostics", "full"),
+        default="diagnostics",
+        help="Choose the legacy diagnostics list or a full report including completeness and provenance.",
+    )
+    parser.add_argument(
         "--report",
         type=Path,
         default=None,
-        help="Write the structured diagnostics list as JSON to this path",
+        help="Write the selected JSON report to this path",
     )
     parser.add_argument(
         "--validate-only",
@@ -300,7 +306,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(
-            json.dumps(meta["diagnostics"], indent=2),
+            json.dumps(
+                {
+                    "diagnostics": meta["diagnostics"],
+                    "completeness": meta["completeness"],
+                    "provenance": meta["provenance"],
+                }
+                if args.report_format == "full"
+                else meta["diagnostics"],
+                indent=2,
+            ),
             encoding="utf-8",
         )
         print(f"Wrote diagnostics report {args.report}")

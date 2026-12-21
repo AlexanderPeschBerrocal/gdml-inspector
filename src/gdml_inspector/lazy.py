@@ -797,12 +797,7 @@ def write_assets(
         else FORMAT_VERSION,
         "featureEdges": True,
         "placements": placements,
-        "provenance": builder.provenance(
-            chunkVertices=builder.chunk_vertices,
-            instancing=builder.instancing,
-            memoryBudgetMiB=builder.memory_budget,
-            grouping=builder.grouping.describe(),
-        ),
+        "provenance": _lazy_provenance(builder),
         "source": builder.source_label(),
         "sourceFile": builder.gdml.name,
         "backend": builder.backend_name,
@@ -947,6 +942,8 @@ def check_reusable(
             f"{str(recorded_digest)[:12]}..., now {current_digest[:12]}...). "
             "Rebuild without --reuse-assets."
         )
+    if "dependencies" in provenance.get("input", {}):
+        return "External GDML files require a fresh export. Rebuild without --reuse-assets."
     settings = provenance.get("settings", {})
     for dest, key in _SETTING_OPTIONS.items():
         if dest in explicit and getattr(args, dest) != settings.get(key):
@@ -1138,10 +1135,16 @@ def build_parser() -> argparse.ArgumentParser:
         "category; repeatable. Defaults to 'error' alone.",
     )
     parser.add_argument(
+        "--report-format",
+        choices=("diagnostics", "full"),
+        default="diagnostics",
+        help="Choose the legacy diagnostics list or a full report including completeness and provenance.",
+    )
+    parser.add_argument(
         "--report",
         type=Path,
         default=None,
-        help="Write the structured diagnostics list as JSON to this path",
+        help="Write the selected JSON report to this path",
     )
     parser.add_argument(
         "--validate-only",
@@ -1315,6 +1318,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             shutil.rmtree(spill_dir, ignore_errors=True)
 
 
+def _lazy_provenance(builder: LazyBuilderMixin) -> dict[str, object]:
+    return builder.provenance(
+        chunkVertices=builder.chunk_vertices,
+        instancing=builder.instancing,
+        memoryBudgetMiB=builder.memory_budget,
+        grouping=builder.grouping.describe(),
+    )
+
+
 def _finish_lazy_export(
     builder: LazyBuilderMixin,
     args: argparse.Namespace,
@@ -1374,7 +1386,19 @@ def _finish_lazy_export(
             print(f"  - ... {len(warnings) - 8} more")
     if args.report is not None:
         args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(json.dumps(diagnostics, indent=2), encoding="utf-8")
+        args.report.write_text(
+            json.dumps(
+                {
+                    "diagnostics": diagnostics,
+                    "completeness": builder.completeness(),
+                    "provenance": _lazy_provenance(builder),
+                }
+                if args.report_format == "full"
+                else diagnostics,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
         print(f"Wrote diagnostics report {args.report}")
     if args.strict:
         fail_on = set(args.fail_on) or {"error"}

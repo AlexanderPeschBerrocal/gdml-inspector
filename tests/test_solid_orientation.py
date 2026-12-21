@@ -143,6 +143,19 @@ def test_primitives_match_pyg4ometry_meshes():
     registry = pyg4ometry.geant4.Registry()
     solid = pyg4ometry.geant4.solid
     cases = [
+        (
+            solid.ExtrudedSolid(
+                "extrusion",
+                [[0, 0], [0, 2], [3, 0]],
+                [[-2, [0, 0], 1], [2, [1, 0], 2]],
+                registry,
+            ),
+            """<xtru><twoDimVertex x="0" y="0"/><twoDimVertex x="0" y="2"/>
+            <twoDimVertex x="3" y="0"/>
+            <section zOrder="0" zPosition="-2" xOffset="0" yOffset="0" scalingFactor="1"/>
+            <section zOrder="1" zPosition="2" xOffset="1" yOffset="0" scalingFactor="2"/></xtru>""",
+            1e-6,
+        ),
         (solid.Box("b", 2, 4, 6, registry), '<box x="2" y="4" z="6"/>', 1e-6),
         (solid.Trd("d", 2, 4, 3, 1, 5, registry), PRIMITIVES["trd"], 1e-6),
         (

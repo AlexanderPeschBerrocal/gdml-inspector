@@ -431,6 +431,10 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             ) from exc
 
         try:
+            if self.has_files:
+                # The native reader would independently open file references,
+                # bypassing our path, scope and cycle checks.
+                raise ValueError("external files require the shared GDML reader")
             try:
                 reader = pyg4_gdml.Reader(
                     str(self.gdml), reduceNISTMaterialsToPredefined=True
@@ -485,7 +489,10 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
     def solid_mesh(
         self, ref: str, depth: int = 0, ancestors: frozenset[str] = frozenset()
     ) -> tuple[list[Triangle], str]:
-        if getattr(self, "pyg4ometry_read_error", None) is not None:
+        if (
+            ref in self.generated_solids
+            or getattr(self, "pyg4ometry_read_error", None) is not None
+        ):
             return super().solid_mesh(ref, depth, ancestors)
         key = f"pyg4ometry:{ref}"
         if key in self.mesh_cache:
