@@ -225,7 +225,9 @@ def test_missing_volume_reference_is_skipped_with_a_warning(write_gdml):
 
 def test_unsupported_solid_is_reported_as_skipped(single_volume):
     scene = scene_builder(
-        single_volume('<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>')
+        single_volume(
+            '<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>'
+        )
     ).build()
     assert scene["positions"] == []
     assert any("Unsupported solid type hype" in w for w in scene["meta"]["warnings"])

@@ -245,7 +245,9 @@ def test_alpha_mode_follows_material_opacity(monkeypatch):
 
 
 def test_unsupported_solid_diagnostic_is_reported(single_volume):
-    path = single_volume('<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>')
+    path = single_volume(
+        '<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>'
+    )
     _gltf_json, _binary_data, builder = gltf_document(path)
     assert any(
         "Unsupported solid type hype" in message
@@ -300,7 +302,9 @@ def test_cli_missing_backend_returns_3(example_gdml, monkeypatch, tmp_path, caps
 
 
 def test_cli_report_writes_structured_diagnostics(single_volume, tmp_path):
-    path = single_volume('<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>')
+    path = single_volume(
+        '<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>'
+    )
     report = tmp_path / "report.json"
     out = tmp_path / "out.glb"
     gltf.main(

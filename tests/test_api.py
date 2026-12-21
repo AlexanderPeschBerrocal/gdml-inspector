@@ -69,7 +69,9 @@ def test_world_triangles_match_the_bounds(single_volume):
 
 
 def test_unsupported_solid_diagnostic_is_reported(single_volume):
-    path = single_volume('<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>')
+    path = single_volume(
+        '<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>'
+    )
     geometry = api_geometry(path)
     assert geometry.placements == ()
     assert any(d.code == "unsupported-solid-type" for d in geometry.diagnostics)
