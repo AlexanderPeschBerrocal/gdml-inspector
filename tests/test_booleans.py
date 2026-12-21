@@ -310,7 +310,7 @@ def test_an_empty_boolean_result_is_diagnosed_and_not_drawn(single_volume):
 def test_a_boolean_over_an_approximated_operand_is_itself_approximated(single_volume):
     path = single_volume("""
 <box name="a" x="2" y="2" z="2" lunit="mm"/>
-<sphere name="s" rmax="1" lunit="mm"/>
+<hype name="s" rmax="1" z="2" lunit="mm"/>
 <union name="inner"><first ref="a"/><second ref="s"/></union>
 <box name="b" x="1" y="1" z="1" lunit="mm"/>
 <subtraction name="shape"><first ref="inner"/><second ref="b"/></subtraction>""")

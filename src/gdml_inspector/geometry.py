@@ -12,7 +12,7 @@ import sys
 import xml.etree.ElementTree as ET
 from array import array
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
@@ -50,6 +50,28 @@ QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}
 # enough to fail with an actionable error well before the Python call stack.
 MAX_NESTING_DEPTH = 256
 BOOLEAN_SOLIDS = frozenset({"union", "subtraction", "intersection"})
+# Solids the Python backend meshes itself (mesh_solid_primitive).
+PRIMITIVE_SOLIDS = frozenset(
+    {
+        "box",
+        "tube",
+        "cutTube",
+        "xtru",
+        "eltube",
+        "cone",
+        "trd",
+        "trap",
+        "para",
+        "polycone",
+        "polyhedra",
+        "torus",
+        "sphere",
+        "orb",
+        "ellipsoid",
+        "tet",
+        "tessellated",
+    }
+)
 
 # Declarations left after normalization have unknown contents.
 UNSUPPORTED_DAUGHTERS = {"replicavol", "paramvol", "divisionvol", "file"}
@@ -91,6 +113,15 @@ NUMERIC_EXPRESSION_KEYS = {
     "y2",
     "rtor",
     "numsides",
+    "r",
+    "starttheta",
+    "deltatheta",
+    "alpha",
+    "ax",
+    "by",
+    "cz",
+    "zcut1",
+    "zcut2",
 }
 _EXTRA_KEYS = {
     "section": {"scalingFactor", "xOffset", "yOffset", "zOrder", "zPosition"},
@@ -509,35 +540,183 @@ def _mesh_revolved_profile(
     n: int,
     radius_scale: float = 1.0,
 ) -> list[Triangle]:
-    """Mesh a polycone/polyhedra from its z planes.
+    """Mesh a polycone/polyhedra from its z planes: the outer radii up the
+    planes and the inner radii back down, swept through ``n`` steps."""
+    return _mesh_revolved_loop(
+        [(r * radius_scale, z) for r, z in zip(rmaxs, zs, strict=True)],
+        [(r * radius_scale, z) for r, z in zip(rmins, zs, strict=True)],
+        start,
+        delta,
+        n,
+    )
 
-    The (r, z) cross-section is one closed loop -- up the outer radii, across
-    the last plane, down the inner radii and back across the first plane --
-    swept through ``n`` azimuthal steps. Meshing every loop edge the same way
-    keeps the winding consistent, including steps where adjacent planes share
-    a z value; inner radii of zero produce degenerate triangles that
-    ``add_tri`` drops. Partial sweeps are closed by one trapezoid per z
-    interval at each end.
+
+def _mesh_revolved_loop(
+    outer: Sequence[tuple[float, float]],
+    inner: Sequence[tuple[float, float]],
+    start: float,
+    delta: float,
+    n: int,
+) -> list[Triangle]:
+    """Sweep a closed (rho, z) cross-section through ``n`` azimuthal steps.
+
+    ``outer`` and ``inner`` are matching point lists; the cross-section is
+    one closed loop -- along the outer points, across to the last inner
+    point, back along the inner points and across to the first outer point.
+    Meshing every loop edge the same way keeps the winding consistent,
+    including steps where adjacent points share a z value; points on the
+    axis produce degenerate triangles that ``add_tri`` drops. Partial sweeps
+    are closed by one quad per step between the inner and outer points at
+    each end. The loop direction decides the winding;
+    ``mesh_solid_primitive`` turns it outwards.
     """
     phis = [start + delta * i / n for i in range(n + 1)]
     cos_sin = [(math.cos(p), math.sin(p)) for p in phis]
 
-    def ring(radius: float, z: float) -> list[Vec3]:
-        r = radius * radius_scale
-        return [(r * c, r * s, z) for c, s in cos_sin]
+    def ring(rho: float, z: float) -> list[Vec3]:
+        return [(rho * c, rho * s, z) for c, s in cos_sin]
 
-    outer = [ring(r, z) for r, z in zip(rmaxs, zs, strict=True)]
-    inner = [ring(r, z) for r, z in zip(rmins, zs, strict=True)]
-    loop = outer + inner[::-1]
+    outer_rings = [ring(rho, z) for rho, z in outer]
+    inner_rings = [ring(rho, z) for rho, z in inner]
+    loop = outer_rings + inner_rings[::-1]
     tris: list[Triangle] = []
     for k in range(len(loop)):
         ra, rb = loop[k], loop[(k + 1) % len(loop)]
         for i in range(n):
             add_quad(tris, ra[i], ra[i + 1], rb[i + 1], rb[i])
     if delta < 2 * math.pi * 0.999:
-        for k in range(len(zs) - 1):
-            add_quad(tris, inner[k][0], outer[k][0], outer[k + 1][0], inner[k + 1][0])
-            add_quad(tris, inner[k + 1][n], outer[k + 1][n], outer[k][n], inner[k][n])
+        o, m = outer_rings, inner_rings
+        for k in range(len(outer) - 1):
+            add_quad(tris, m[k][0], o[k][0], o[k + 1][0], m[k + 1][0])
+            add_quad(tris, m[k + 1][n], o[k + 1][n], o[k][n], m[k][n])
+    return tris
+
+
+def _mesh_sphere(
+    rmin: float,
+    rmax: float,
+    start: float,
+    delta: float,
+    theta_start: float,
+    theta_delta: float,
+    segments: int,
+) -> list[Triangle]:
+    """A spherical shell section, like G4Sphere: theta is measured from +z
+    and the theta range is clipped to [0, pi]."""
+    start, delta = _positive_sweep(start, delta)
+    theta_start, theta_delta = _positive_sweep(theta_start, theta_delta)
+    t0 = max(0.0, theta_start)
+    t1 = min(math.pi, theta_start + theta_delta)
+    delta = min(delta, 2 * math.pi)
+    if rmax <= 0 or rmin < 0 or rmin >= rmax or delta <= 0 or t1 <= t0:
+        return []
+    n = max(3, int(math.ceil(segments * delta / (2 * math.pi))))
+    m = max(2, int(math.ceil(segments / 2 * (t1 - t0) / math.pi)))
+    thetas = [t0 + (t1 - t0) * k / m for k in range(m + 1)]
+    return _mesh_revolved_loop(
+        [(rmax * math.sin(t), rmax * math.cos(t)) for t in thetas],
+        [(rmin * math.sin(t), rmin * math.cos(t)) for t in thetas],
+        start,
+        delta,
+        n,
+    )
+
+
+def _mesh_ellipsoid(attrs: dict[str, str], segments: int) -> list[Triangle]:
+    """Like G4Ellipsoid: ax, by, cz are semi-axes; zcut1/zcut2 cut it below
+    and above, both zero meaning uncut, and cuts beyond cz are clipped."""
+    a, b, c = length(attrs, "ax"), length(attrs, "by"), length(attrs, "cz")
+    low, high = length(attrs, "zcut1"), length(attrs, "zcut2")
+    if low == 0 and high == 0:
+        low, high = -c, c
+    if min(a, b, c) <= 0 or low >= c or high <= -c or low >= high:
+        return []
+    low, high = max(low, -c), min(high, c)
+    t0, t1 = math.acos(high / c), math.acos(low / c)
+    m = max(2, int(math.ceil(segments / 2 * (t1 - t0) / math.pi)))
+    # Unit sphere section with its cut caps flat (inner points on the axis),
+    # stretched to the semi-axes; positive scaling keeps the winding.
+    zs = [math.cos(t0 + (t1 - t0) * k / m) for k in range(m + 1)]
+    zs[0], zs[-1] = high / c, low / c
+    unit = _mesh_revolved_loop(
+        [(math.sqrt(max(0.0, 1 - z * z)), z) for z in zs],
+        [(0.0, z) for z in zs],
+        0.0,
+        2 * math.pi,
+        max(3, segments),
+    )
+
+    def stretch(p: Vec3) -> Vec3:
+        return (p[0] * a, p[1] * b, p[2] * c)
+
+    return [(stretch(p), stretch(q), stretch(r)) for p, q, r in unit]
+
+
+def _mesh_para(attrs: dict[str, str]) -> list[Triangle]:
+    """Like G4GDMLReadSolids::ParaRead: x, y, z are full lengths; alpha
+    shears x along y, theta/phi tilt the line joining the z face centres."""
+    dx, dy, dz = length(attrs, "x") / 2, length(attrs, "y") / 2, length(attrs, "z") / 2
+    if min(dx, dy, dz) <= 0:
+        return []
+    tan_alpha = math.tan(angle(attrs, "alpha"))
+    theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
+    tx, ty = math.tan(theta) * math.cos(phi), math.tan(theta) * math.sin(phi)
+    return _mesh_hexahedron(
+        [
+            (z * tx + y * tan_alpha + x, z * ty + y, z)
+            for z in (-dz, dz)
+            for y in (-dy, dy)
+            for x in (-dx, dx)
+        ]
+    )
+
+
+def _facet_vertices(
+    facet: ET.Element, count: int, positions: Mapping[str, ET.Element]
+) -> list[Vec3] | None:
+    """A tet's or facet's vertices, like G4GDMLReadSolids: each names a
+    <define> position (in its own unit) and is then scaled by the element's
+    lunit. RELATIVE facets give later vertices as offsets from the first."""
+    scale = LEN_UNITS.get(facet.get("lunit"), 1.0)
+    points: list[Vec3] = []
+    for i in range(1, count + 1):
+        position = positions.get(facet.get(f"vertex{i}", ""))
+        if position is None:
+            return None
+        x, y, z = parse_vec(position, LEN_UNITS)
+        points.append((x * scale, y * scale, z * scale))
+    if facet.get("type", "ABSOLUTE") == "RELATIVE":
+        x0, y0, z0 = points[0]
+        points[1:] = [(x0 + x, y0 + y, z0 + z) for x, y, z in points[1:]]
+    return points
+
+
+def _mesh_tet(el: ET.Element, positions: Mapping[str, ET.Element]) -> list[Triangle]:
+    v = _facet_vertices(el, 4, positions)
+    if v is None:
+        return []
+    tris: list[Triangle] = []
+    for a, b, c in ((0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)):
+        add_tri(tris, v[a], v[b], v[c])
+    return tris if abs(signed_volume(tris)) > 1e-12 else []
+
+
+def _mesh_tessellated(
+    el: ET.Element, positions: Mapping[str, ET.Element]
+) -> list[Triangle]:
+    """Facets as given; Geant4 requires them anticlockwise seen from outside."""
+    tris: list[Triangle] = []
+    for facet in el:
+        kind = tag_name(facet)
+        count = {"triangular": 3, "quadrangular": 4}.get(kind)
+        if count is None:
+            continue
+        v = _facet_vertices(facet, count, positions)
+        if v is None:
+            return []
+        add_tri(tris, v[0], v[1], v[2])
+        if count == 4:
+            add_tri(tris, v[0], v[2], v[3])
     return tris
 
 
@@ -605,15 +784,47 @@ def _mesh_xtru(el: ET.Element) -> list[Triangle]:
     return tris
 
 
-def mesh_solid_primitive(el: ET.Element, segments: int) -> list[Triangle]:
-    """Mesh one primitive GDML solid as a closed, outward-wound surface."""
-    tris = _mesh_primitive(el, segments)
+def mesh_solid_primitive(
+    el: ET.Element,
+    segments: int,
+    positions: Mapping[str, ET.Element] | None = None,
+) -> list[Triangle]:
+    """Mesh one primitive GDML solid as a closed, outward-wound surface.
+
+    ``positions`` maps <define> position names to their elements, for the
+    solids whose vertices reference them (tet, tessellated).
+    """
+    tris = _mesh_primitive(el, segments, positions or {})
     return orient_outward(tris) if tris else tris
 
 
-def _mesh_primitive(el: ET.Element, segments: int) -> list[Triangle]:
+def _mesh_primitive(
+    el: ET.Element, segments: int, positions: Mapping[str, ET.Element]
+) -> list[Triangle]:
     attrs = el.attrib
     kind = tag_name(el)
+    if kind == "sphere":
+        return _mesh_sphere(
+            length(attrs, "rmin"),
+            length(attrs, "rmax"),
+            angle(attrs, "startphi"),
+            angle(attrs, "deltaphi", 360),
+            angle(attrs, "starttheta"),
+            angle(attrs, "deltatheta", 180),
+            segments,
+        )
+    if kind == "orb":
+        return _mesh_sphere(
+            0.0, length(attrs, "r"), 0.0, 2 * math.pi, 0.0, math.pi, segments
+        )
+    if kind == "ellipsoid":
+        return _mesh_ellipsoid(attrs, segments)
+    if kind == "para":
+        return _mesh_para(attrs)
+    if kind == "tet":
+        return _mesh_tet(el, positions)
+    if kind == "tessellated":
+        return _mesh_tessellated(el, positions)
     if kind == "xtru":
         return _mesh_xtru(el)
     if kind == "box":
@@ -871,8 +1082,18 @@ def semantic_path(path: str) -> str:
 
 # Solid attributes solid_params() reads as lengths vs. angles; together this
 # is exactly NUMERIC_EXPRESSION_KEYS, split by which unit conversion applies.
-_SOLID_LENGTH_PARAM_KEYS = NUMERIC_EXPRESSION_KEYS - {"startphi", "deltaphi"}
-_SOLID_ANGLE_PARAM_KEYS = {"startphi", "deltaphi", "theta", "phi", "alpha1", "alpha2"}
+_SOLID_LENGTH_PARAM_KEYS = set(NUMERIC_EXPRESSION_KEYS)
+_SOLID_ANGLE_PARAM_KEYS = {
+    "startphi",
+    "deltaphi",
+    "starttheta",
+    "deltatheta",
+    "theta",
+    "phi",
+    "alpha",
+    "alpha1",
+    "alpha2",
+}
 _SOLID_LENGTH_PARAM_KEYS -= _SOLID_ANGLE_PARAM_KEYS | {"numsides"}
 
 
@@ -1537,20 +1758,8 @@ class GDMLSceneBuilder:
                 f"GDML solid nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
             )
         kind = tag_name(el)
-        if kind in {
-            "box",
-            "tube",
-            "cutTube",
-            "xtru",
-            "eltube",
-            "cone",
-            "trd",
-            "trap",
-            "polycone",
-            "polyhedra",
-            "torus",
-        }:
-            tris = mesh_solid_primitive(el, self.segments)
+        if kind in PRIMITIVE_SOLIDS:
+            tris = mesh_solid_primitive(el, self.segments, self.positions)
             self.solid_fidelity[ref] = "exact" if tris else "none"
             if not tris:
                 self.scene.diagnose(
