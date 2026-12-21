@@ -146,7 +146,6 @@ working directory, and closes its socket on shutdown.
   exporter dictionaries. Mypy covers package code and scripts; details belong to
   [testing](testing.md#static-type-checking).
 
-The ROOT Explorer consumer adapter remains [roadmap work](roadmap/README.md).
-Material-budget computation belongs in external tools; any future overlay interface
-must carry explicit units, coordinates and provenance rather than infer physics
-from these display meshes.
+Material-budget computation belongs in external tools, not in this package;
+the display meshes are for inspection and must not be used to infer physics
+quantities. See the [roadmap](roadmap/README.md) for what is not planned.
