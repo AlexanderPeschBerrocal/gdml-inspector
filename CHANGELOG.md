@@ -95,6 +95,8 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- The project is licensed under the BSD 3-Clause License (`LICENSE`); the
+  package metadata declares `BSD-3-Clause`.
 - An **η lines** toggle in both viewers draws lines of constant pseudorapidity
   (η = 0, ±1, …, ±4) from the origin to the detector envelope, in the r–z plane
   facing the camera, with labels (#98). Saved views store it as
