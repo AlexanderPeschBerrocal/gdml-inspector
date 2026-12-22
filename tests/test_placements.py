@@ -134,16 +134,19 @@ def test_parameterised_boxes(write_gdml):
 def test_nested_external_file_scopes_and_provenance(write_gdml, tmp_path):
     sub = tmp_path / "pieces"
     sub.mkdir()
-    part = fixture(
-        write_gdml,
-        '<physvol><volumeref ref="layer"/></physvol>',
-        '<box name="slice" x="a" y="4" z="6"/>',
+    part = write_gdml(
+        solids='<box name="part" x="a" y="4" z="6"/>',
         define='<constant name="a" value="2"/>',
+        structure='<volume name="part"><materialref ref="G4_Si"/>'
+        '<solidref ref="part"/></volume>',
+        world="part",
     )
     part.rename(sub / "part.gdml")
-    middle = fixture(
-        write_gdml,
-        '<physvol name="part"><file name="part.gdml" volname="layer"/><position y="3"/></physvol>',
+    middle = write_gdml(
+        solids="",
+        structure='<volume name="middle"><solidref ref="world_box"/><physvol name="part">'
+        '<file name="part.gdml" volname="part"/><position y="3"/></physvol></volume>',
+        world="middle",
     )
     middle.rename(sub / "middle.gdml")
     path = fixture(

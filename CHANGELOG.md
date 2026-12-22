@@ -84,6 +84,10 @@ process.
 
 ### Fixed
 
+- Solid and volume names are shared between a main file and its external files,
+  as in Geant4: the first definition read is used everywhere, with a warning.
+  Each file used its own before, so the viewer could show another shape than the
+  simulation uses (#153).
 - `<tet>` and `<tessellated>` solids in external files are drawn. Their vertices
   were not found, or were taken from positions of the same name in the main
   file (#148).
