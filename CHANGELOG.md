@@ -84,6 +84,10 @@ process.
 
 ### Fixed
 
+- glTF exports respect `--max-objects` and `--max-vertices` exactly; they held
+  one object too many. An export with nothing to draw is now valid glTF, and
+  `--gltf` prints the completeness summary. Large exports also need less time
+  and memory (#126).
 - glTF exports keep every placement when siblings share a name or have none.
   Only the last one was written (#125). Node names that contain `/` are no
   longer cut.

@@ -21,7 +21,7 @@ import tempfile
 from array import array
 from collections.abc import Sequence
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from urllib.parse import quote
 
 from . import __version__
@@ -50,7 +50,7 @@ class _Placement:
         self.volume: base.VolumeDef | None = None
 
 
-class GltfMixin:
+class GltfMixin(base.GDMLSceneBuilder):
     """Records each placement's local transform and the volume it draws, which
     traverse()/place_physvols() already compute and discard after folding them
     into the cumulative world matrix the other exporters use. build_gltf()
@@ -58,12 +58,16 @@ class GltfMixin:
 
     Siblings may share a name and so a path, so placements are numbered in
     traversal order. That order is depth-first and a path is longer than its
-    parent's, so the latest placement at a path is the one being traversed."""
+    parent's, so the latest placement at a path is the one being traversed.
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
+    The base class is declared for mypy, as in HierarchyMixin."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self._placements: list[_Placement] = []
         self._latest: dict[str, int] = {}
+        self.total_objects = 0
+        self.total_vertices = 0
 
     def _record(self, path: str, placement: _Placement) -> None:
         self._latest[path] = len(self._placements)
@@ -78,8 +82,19 @@ class GltfMixin:
     def _on_volume(self, path: str, volume: base.VolumeDef, render: bool) -> None:
         if not self._placements:
             self._record(path, _Placement(path, -1, None))  # the world
-        if render:
-            self._placements[self._latest[path]].volume = volume
+
+    def add_volume(self, volume: base.VolumeDef, matrix: base.Mat4, path: str) -> None:
+        """Count the object against the caps and mark its node as drawn. The
+        mesh is shared, so no world-space copy is made of it."""
+        tris, _kind = self.solid_mesh(volume.solid)
+        vertices = len(tris) * 3
+        if not tris or not self._admit_object(
+            path, vertices, self.total_objects, self.total_vertices
+        ):
+            return
+        self.total_objects += 1
+        self.total_vertices += vertices
+        self._placements[self._latest[path]].volume = volume
 
 
 class GltfGDMLSceneBuilder(GltfMixin, base.GDMLSceneBuilder):
@@ -232,14 +247,18 @@ class _GltfDocument:
         return index
 
     def to_json(self, root_node_index: int, buffer_uri: str | None = None) -> dict:
-        buffer: dict[str, object] = {"byteLength": len(self.buffer)}
-        if buffer_uri is not None:
-            buffer["uri"] = buffer_uri
-        return {
+        document: dict[str, object] = {
             "asset": {"version": "2.0", "generator": "gdml-inspector"},
             "scene": 0,
             "scenes": [{"nodes": [root_node_index]}],
             "nodes": self.nodes,
+        }
+        if not self.meshes:
+            return document  # glTF allows neither empty lists nor empty buffers
+        buffer: dict[str, object] = {"byteLength": len(self.buffer)}
+        if buffer_uri is not None:
+            buffer["uri"] = buffer_uri
+        return document | {
             "meshes": self.meshes,
             "materials": self.materials,
             "accessors": self.accessors,
@@ -252,7 +271,7 @@ def build_gltf(builder: GltfBuilder) -> tuple[dict, bytes]:
     """Parse, walk, and assemble a glTF document from a GltfGDMLSceneBuilder
     or GltfPyg4ometrySceneBuilder instance. Drives traverse() directly
     (not build()): the flat world-space accumulation the other exporters
-    need is irrelevant here, and traverse()'s existing budget/cycle/depth/
+    need is not made here, and traverse()'s existing budget/cycle/depth/
     diagnostic logic already does everything this needs by calling into it,
     via the no-op-by-default _on_placement()/_on_volume() hooks this
     builder overrides."""
@@ -289,22 +308,26 @@ def write_glb(gltf_json: dict, binary_data: bytes, path: Path) -> None:
         json.dumps(gltf_json, separators=(",", ":")).encode("utf-8"), b" "
     )
     bin_bytes = _pad(binary_data, b"\x00")
-    total_length = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
+    total_length = 12 + 8 + len(json_bytes)
+    if bin_bytes:
+        total_length += 8 + len(bin_bytes)
     with path.open("wb") as handle:
         handle.write(struct.pack("<4sII", b"glTF", _GLB_VERSION, total_length))
         handle.write(struct.pack("<I4s", len(json_bytes), _GLB_CHUNK_TYPE_JSON))
         handle.write(json_bytes)
-        handle.write(struct.pack("<I4s", len(bin_bytes), _GLB_CHUNK_TYPE_BIN))
-        handle.write(bin_bytes)
+        if bin_bytes:
+            handle.write(struct.pack("<I4s", len(bin_bytes), _GLB_CHUNK_TYPE_BIN))
+            handle.write(bin_bytes)
 
 
 def write_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None:
-    bin_path = path.with_suffix(".bin")
-    bin_path.write_bytes(binary_data)
     document = dict(gltf_json)
-    document["buffers"] = [
-        {"byteLength": len(binary_data), "uri": quote(bin_path.name)}
-    ]
+    if binary_data:
+        bin_path = path.with_suffix(".bin")
+        bin_path.write_bytes(binary_data)
+        document["buffers"] = [
+            {"byteLength": len(binary_data), "uri": quote(bin_path.name)}
+        ]
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
 
 
@@ -392,9 +415,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         write_glb(gltf_json, binary_data, output)
     print(f"Wrote {output}")
     print(
-        f"Nodes: {len(gltf_json['nodes']):,}  Meshes: {len(gltf_json['meshes']):,}  "
+        f"Nodes: {len(gltf_json['nodes']):,}  Meshes: {len(gltf_json.get('meshes', [])):,}  "
         f"Binary: {len(binary_data) / 1024:.1f} KiB"
     )
+    for line in base.format_completeness(builder.completeness()):
+        print(line)
 
     warnings = base.format_warnings(builder.scene.diagnostics)
     if warnings:
