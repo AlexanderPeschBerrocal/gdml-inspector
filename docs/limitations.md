@@ -222,9 +222,11 @@ interchange rather than a lossless GDML representation.
 
 ## Placement identity and hierarchy
 
-The hierarchy and glTF nodes are keyed by placement path. Two anonymous sibling
-`physvol` elements referencing the same logical volume can produce the same path
-and collapse into one node. Give repeated siblings unique placement names.
+The viewers' hierarchy is keyed by placement path. Sibling `physvol` elements
+with the same name, or unnamed ones placing the same volume, have the same path:
+all of them are drawn, but the tree shows one row for them. Give repeated
+siblings unique placement names. glTF exports have one node per placement, which
+may share a name.
 Saved views also use paths; renaming placements can make entries stale.
 
 Trees expand incrementally but do not use virtualized scrolling. A flat detector

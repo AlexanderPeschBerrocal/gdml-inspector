@@ -8,6 +8,7 @@ import struct
 import pytest
 
 from gdml_inspector import gltf
+from gdml_inspector.api import Geometry, world_triangles
 
 from .helpers import gltf_document
 
@@ -155,6 +156,87 @@ def test_repeated_placement_shares_one_mesh_index(write_gdml, tmp_path):
     assert one["mesh"] == two["mesh"]
     assert len(document["meshes"]) == 1
     assert len(document["accessors"]) == 1
+
+
+def _world_boxes(document, binary_data):
+    """The bounding box in mm of every drawn node, via the node hierarchy."""
+    boxes = []
+
+    def visit(index, parent):
+        node = document["nodes"][index]
+        # glTF matrices are column-major.
+        m = node.get("matrix", [float(i % 5 == 0) for i in range(16)])
+        world = [
+            [sum(parent[r][k] * m[4 * c + k] for k in range(4)) for c in range(4)]
+            for r in range(4)
+        ]
+        if "mesh" in node:
+            (primitive,) = document["meshes"][node["mesh"]]["primitives"]
+            points = [
+                [sum(row[k] * v for k, v in enumerate((*p, 1))) * 1000 for row in world]
+                for p in read_positions(
+                    document, binary_data, primitive["attributes"]["POSITION"]
+                )
+            ]
+            axes = list(zip(*points, strict=True))[:3]
+            boxes.append([*map(min, axes), *map(max, axes)])
+        for child in node.get("children", []):
+            visit(child, world)
+
+    identity = [[float(r == c) for c in range(4)] for r in range(4)]
+    visit(document["scenes"][0]["nodes"][0], identity)
+    return sorted([round(v, 3) + 0.0 for v in box] for box in boxes)
+
+
+def test_siblings_with_the_same_or_no_name_are_all_exported(write_gdml):
+    def place(ref, name, x, y=0):
+        name = f'name="{name}"' if name else ""
+        return (
+            f'<physvol {name}><volumeref ref="{ref}"/>'
+            f'<position x="{x}" y="{y}" unit="mm"/></physvol>'
+        )
+
+    def volume(name, daughters):
+        return (
+            f'<volume name="{name}"><materialref ref="Galactic"/>'
+            f'<solidref ref="world_box"/>{daughters}</volume>'
+        )
+
+    path = write_gdml(
+        solids='<box name="shape" x="2" y="4" z="6" lunit="mm"/>',
+        structure='<volume name="leaf"><materialref ref="G4_Si"/>'
+        '<solidref ref="shape"/></volume>'
+        + volume("mother", place("leaf", "q", 1) + place("leaf", "q", 5))
+        + f'<assembly name="group">{place("leaf", "", 0, 9)}</assembly>'
+        + volume("other", place("leaf", "q", 3))
+        + volume(
+            "world",
+            "".join(place("leaf", "p", x) for x in (-100, 0, 100))
+            + "".join(place("leaf", "", 0, y) for y in (-100, 100))
+            # Same path for copies with different contents, and a name with "/"
+            # that spells the path of another placement.
+            + place("mother", "m", 200)
+            + place("other", "m", 300)
+            + place("leaf", "m/q", 400)
+            + "".join(place("group", "g", x) for x in (500, 600)),
+        ),
+    )
+    document, binary_data, _builder = gltf_document(path)
+    assert_structurally_valid(document, len(binary_data))
+
+    geometry = Geometry.load(path)
+    assert len(geometry.placements) == 11
+    expected = []
+    for placement in geometry.placements:
+        points = [p for t in world_triangles(geometry, placement) for p in t]
+        axes = list(zip(*points, strict=True))
+        expected.append([round(v, 3) + 0.0 for v in (*map(min, axes), *map(max, axes))])
+    assert _world_boxes(document, binary_data) == sorted(expected)
+
+    children = [c for node in document["nodes"] for c in node.get("children", [])]
+    assert sorted(children) == list(range(1, len(document["nodes"])))
+    names = [document["nodes"][i]["name"] for i in document["nodes"][0]["children"]]
+    assert names == ["p"] * 3 + ["leaf"] * 2 + ["m", "m", "m/q", "g", "g"]
 
 
 def test_hidden_container_is_an_empty_pivot_with_nested_children(write_gdml, tmp_path):

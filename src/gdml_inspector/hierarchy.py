@@ -18,10 +18,9 @@ from .pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 class HierarchyNodeDict(TypedDict):
     """One node of the world-to-placement tree, independent of whether it
-    has a rendered mesh. Keyed by path like GltfMixin's node tree, with the
-    same pre-existing limitation: two anonymous physvols placing the same
-    volume under the same mother, with no explicit physvol name, collide
-    on path (see docs/limitations.md)."""
+    has a rendered mesh. Keyed by path, so sibling physvols that share a name,
+    or are unnamed and place the same volume, collide (see
+    docs/limitations.md)."""
 
     path: str
     parentPath: str | None
@@ -138,9 +137,7 @@ class HierarchyColumns:
 
 class HierarchyMixin(base.GDMLSceneBuilder):
     """Records the full placement tree -- including non-rendered container
-    and assembly nodes that add_volume() never sees -- keyed by path, the
-    same way GltfMixin records flat per-path records for its own node
-    tree. Building the nested JSON array happens afterward in
+    and assembly nodes that add_volume() never sees -- keyed by path. Building the nested JSON array happens afterward in
     hierarchy_nodes(), not here.
 
     Declares GDMLSceneBuilder as its base purely so mypy can check this

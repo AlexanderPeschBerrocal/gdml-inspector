@@ -37,25 +37,49 @@ _GLB_CHUNK_TYPE_JSON = b"JSON"
 _GLB_CHUNK_TYPE_BIN = b"BIN\x00"
 
 
+class _Placement:
+    """One placement: its future glTF node. The mesh is set later, and only
+    for a volume that is drawn."""
+
+    __slots__ = ("name", "parent", "matrix", "volume")
+
+    def __init__(self, name: str, parent: int, matrix: base.Mat4 | None) -> None:
+        self.name = name
+        self.parent = parent
+        self.matrix = matrix
+        self.volume: base.VolumeDef | None = None
+
+
 class GltfMixin:
-    """Records each placement's local transform and each volume's render
-    decision, keyed by path, as traverse()/place_physvols() already compute
-    both and discard them after folding into the cumulative world matrix
-    the other exporters use. Building the actual node tree from these flat,
-    path-keyed records happens afterward in build_gltf(), not here."""
+    """Records each placement's local transform and the volume it draws, which
+    traverse()/place_physvols() already compute and discard after folding them
+    into the cumulative world matrix the other exporters use. build_gltf()
+    turns the records into nodes afterward.
+
+    Siblings may share a name and so a path, so placements are numbered in
+    traversal order. That order is depth-first and a path is longer than its
+    parent's, so the latest placement at a path is the one being traversed."""
 
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__(*args, **kwargs)
-        self._placements: dict[str, tuple[str, base.Mat4, bool]] = {}
-        self._volume_at_path: dict[str, tuple[base.VolumeDef, bool]] = {}
+        self._placements: list[_Placement] = []
+        self._latest: dict[str, int] = {}
+
+    def _record(self, path: str, placement: _Placement) -> None:
+        self._latest[path] = len(self._placements)
+        self._placements.append(placement)
 
     def _on_placement(
         self, path: str, parent_path: str, local_matrix: base.Mat4, is_assembly: bool
     ) -> None:
-        self._placements[path] = (parent_path, local_matrix, is_assembly)
+        name = path[len(parent_path) + 1 :]
+        self._record(path, _Placement(name, self._latest[parent_path], local_matrix))
 
     def _on_volume(self, path: str, volume: base.VolumeDef, render: bool) -> None:
-        self._volume_at_path[path] = (volume, render)
+        if not self._placements:
+            self._record(path, _Placement(path, -1, None))  # the world
+        if render:
+            self._placements[self._latest[path]].volume = volume
 
 
 class GltfGDMLSceneBuilder(GltfMixin, base.GDMLSceneBuilder):
@@ -237,36 +261,20 @@ def build_gltf(builder: GltfBuilder) -> tuple[dict, bytes]:
     builder.traverse(world_volume, base.identity(), builder.world)
 
     doc = _GltfDocument()
-    node_index: dict[str, int] = {}
-
-    def ensure_node(path: str) -> int:
-        if path in node_index:
-            return node_index[path]
-        node: dict[str, object] = {"name": path.rsplit("/", 1)[-1]}
-        entry = builder._volume_at_path.get(path)
-        if entry is not None:
-            volume, render = entry
-            if render:
-                mesh_index = doc.get_or_create_mesh(
-                    builder, volume.solid, volume.material
-                )
-                if mesh_index is not None:
-                    node["mesh"] = mesh_index
-        index = len(doc.nodes)
+    for index, placement in enumerate(builder._placements):
+        node: dict[str, object] = {"name": placement.name}
+        volume = placement.volume
+        if volume is not None:
+            mesh_index = doc.get_or_create_mesh(builder, volume.solid, volume.material)
+            if mesh_index is not None:
+                node["mesh"] = mesh_index
         doc.nodes.append(node)
-        node_index[path] = index
-        return index
+        if placement.matrix is not None:
+            node["matrix"] = _flatten_matrix(placement.matrix)
+            children = doc.nodes[placement.parent].setdefault("children", [])
+            cast(list, children).append(index)
 
-    root_index = ensure_node(builder.world)
-    for path, (parent_path, local_matrix, _is_assembly) in builder._placements.items():
-        child_index = ensure_node(path)
-        doc.nodes[child_index]["matrix"] = _flatten_matrix(local_matrix)
-        parent_index = ensure_node(parent_path)
-        parent_node = doc.nodes[parent_index]
-        children = cast(list, parent_node.setdefault("children", []))
-        children.append(child_index)
-
-    return doc.to_json(root_index), bytes(doc.buffer)
+    return doc.to_json(0), bytes(doc.buffer)
 
 
 def _pad(data: bytes, pad_byte: bytes) -> bytes:
