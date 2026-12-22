@@ -492,7 +492,9 @@ function buildInstancedBuffers(chunk, data, view) {
   const positions=new Float32Array(data,posOff,meshVertices*3);
   const edgeBytes=version===5 ? new Uint8Array(data,posOff+meshVertices*12,meshVertices) : null;
   if (version===5 && matOff!==posOff+meshVertices*13) throw new Error(`Corrupt feature-edge section in ${chunk.url}`);
-  const matrices=new Float32Array(data,matOff,instances*12);
+  // The one-byte edge flags before them can leave the matrices at an offset
+  // that is not a multiple of 4, which a Float32Array view refuses: copy them.
+  const matrices=new Float32Array(data.slice(matOff,matOff+instances*48));
   const idBytes=new Uint8Array(data,idOff,instances*4);
   if (!canInstance()) {
     // No instancing available: bake every instance into world space.

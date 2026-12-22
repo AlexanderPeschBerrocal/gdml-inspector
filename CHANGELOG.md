@@ -84,6 +84,9 @@ process.
 
 ### Fixed
 
+- Lazy viewer: instanced chunks whose vertex count is not a multiple of 4 failed
+  to load, so whole layers were missing (#144). Existing exports are repaired by
+  exporting again with `--reuse-assets`.
 - `trap` read a nonexistent `dz` attribute and half-lengths, so traps written
   with GDML's `z` (all of CMS's) were drawn flat; it now reads full lengths
   like Geant4's reader. `trd` faces were twisted by a vertex-order mismatch.
