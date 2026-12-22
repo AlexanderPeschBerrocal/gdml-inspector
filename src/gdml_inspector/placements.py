@@ -354,6 +354,10 @@ def _merge_document(
             and "name" in node.attrib
         ):
             node.set("name", prefix + node.attrib["name"])
+        # Tet and tessellated facet vertices name positions without a reference.
+        for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
+            if key in node.attrib:
+                node.set(key, prefix + node.attrib[key])
     solids = list(_required(nested.root, "solids"))
     for solid in solids:
         if g.tag_name(solid) == "loop":
