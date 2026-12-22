@@ -188,8 +188,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help=f"Exit {STRICT_EXIT_CODE} if any diagnostic matches --fail-on "
-        "(default: any error-severity diagnostic)",
+        help=f"Exit {STRICT_EXIT_CODE} on any error-severity "
+        "diagnostic, or one matching --fail-on",
     )
     parser.add_argument(
         "--fail-on",
@@ -198,7 +198,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         choices=sorted({*DIAGNOSTIC_SEVERITIES, *DIAGNOSTIC_CATEGORIES}),
         metavar="SEVERITY_OR_CATEGORY",
         help="With --strict, also fail on this diagnostic severity or "
-        "category; repeatable. Defaults to 'error' alone.",
+        "category; repeatable. Errors always fail.",
     )
     parser.add_argument(
         "--report-format",
@@ -320,7 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(f"Wrote diagnostics report {args.report}")
     if args.strict:
-        fail_on = set(args.fail_on) or {"error"}
+        fail_on = {"error", *args.fail_on}
         blocking = diagnostics_matching(meta["diagnostics"], fail_on)
         if blocking:
             print(

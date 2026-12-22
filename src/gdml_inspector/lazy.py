@@ -1122,8 +1122,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help=f"Exit {base.STRICT_EXIT_CODE} if any diagnostic matches --fail-on "
-        "(default: any error-severity diagnostic)",
+        help=f"Exit {base.STRICT_EXIT_CODE} on any error-severity "
+        "diagnostic, or one matching --fail-on",
     )
     parser.add_argument(
         "--fail-on",
@@ -1132,7 +1132,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=sorted({*base.DIAGNOSTIC_SEVERITIES, *base.DIAGNOSTIC_CATEGORIES}),
         metavar="SEVERITY_OR_CATEGORY",
         help="With --strict, also fail on this diagnostic severity or "
-        "category; repeatable. Defaults to 'error' alone.",
+        "category; repeatable. Errors always fail.",
     )
     parser.add_argument(
         "--report-format",
@@ -1401,7 +1401,7 @@ def _finish_lazy_export(
         )
         print(f"Wrote diagnostics report {args.report}")
     if args.strict:
-        fail_on = set(args.fail_on) or {"error"}
+        fail_on = {"error", *args.fail_on}
         blocking = base.diagnostics_matching(diagnostics, fail_on)
         if blocking:
             print(

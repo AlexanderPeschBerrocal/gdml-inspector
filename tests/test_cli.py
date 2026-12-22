@@ -234,3 +234,14 @@ def test_fail_on_extends_strict_beyond_error_severity(mode, single_volume, tmp_p
     ]
     assert cli.main(base_args) == 0
     assert cli.main([*base_args, "--fail-on", "numeric"]) == 5
+
+
+@pytest.mark.parametrize("extra", ["warning", "budget"])
+@pytest.mark.parametrize("mode", [[], ["--lazy"]])
+def test_fail_on_never_makes_strict_accept_errors(
+    mode, extra, broken_reference_gdml, tmp_path, capsys
+):
+    args = [*mode, str(broken_reference_gdml), "--backend", "python"]
+    args += ["--validate-only", "--out", str(tmp_path / "out.html")]
+    assert cli.main([*args, "--strict", "--fail-on", extra]) == 5
+    assert "Missing volume reference: absent" in capsys.readouterr().err

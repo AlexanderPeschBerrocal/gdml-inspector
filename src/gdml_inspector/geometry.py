@@ -1397,8 +1397,8 @@ def diagnostics_matching(
     diagnostics: list[DiagnosticDict], fail_on: set[str]
 ) -> list[DiagnosticDict]:
     """Entries from a serialized ``meta.diagnostics`` list whose severity or
-    category is in ``fail_on``; used by each CLI's ``--strict``, which fails
-    on 'error' severity by default."""
+    category is in ``fail_on``; used by each CLI's ``--strict``, which always
+    includes 'error'."""
     return [
         d for d in diagnostics if d["severity"] in fail_on or d["category"] in fail_on
     ]

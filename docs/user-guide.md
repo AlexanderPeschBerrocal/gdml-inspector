@@ -259,7 +259,7 @@ gdml-inspector examples/detector.gdml --backend python \
 
 `--validate-only` builds and reports without writing a viewer. `--strict` returns
 5 for error-severity diagnostics; repeatable `--fail-on` adds severities or
-categories to fail on. A strict export without `--validate-only` still writes
+categories to fail on, and errors always count. A strict export without `--validate-only` still writes
 its viewer for inspection. These controls belong to standalone/lazy exports;
 `--diff` has separate exit semantics and `--gltf` exposes `--report` only.
 
