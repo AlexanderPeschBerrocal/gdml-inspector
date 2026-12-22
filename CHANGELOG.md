@@ -84,6 +84,11 @@ process.
 
 ### Fixed
 
+- A solid, volume or assembly name defined twice now resolves to the first
+  definition, as in Geant4; the last one was drawn (#117). `--diff` does the
+  same for materials, elements and isotopes. Repeated positions, rotations and
+  scales keep using the last definition, which is what Geant4 does. The warning
+  now says which definition is used.
 - `<loop>` elements are expanded like in Geant4's reader. They were silently
   skipped, so everything they place was missing from exports that were still
   reported as complete, and from `--diff` (#116). Loops that cannot run are

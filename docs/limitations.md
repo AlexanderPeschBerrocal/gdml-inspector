@@ -24,7 +24,9 @@ raise rather than silently using identity transforms.
 | Constants, variables and numeric expressions | Basic arithmetic, parentheses and selected math functions are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
 | `quantity`, `matrix`, `expression` | Length and angle quantities, numeric matrices and scalar expressions in definition order |
 | Unknown length/angle units | `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
-| Duplicate solid/volume/assembly/define names | Warning; the later definition wins |
+| Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
+| Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
+| Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
 
 Geometry lengths normalize to mm. Unitless angles default to radians. Physical

@@ -221,7 +221,7 @@ class _Describer:
                 }.get(base.tag_name(el))
                 name = el.attrib.get("name")
                 if store is not None and name is not None:
-                    store[name] = el
+                    store.setdefault(name, el)  # Geant4 uses the first
         self.solid_cache: dict[str, Description] = {}
 
     # --- solids ----------------------------------------------------------
