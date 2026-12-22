@@ -282,6 +282,13 @@ geometry caps in standalone, lazy, diff, glTF and API builds:
 A solid larger than the total vertex budget is omitted; an object cap of zero
 exports none. These caps do not bound XML parsing or total process memory.
 
+A script in an HTML page can hold at most 536,870,888 characters in Chromium, and
+only slightly more in Firefox. A page beyond that opens empty without an error, so
+every HTML export prints a warning when it writes one; the exit code stays 0. The
+limit applies to the whole data of a single-file viewer, to each of the two files
+in a `--compare` page, and to the chunk list of a lazy viewer, but not to its
+binary chunks.
+
 Lazy `--chunk-vertices` is a target per part: a single oversized solid gets one
 larger part rather than being split. `--memory-budget` counts open geometry
 arrays (20 bytes per vertex plus 56 per object in its accounting), not the parsed

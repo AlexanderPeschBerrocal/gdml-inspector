@@ -88,6 +88,8 @@ process.
 
 ### Fixed
 
+- HTML exports warn when the page is too large for a browser (about 537 MB of
+  data) and would open empty. They reported success before (#123).
 - The hierarchy panel works for branches with more than about 124,000 drawn
   objects. Its checkboxes were wrong, and hiding or isolating such a branch
   failed, for example in a default lazy export of a full CMS detector (#122).

@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 import re
+import sys
 from importlib.resources import files
+from pathlib import Path
+
+# Chromium's longest string (2**29 - 24). A longer script is dropped without
+# an error, so the viewer stays empty. Firefox fails soon after.
+MAX_SCRIPT_CHARACTERS = 536_870_888
 
 
 def read_asset(name: str) -> str:
@@ -16,3 +22,28 @@ def render_template(name: str, tokens: dict[str, str]) -> str:
     including the literal ``__SCENE__``) is never rescanned for the others."""
     pattern = re.compile("|".join(re.escape(f"__{token}__") for token in tokens))
     return pattern.sub(lambda match: tokens[match.group(0)[2:-2]], read_asset(name))
+
+
+def largest_script(page: str) -> int:
+    """Characters in the page's longest inline script element."""
+    largest = 0
+    position = page.find("<script")
+    while position >= 0:
+        start = page.index(">", position) + 1
+        end = page.index("</script", start)
+        largest = max(largest, end - start)
+        position = page.find("<script", end)
+    return largest
+
+
+def write_page(page: str, output: Path, advice: str) -> None:
+    """Write a viewer page, warning when browsers cannot open it."""
+    output.write_text(page, encoding="utf-8")
+    size = largest_script(page)
+    if size >= MAX_SCRIPT_CHARACTERS:
+        print(
+            f"Warning: {output.name} is too large for a browser and will open "
+            f"empty: it holds {size / 1e6:,.0f} MB in one script, and browsers "
+            f"accept about {MAX_SCRIPT_CHARACTERS / 1e6:,.0f} MB. {advice}",
+            file=sys.stderr,
+        )

@@ -2,6 +2,8 @@
 
 import pytest
 
+from gdml_inspector import _assets, cli
+
 from .helpers import lazy_builder, scene_builder
 
 
@@ -157,3 +159,30 @@ def test_a_stop_deep_in_the_tree_is_reported_once(nested_box, mode):
     ]
     assert entry.count == 1
     assert entry.identifier == "world/parent/child"
+
+
+def test_largest_script_counts_each_element_alone():
+    page = "<script>abc</script><script type='x'>a <script b</script><p>long text</p>"
+    assert _assets.largest_script(page) == len("a <script b")
+    assert _assets.largest_script("<p>none</p>") == 0
+
+
+@pytest.mark.parametrize("mode", ["standalone", "compare", "lazy"])
+def test_page_too_large_for_a_browser_warns(
+    repeated_boxes, tmp_path, capsys, monkeypatch, mode
+):
+    gdml, out = str(repeated_boxes(3)), tmp_path / "page.html"
+    argv = {
+        "standalone": [gdml],
+        "compare": ["--compare", gdml, gdml],
+        "lazy": ["--lazy", gdml],
+    }[mode] + ["--out", str(out)]
+    assert cli.main(argv) == 0
+    assert "too large" not in capsys.readouterr().err
+
+    size = _assets.largest_script(out.read_text(encoding="utf-8"))
+    monkeypatch.setattr(_assets, "MAX_SCRIPT_CHARACTERS", size)
+    assert cli.main(argv) == 0
+    err = capsys.readouterr().err
+    assert "page.html is too large for a browser" in err
+    assert ("--lazy" in err) == (mode == "standalone")

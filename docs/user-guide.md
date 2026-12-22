@@ -189,6 +189,11 @@ meshes. `--max-objects` and `--max-vertices` stop before the first whole object
 that would exceed the cap, with a diagnostic. They do not bound total process
 memory; see [resource limits](limitations.md#rendering-and-size-limits).
 
+Browsers cannot open a single-file viewer with more than about 537 MB of data; the
+page stays empty. The export warns when this happens. The default vertex limit of
+5,000,000 can already come close (533 MB for a full CMS detector), so use `--lazy`
+for larger geometries instead of raising the limits.
+
 Lazy-specific options include:
 
 | Option | Purpose |
@@ -277,8 +282,9 @@ it drew, drew with an approximated solid, could not mesh, left out by choice
 (containers and the world) or cut at the object/vertex budget, out of the known
 total. For example, `cms2018.gdml` with the default budget prints
 `Completeness: drew 87,146 of 2,104,795 placements`, with the rest truncated or
-excluded. Raise `--max-objects`/`--max-vertices` or use a lazy export to draw
-more. See [completeness](limitations.md#completeness) for what the counts mean.
+excluded. Use a lazy export to draw more, or raise `--max-objects`/`--max-vertices`
+if the file stays [small enough for a browser](#control-large-exports). See
+[completeness](limitations.md#completeness) for what the counts mean.
 
 ## Saved views and sharing
 
