@@ -19,6 +19,7 @@ raise rather than silently using identity transforms.
 | --- | --- |
 | `replicavol`, `divisionvol` | Box along x/y/z and tube along z/rho/phi, with a matching daughter solid type |
 | `paramvol` | Consecutive `parameters` entries with `box_dimensions` under `parameterised_position_size` |
+| `loop` | Expanded in `solids`, `structure` and `volume`, as in Geant4; see [loops](#loops) |
 | `physvol/file` | Local relative paths, optional `volname`, nested files and named transforms |
 | Constants, variables and numeric expressions | Basic arithmetic, parentheses and selected math functions are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
 | `quantity`, `matrix`, `expression` | Length and angle quantities, numeric matrices and scalar expressions in definition order |
@@ -66,6 +67,20 @@ twice. Matrices use whitespace-separated expressions in row-major order,
 with one-based `M[row,column]` indexing and `M[row]` for one column.
 No dimensional analysis is performed. Unknown quantity units are errors.
 Invalid matrices and unresolved expressions warn.
+
+### Loops
+
+A `<loop>` repeats its contents for each value of a `<variable>`, following
+Geant4's reader. `name[i]` in a name or reference inside the loop becomes
+`name_{i-1}`, so `box[i]` gives `box_0` for `i = 1`. The variable keeps its last
+value after the loop. Placements whose names still repeat within one volume are
+numbered `[0]`, `[1]`, and so on.
+
+`from`, `to` and `step` must be integers. Loops only count upwards: a loop that
+counts down never runs, with an `empty-loop` warning. A loop that Geant4 would
+reject (an undeclared variable, a loop that never ends, a loop in `define`,
+`materials` or an `assembly`) or that needs more than 1,000,000 copies is left
+out with an `unsupported-loop` error, which fails `--strict`.
 
 ### Solid support and fidelity
 

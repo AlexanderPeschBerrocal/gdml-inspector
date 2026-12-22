@@ -84,6 +84,10 @@ process.
 
 ### Fixed
 
+- `<loop>` elements are expanded like in Geant4's reader. They were silently
+  skipped, so everything they place was missing from exports that were still
+  reported as complete, and from `--diff` (#116). Loops that cannot run are
+  reported as an `unsupported-loop` error.
 - Lazy viewer: instanced chunks whose vertex count is not a multiple of 4 failed
   to load, so whole layers were missing (#144). Existing exports are repaired by
   exporting again with `--reuse-assets`.

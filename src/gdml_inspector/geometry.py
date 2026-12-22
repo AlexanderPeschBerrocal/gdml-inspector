@@ -19,7 +19,7 @@ from importlib.metadata import version as _distribution_version
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import __version__, csg, placements
+from . import __version__, csg, loops, placements
 from .feature_edges import feature_edge_masks
 
 Vec3 = tuple[float, float, float]
@@ -74,10 +74,11 @@ PRIMITIVE_SOLIDS = frozenset(
 )
 
 # Declarations left after normalization have unknown contents.
-UNSUPPORTED_DAUGHTERS = {"replicavol", "paramvol", "divisionvol", "file"}
+UNSUPPORTED_DAUGHTERS = {"replicavol", "paramvol", "divisionvol", "file", "loop"}
 # Replicas and divisions fill their mother, which is therefore still drawn as
-# an approximation; parameterised and external daughters make it a container.
-CONTAINER_DAUGHTERS = {"paramvol", "file"}
+# an approximation; parameterised, external and looped daughters make it a
+# container.
+CONTAINER_DAUGHTERS = {"paramvol", "file", "loop"}
 # Numeric attributes that may hold a GDML expression instead of a literal
 # number; every other key (name, ref, unit, material, ...) is left alone.
 NUMERIC_EXPRESSION_KEYS = {
@@ -1470,6 +1471,7 @@ class GDMLSceneBuilder:
         self.scales: dict[str, ET.Element] = {}
         self.constants: dict[str, float] = {"pi": math.pi}
         self.matrices: MatrixValues = {}
+        self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = {}
         self.has_files = False
         self.generated_solids: set[str] = set()
@@ -1511,38 +1513,37 @@ class GDMLSceneBuilder:
             )
         store[name] = el
 
-    def _resolve_expression_attributes(self) -> None:
+    def _resolve_expression_attributes(self, element: ET.Element) -> None:
         """Rewrite non-numeric-looking attributes in place to their evaluated
         value, using the constants/variables collected from <define>. Plain
         numeric literals are left untouched; everything else continues to the
         element's usual numeric parsing, which already defaults gracefully on
         unparseable input."""
-        for element in self.root.iter():
-            keys = NUMERIC_EXPRESSION_KEYS.intersection(element.attrib)
-            extra = _EXTRA_KEYS.get(tag_name(element))
-            if extra:
-                keys.update(extra.intersection(element.attrib))
-            for key in keys:
-                value = element.attrib[key]
-                try:
-                    float(value)
-                    continue
-                except ValueError:
-                    pass
-                resolved = evaluate_expression(value, self.constants, self.matrices)
-                if resolved is None:
-                    construct = tag_name(element)
-                    self.scene.diagnose(
-                        "unevaluable-expression",
-                        "warning",
-                        "numeric",
-                        construct,
-                        f"Could not evaluate GDML expression {key}={value!r} on "
-                        f"<{construct}>; using its default value.",
-                        identifier=key,
-                    )
-                    continue
-                element.attrib[key] = str(resolved)
+        keys = NUMERIC_EXPRESSION_KEYS.intersection(element.attrib)
+        extra = _EXTRA_KEYS.get(tag_name(element))
+        if extra:
+            keys.update(extra.intersection(element.attrib))
+        for key in keys:
+            value = element.attrib[key]
+            try:
+                float(value)
+                continue
+            except ValueError:
+                pass
+            resolved = evaluate_expression(value, self.constants, self.matrices)
+            if resolved is None:
+                construct = tag_name(element)
+                self.scene.diagnose(
+                    "unevaluable-expression",
+                    "warning",
+                    "numeric",
+                    construct,
+                    f"Could not evaluate GDML expression {key}={value!r} on "
+                    f"<{construct}>; using its default value.",
+                    identifier=key,
+                )
+                continue
+            element.attrib[key] = str(resolved)
 
     def _diagnose_units(self, solids: ET.Element) -> None:
         """Report geometry-unit fallbacks, excluding material density units.
@@ -1690,13 +1691,15 @@ class GDMLSceneBuilder:
                         identifier=name,
                     )
                 self.constants[name] = value
+                if tag == "variable":
+                    self.variables.add(name)
             for el in children(define, "position"):
                 self._register(self.positions, "position", el)
             for el in children(define, "rotation"):
                 self._register(self.rotations, "rotation", el)
             for el in children(define, "scale"):
                 self._register(self.scales, "scale", el)
-        self._resolve_expression_attributes()
+        loops.resolve(self)
         for el in list(solids_el):
             self._register(self.solids, "solid", el)
         self._check_boolean_references()
