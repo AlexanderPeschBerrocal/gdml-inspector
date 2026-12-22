@@ -5,6 +5,7 @@ Explorer adapter or shared-fixture parity here, see docs/limitations.md."""
 
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -106,11 +107,14 @@ def test_backend_pyg4ometry_raises_module_not_found_when_unavailable(
         api.Geometry.load(example_gdml, backend="pyg4ometry")
 
 
-def test_backend_auto_falls_back_silently_when_pyg4ometry_is_unavailable(
-    example_gdml, monkeypatch, capsys
+@pytest.mark.parametrize("options", [{}, {"backend": "auto"}])
+@pytest.mark.parametrize("installed", [False, True])
+def test_the_python_backend_is_the_default(
+    options, installed, example_gdml, monkeypatch, capsys
 ):
-    monkeypatch.setitem(sys.modules, "pyg4ometry", None)
-    geometry = api.Geometry.load(example_gdml, backend="auto")
+    module = types.ModuleType("pyg4ometry") if installed else None
+    monkeypatch.setitem(sys.modules, "pyg4ometry", module)
+    geometry = api.Geometry.load(example_gdml, **options)
     assert geometry.backend == "python"
     assert capsys.readouterr() == ("", "")
 

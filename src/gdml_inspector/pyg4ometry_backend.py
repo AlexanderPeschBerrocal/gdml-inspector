@@ -5,11 +5,19 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO, cast
 
-from .geometry import GDMLSceneBuilder, Triangle, Vec3, add_tri
+from .geometry import (
+    BOOLEAN_SOLIDS,
+    GDMLSceneBuilder,
+    Triangle,
+    Vec3,
+    add_tri,
+    tag_name,
+)
 
 
 def maybe_call(obj: object, names: Sequence[str]) -> object | None:
@@ -413,6 +421,29 @@ def debug_pyg4ometry_mesh(gdml_path: Path, solid_name: str | None = None) -> int
     return 6
 
 
+@contextmanager
+def _mesh_resolution(segments: int) -> Iterator[None]:
+    """Make solids created meanwhile use ``segments`` slices and stacks.
+
+    pyg4ometry's GDML reader has no resolution argument: each solid copies a
+    global default when it is created."""
+    from pyg4ometry import config
+
+    changed = [
+        (solid, key, getattr(solid, key))
+        for solid in vars(config.SolidDefaults).values()
+        for key in ("nslice", "nstack")
+        if hasattr(solid, key)
+    ]
+    for solid, key, _default in changed:
+        setattr(solid, key, segments)
+    try:
+        yield
+    finally:
+        for solid, key, default in changed:
+            setattr(solid, key, default)
+
+
 class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
     """Scene builder that asks pyg4ometry to tessellate each GDML solid.
 
@@ -435,12 +466,13 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 # The native reader would independently open file references,
                 # bypassing our path, scope and cycle checks.
                 raise ValueError("external files require the shared GDML reader")
-            try:
-                reader = pyg4_gdml.Reader(
-                    str(self.gdml), reduceNISTMaterialsToPredefined=True
-                )
-            except TypeError:
-                reader = pyg4_gdml.Reader(str(self.gdml))
+            with _mesh_resolution(self.segments):
+                try:
+                    reader = pyg4_gdml.Reader(
+                        str(self.gdml), reduceNISTMaterialsToPredefined=True
+                    )
+                except TypeError:
+                    reader = pyg4_gdml.Reader(str(self.gdml))
             registry = reader.getRegistry()
             solid_dict = getattr(registry, "solidDict", None)
             if solid_dict is None:
@@ -475,6 +507,24 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             return
         self.pyg4ometry_solids = solid_dict
 
+    def _moves_first_operand(self, ref: str) -> bool:
+        """Whether a Boolean, or one it is made of, transforms its first
+        operand, which pyg4ometry's reader ignores."""
+        pending, seen = [ref], set()
+        while pending:
+            name = pending.pop()
+            el = self.solids.get(name)
+            if el is None or name in seen or tag_name(el) not in BOOLEAN_SOLIDS:
+                continue
+            seen.add(name)
+            for part in el:
+                tag = tag_name(part)
+                if tag.startswith(("firstposition", "firstrotation")):
+                    return True
+                if tag in {"first", "second"}:
+                    pending.append(part.get("ref", ""))
+        return False
+
     def _diagnose_fallback(self, ref: str, message: str) -> None:
         self.scene.diagnose(
             "pyg4ometry-fallback",
@@ -502,6 +552,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         tris: list[Triangle] = []
         if solid is None:
             reason = f"pyg4ometry missing solid reference: {ref}"
+        elif self._moves_first_operand(ref):
+            reason = f"pyg4ometry ignores the first operand's transform in {ref}"
         elif not callable(getattr(solid, "mesh", None)):
             reason = f"pyg4ometry solid has no mesh() method: {ref}"
         else:

@@ -17,6 +17,8 @@ if TYPE_CHECKING:
 from . import __version__
 from ._assets import read_asset, render_template
 from .geometry import (
+    BACKEND_HELP,
+    BACKENDS,
     DIAGNOSTIC_CATEGORIES,
     DIAGNOSTIC_SEVERITIES,
     QUALITY_SEGMENTS,
@@ -104,22 +106,19 @@ def builder_class(
 ) -> type[HierarchyGDMLSceneBuilder] | type[HierarchyPyg4ometrySceneBuilder] | None:
     """The viewer builder for ``--backend``, or None (after saying why) when
     pyg4ometry was requested but is not installed."""
-    if backend in {"auto", "pyg4ometry"}:
-        try:
-            import pyg4ometry  # noqa: F401
-
-            print("Using pyg4ometry backend for solid tessellation.")
-            return HierarchyPyg4ometrySceneBuilder
-        except ModuleNotFoundError:
-            if backend == "pyg4ometry":
-                print(
-                    "pyg4ometry is not installed in this Python environment. "
-                    "Install it or rerun with --backend python.",
-                    file=sys.stderr,
-                )
-                return None
-            print("pyg4ometry not installed; using pure-Python backend.")
-    return HierarchyGDMLSceneBuilder
+    if backend != "pyg4ometry":
+        return HierarchyGDMLSceneBuilder
+    try:
+        import pyg4ometry  # noqa: F401
+    except ModuleNotFoundError:
+        print(
+            "pyg4ometry is not installed in this Python environment. "
+            "Install it or rerun with --backend python.",
+            file=sys.stderr,
+        )
+        return None
+    print("Using pyg4ometry backend for solid tessellation.")
+    return HierarchyPyg4ometrySceneBuilder
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -155,9 +154,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
     parser.add_argument(
         "--backend",
-        choices=["auto", "python", "pyg4ometry"],
-        default="auto",
-        help="Geometry tessellation backend. 'pyg4ometry' gives more accurate boolean solids when installed.",
+        choices=BACKENDS,
+        default="python",
+        help=BACKEND_HELP,
     )
     parser.add_argument("--quality", choices=sorted(QUALITY_SEGMENTS), default="medium")
     parser.add_argument(

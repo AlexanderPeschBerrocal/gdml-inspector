@@ -576,8 +576,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     # so neither the tessellation backend nor the export budgets apply.
     parser.add_argument(
         "--backend",
-        choices=["auto", "python", "pyg4ometry"],
-        default="auto",
+        choices=base.BACKENDS,
+        default="python",
         help="Ignored; the comparison does not mesh solids",
     )
     parser.add_argument("--max-objects", type=int, default=None, help="Ignored")

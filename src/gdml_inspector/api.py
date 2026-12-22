@@ -107,7 +107,7 @@ class Geometry:
         cls,
         gdml: Path,
         *,
-        backend: str = "auto",
+        backend: str = "python",
         quality: str = "medium",
         include_containers: bool = False,
         include_world: bool = False,
@@ -116,8 +116,8 @@ class Geometry:
     ) -> Geometry:
         """Parse and traverse ``gdml``, returning a typed, immutable view.
 
-        ``backend="auto"`` silently falls back to the pure-Python backend
-        if pyg4ometry is not importable; ``backend="pyg4ometry"`` lets
+        ``backend="auto"`` is the same as the default, ``"python"``;
+        ``backend="pyg4ometry"`` lets
         ``ModuleNotFoundError`` propagate unguarded if it is missing (this
         probes for pyg4ometry itself rather than deferring to
         ``Pyg4ometrySceneBuilder.parse()``, which wraps a missing import in
@@ -128,14 +128,10 @@ class Geometry:
         builder_cls: type[ApiGDMLSceneBuilder] | type[ApiPyg4ometrySceneBuilder] = (
             ApiGDMLSceneBuilder
         )
-        if backend in {"auto", "pyg4ometry"}:
-            try:
-                import pyg4ometry  # noqa: F401
+        if backend == "pyg4ometry":
+            import pyg4ometry  # noqa: F401
 
-                builder_cls = ApiPyg4ometrySceneBuilder
-            except ModuleNotFoundError:
-                if backend == "pyg4ometry":
-                    raise
+            builder_cls = ApiPyg4ometrySceneBuilder
 
         builder = builder_cls(
             gdml,

@@ -1047,7 +1047,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("gdml", type=Path, help="Input GDML file")
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
     parser.add_argument(
-        "--backend", choices=("auto", "python", "pyg4ometry"), default="auto"
+        "--backend", choices=base.BACKENDS, default="python", help=base.BACKEND_HELP
     )
     parser.add_argument(
         "--quality", choices=sorted(base.QUALITY_SEGMENTS), default="fast"
@@ -1268,19 +1268,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     builder_cls: type[LazyGDMLSceneBuilder] | type[LazyPyg4ometrySceneBuilder] = (
         LazyGDMLSceneBuilder
     )
-    if args.backend in {"auto", "pyg4ometry"}:
+    if args.backend == "pyg4ometry":
         try:
             import pyg4ometry  # noqa: F401
-
-            builder_cls = LazyPyg4ometrySceneBuilder
-            print("Using pyg4ometry backend for solid tessellation.")
         except ModuleNotFoundError:
-            if args.backend == "pyg4ometry":
-                print(
-                    "pyg4ometry is not installed in this environment.", file=sys.stderr
-                )
-                return 3
-            print("pyg4ometry not installed; using pure-Python backend.")
+            print("pyg4ometry is not installed in this environment.", file=sys.stderr)
+            return 3
+        builder_cls = LazyPyg4ometrySceneBuilder
+        print("Using pyg4ometry backend for solid tessellation.")
 
     try:
         grouping = Grouping.from_options(

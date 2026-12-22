@@ -26,16 +26,14 @@ for diagnostic in geometry.diagnostics:
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `backend` | `"auto"` | `python`, `pyg4ometry`, or auto-select when importable |
+| `backend` | `"python"` | `python` or `pyg4ometry`; `auto` means `python` |
 | `quality` | `"medium"` | `fast`, `medium`, `high` curve tessellation |
 | `include_containers` | `False` | Include container geometry |
 | `include_world` | `False` | Include the world volume |
 | `max_objects` | `100_000` | Whole-placement cap |
 | `max_vertices` | `5_000_000` | Whole-object vertex cap |
 
-Auto-selection falls back silently to Python if pyg4ometry cannot be imported.
-An explicit `pyg4ometry` request raises `ModuleNotFoundError` when unavailable.
-Choose a backend explicitly when reproducibility matters.
+`backend="pyg4ometry"` raises `ModuleNotFoundError` when it is not installed.
 
 ## Objects and units
 

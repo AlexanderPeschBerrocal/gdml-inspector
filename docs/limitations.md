@@ -95,11 +95,12 @@ out with an `unsupported-loop` error, which fails `--strict`.
 | --- | --- | --- |
 | `box`, `trd`, `trap`, `para`, `polyhedra`, `xtru` (simple polygon, increasing section heights and positive scales), `tet`, `tessellated` (`triangular` and `quadrangular` facets, `ABSOLUTE` or `RELATIVE`) | Exact planar boundaries | Tessellated when the reader/mesher supports the input and succeeds |
 | `tube`, `cutTube`, `eltube`, `cone`, `polycone`, `torus`, `sphere`, `orb`, `ellipsoid` | Faceted curves, including partial phi and theta sweeps, shells, z cuts and stepped polycones | Tessellated when supported and meshing succeeds |
-| `union`, `subtraction`, `intersection` | Exact Boolean of the operand meshes, with both operand transforms | pyg4ometry's Boolean mesh; a failed mesh falls back to the Python result with a `pyg4ometry-fallback` diagnostic |
+| `union`, `subtraction`, `intersection` | Exact Boolean of the operand meshes, with both operand transforms | pyg4ometry's Boolean mesh; a failed mesh, or a `firstposition`/`firstrotation`, which its reader ignores, falls back to the Python result with a `pyg4ometry-fallback` diagnostic |
 | Other solid tags | Omitted with `unsupported-solid-type` | Support depends on the installed backend and input; unsupported/fallback results are diagnosed |
 
 All curved shapes are tessellations. `--quality` controls polygon resolution,
-not a physical error tolerance. No pyg4ometry version is a guarantee of complete
+not a physical error tolerance. It sets the segments per full turn; pyg4ometry
+also uses that number of stacks. No pyg4ometry version is a guarantee of complete
 support.
 
 Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths (`z`,
