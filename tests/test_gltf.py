@@ -9,8 +9,9 @@ import pytest
 
 from gdml_inspector import gltf
 from gdml_inspector.api import Geometry, world_triangles
+from gdml_inspector.geometry import diagnostics_list
 
-from .helpers import gltf_document
+from .helpers import gltf_document, scene_builder
 
 # --- Independent GLB decoder (no gltf.py code reused) -----------------------
 
@@ -348,6 +349,51 @@ def test_gltf_external_mode_writes_a_matching_sibling_bin_file(example_gdml, tmp
     assert document["buffers"][0]["byteLength"] == len(binary_data)
 
 
+@pytest.mark.parametrize(
+    ("caps", "drawn"),
+    [
+        ({"max_objects": 0}, 0),
+        ({"max_objects": 2}, 2),
+        ({"max_objects": 5}, 5),
+        ({"max_vertices": 0}, 0),
+        ({"max_vertices": 1151}, 1),
+        ({"max_vertices": 1152}, 2),
+        ({"max_vertices": 2880}, 5),
+    ],
+)
+def test_caps_admit_the_same_objects_as_the_viewer(example_gdml, caps, drawn):
+    caps = {**caps, "quality": "medium"}  # 576 vertices per object
+    document, binary_data, builder = gltf_document(example_gdml, **caps)
+    assert sum("mesh" in node for node in document["nodes"]) == drawn
+    viewer = scene_builder(example_gdml, **caps)
+    meta = viewer.build()["meta"]
+    assert len(viewer.scene.objects) == drawn
+    assert diagnostics_list(builder.scene.diagnostics) == meta["diagnostics"]
+    assert bool(meta["diagnostics"]) == (drawn < 5)
+    assert builder.completeness() == meta["completeness"]
+    if drawn:
+        assert_structurally_valid(document, len(binary_data))
+
+
+def test_an_export_with_nothing_drawn_has_no_empty_lists_or_buffer(
+    example_gdml, tmp_path
+):
+    document, binary_data, _builder = gltf_document(example_gdml, max_objects=0)
+    assert set(document) == {"asset", "scene", "scenes", "nodes"}
+    glb = tmp_path / "out.glb"
+    gltf.write_glb(document, binary_data, glb)
+    data = glb.read_bytes()
+    magic, version, length, json_length, kind = struct.unpack_from("<4sIII4s", data)
+    assert (magic, version, length, kind) == (b"glTF", 2, len(data), b"JSON")
+    assert len(data) == 20 + json_length, "no BIN chunk"
+    assert json.loads(data[20:]) == document
+
+    out = tmp_path / "out.gltf"
+    gltf.write_gltf_external(document, binary_data, out)
+    assert json.loads(out.read_text()) == document
+    assert not (tmp_path / "out.bin").exists()
+
+
 # --- CLI ----------------------------------------------------------------
 
 
@@ -356,6 +402,17 @@ def test_cli_exports_a_valid_glb(example_gdml, tmp_path):
     assert gltf.main([str(example_gdml), "--backend", "python", "--out", str(out)]) == 0
     document, bin_bytes = decode_glb(out)
     assert_structurally_valid(document, len(bin_bytes))
+
+
+def test_cli_prints_completeness(example_gdml, tmp_path, capsys):
+    out = str(tmp_path / "out.glb")
+    args = [str(example_gdml), "--backend", "python", "--out", out]
+    assert gltf.main(args) == 0
+    assert "drew 5 of 6 placements (complete)" in capsys.readouterr().out
+    assert gltf.main([*args, "--max-objects", "0"]) == 0
+    printed = capsys.readouterr().out
+    assert "Meshes: 0" in printed
+    assert "drew 0 of 6 placements" in printed
 
 
 def test_cli_exports_gltf_plus_bin_by_extension(example_gdml, tmp_path):

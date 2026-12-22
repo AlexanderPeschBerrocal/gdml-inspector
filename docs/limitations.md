@@ -147,7 +147,7 @@ it refreshes the shell without rerunning the parser.
 
 Standalone and lazy exports record a completeness summary (`meta.completeness`,
 or `completeness` in the lazy manifest), print it on the command line and show it
-above the diagnostics in both viewers. Each placement of a logical volume is
+above the diagnostics in both viewers. `--gltf` only prints it. Each placement of a logical volume is
 counted once, as:
 
 | Status | Meaning |
@@ -217,6 +217,8 @@ interchange rather than a lossless GDML representation.
   winding is not corrected per reflected placement.
 - A failed solid has no mesh. Diagnostics remain available through `--report`;
   this mode does not expose `--strict` or `--fail-on`.
+- If nothing is drawn, the file holds only the node tree, and a `.gltf` export
+  writes no `.bin`.
 - Tests independently decode GLB/glTF and check the emitted structure. They do
   not replace validation in an external glTF validator or target application.
 

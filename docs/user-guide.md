@@ -271,7 +271,7 @@ budgets, numeric fallbacks, backend issues and degenerate geometry. Counts
 aggregate diagnostics, not detector completeness. See
 [diagnostic limits](limitations.md#diagnostics).
 
-Every export also prints and shows a completeness summary: how many placements
+Every export also prints a completeness summary, which the viewers show too: how many placements
 it drew, drew with an approximated solid, could not mesh, left out by choice
 (containers and the world) or cut at the object/vertex budget, out of the known
 total. For example, `cms2018.gdml` with the default budget prints
