@@ -6,10 +6,13 @@ import json
 
 import pytest
 
+from gdml_inspector import cli
+
 from .browser_helpers import VIEWPORT, next_frames
 from .lazy_scene import (
     _PIXEL,
     LAYER,
+    QUALITY,
     click_object,
     object_center,
     selected,
@@ -287,3 +290,47 @@ def test_no_gl_error_when_an_instanced_chunk_is_unloaded_between_frames(
     assert frame_errors() == []
     click_object(page, "world/hcal_b")
     assert page.evaluate("(() => { const e = gl.getError(); return e; })()") == 0
+
+
+@pytest.mark.parametrize("expand", [False, True])
+@pytest.mark.parametrize("facets", [1, 2, 3, 4])
+def test_instanced_chunks_load_for_any_vertex_count(
+    watched_page, served, write_gdml, tmp_path, facets, expand
+):
+    """The edge flags take one byte per vertex, so the matrices behind them
+    start at a multiple of 4 only for some vertex counts (#144)."""
+    corners = [(-10, -10), (10, -10), (0, 10)]
+    define = "".join(
+        f'<position name="v{k}{i}" x="{x}" y="{y}" z="{k}" unit="mm"/>'
+        for k in range(facets)
+        for i, (x, y) in enumerate(corners)
+    )
+    triangles = "".join(
+        f'<triangular vertex1="v{k}0" vertex2="v{k}1" vertex3="v{k}2"/>'
+        for k in range(facets)
+    )
+    placements = "".join(
+        f'<physvol name="p{n}"><volumeref ref="part"/>'
+        f'<position x="{60 * n - 240}" y="0" z="0" unit="mm"/></physvol>'
+        for n in range(9)
+    )
+    gdml = write_gdml(
+        define=define,
+        solids=f'<tessellated name="shape">{triangles}</tessellated>',
+        structure='<volume name="part"><materialref ref="G4_Si"/>'
+        '<solidref ref="shape"/></volume>'
+        '<volume name="world"><materialref ref="Galactic"/>'
+        f'<solidref ref="world_box"/>{placements}</volume>',
+    )
+    out = tmp_path / "export" / "v.html"
+    args = ["--lazy", "--instancing", "always", "--grouping", "none", *QUALITY]
+    assert cli.main([*args, str(gdml), "--out", str(out)]) == 0
+    (chunk,) = out.parent.glob("v.assets/*.bin")
+    matrix_offset = int.from_bytes(chunk.read_bytes()[28:32], "little")
+    assert matrix_offset % 4 == 3 * facets % 4  # the case under test
+
+    page = open_scene(watched_page, served, out.parent, expand=expand)
+    for path in ("world/p0", "world/p8"):
+        click_object(page, path)
+        assert selected(page) == path
+    assert watched_page.problems == []

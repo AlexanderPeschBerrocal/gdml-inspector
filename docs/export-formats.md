@@ -37,6 +37,10 @@ a triangle repeat its edge mask. The standalone equivalent packs a 3-bit mask
 per triangle. See [the encoder](../src/gdml_inspector/lazy.py) and
 [independent decoder tests](../tests/test_chunks.py) before changing field order.
 
+The one-byte edge masks are not padded, so in v5 the transforms can start at an
+offset that is not a multiple of 4. Decoders must copy them before viewing them
+as float32.
+
 Instanced payloads store a mesh once per chunk for a matching solid reference and
 colour, plus a 3×4 transform and ID per placement. `--instancing auto` uses them
 when repetition makes the encoded size at most 75% of baked size. `always` and
