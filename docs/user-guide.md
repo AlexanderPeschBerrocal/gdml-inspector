@@ -13,9 +13,11 @@ gdml-inspector examples/detector.gdml --backend python --out exports/detector.ht
 Open the HTML directly, or add `--serve` to start a local HTTP server and open
 the browser. The server binds to localhost on port 8765 by default; use `--port`
 to change it. On a remote/headless machine, use `--serve --no-browser` and forward
-that port. The server serves the output directory, so use a dedicated directory.
-Without `--out`, the destination is in the system temporary directory and is
-printed on completion. `python -m gdml_inspector` provides the same CLI.
+that port, then open it as `localhost`; requests for any other host name are refused.
+The server only offers the exported page and its assets, but every user logged in to
+the same machine can open those while it runs.
+Without `--out`, the destination is in the system temporary directory, with `--serve`
+in a new private folder there, and is printed on completion. `python -m gdml_inspector` provides the same CLI.
 
 For larger geometries, export independently loadable layers:
 
@@ -315,6 +317,7 @@ Keep all bundled files together and serve the extracted lazy export over HTTP.
 changed input digests, changed explicit build options, incompatible schemas or
 missing/corrupt assets with exit code 4. Options not explicitly supplied retain
 the recorded build settings. It does not rerun parsing or strict diagnostics.
+Pass `--out` with the printed path to reuse an export made by `--serve` without `--out`.
 [Export formats](export-formats.md) describes provenance and compatibility.
 
 ## Compare two geometries

@@ -12,7 +12,6 @@ import re
 import shutil
 import struct
 import sys
-import tempfile
 import zipfile
 from array import array
 from collections import Counter, OrderedDict
@@ -42,7 +41,7 @@ from .hierarchy import (
     HierarchyNodeDict,
 )
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
-from .server import serve_file
+from .server import default_output, serve_file
 from .viewstate import load_view_state, stale_warning
 
 MAGIC = b"GDMLCHN1"
@@ -987,6 +986,16 @@ def check_reusable(
     return None
 
 
+def asset_folders(manifest: dict) -> set[str]:
+    """Names of the folders beside the HTML that hold the manifest's files.
+    After renaming an export's HTML this is not ``<html name>.assets``."""
+    folders = {
+        unquote(str(entry.get("url", ""))).split("/")[0]
+        for entry in [*manifest.get("chunks", []), *placement_assets(manifest)]
+    }
+    return {name for name in folders if name.endswith(".assets")}
+
+
 def redact_manifest(manifest: dict) -> None:
     """Apply the --redact-paths policy to an already-written manifest."""
     manifest["source"] = manifest.get("sourceFile", "")
@@ -1225,11 +1234,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as exc:
             print(f"gdml-inspector-lazy: --view-state: {exc}", file=sys.stderr)
             return 2
-    output = args.out or (Path(tempfile.gettempdir()) / f"{args.gdml.stem}.lazy.html")
-    output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+    default_name = f"{args.gdml.stem}.lazy.html"
 
     if args.reuse_assets:
+        output = (args.out or default_output(default_name, private=False)).resolve()
         if not output.exists():
             print(f"Existing lazy-viewer HTML not found: {output}", file=sys.stderr)
             return 4
@@ -1263,7 +1271,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"Rewrote {output} using {len(manifest['chunks']):,} existing binary chunks."
         )
         if args.serve:
-            serve_file(output, args.port, open_browser=not args.no_browser)
+            serve_file(
+                output,
+                args.port,
+                assets=asset_folders(manifest),
+                open_browser=not args.no_browser,
+            )
         return 0
 
     builder_cls: type[LazyGDMLSceneBuilder] | type[LazyPyg4ometrySceneBuilder] = (
@@ -1285,6 +1298,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except GroupingError as error:
         print(f"Invalid grouping: {error}", file=sys.stderr)
         return 2
+    output = args.out or default_output(
+        default_name, private=args.serve and not args.validate_only
+    )
+    output = output.resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
     builder = builder_cls(
         args.gdml,
         quality=args.quality,
@@ -1414,7 +1432,12 @@ def _finish_lazy_export(
         "Open through HTTP (use --serve); direct file:// loading cannot fetch chunks."
     )
     if args.serve:
-        serve_file(output, args.port, open_browser=not args.no_browser)
+        serve_file(
+            output,
+            args.port,
+            assets=asset_folders(manifest),
+            open_browser=not args.no_browser,
+        )
     return 0
 
 

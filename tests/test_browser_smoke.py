@@ -55,7 +55,7 @@ def open_standalone(watched, html):
 
 def open_lazy(watched, served, directory):
     watched.page.set_viewport_size(VIEWPORT)
-    watched.page.goto(f"{served(directory)}/lazy.html")
+    watched.page.goto(f"{served(directory / 'lazy.html')}/lazy.html")
     watched.page.wait_for_selector("input[data-layer-key]")
     watched.page.wait_for_function("!renderPending")
     return watched.page

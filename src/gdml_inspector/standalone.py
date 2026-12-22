@@ -6,7 +6,6 @@ import argparse
 import html
 import json
 import sys
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,7 +33,7 @@ from .hierarchy import (
     HierarchyPyg4ometrySceneBuilder,
 )
 from .pyg4ometry_backend import debug_pyg4ometry_mesh
-from .server import serve_file
+from .server import default_output, serve_file
 from .viewstate import load_view_state, stale_warning
 
 
@@ -256,14 +255,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"gdml-inspector: --view-state: {exc}", file=sys.stderr)
             return 2
 
-    output = args.out or (
-        Path(tempfile.gettempdir()) / f"{args.gdml.stem}.gdml_viewer.html"
-    )
-    output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
     builder_cls = builder_class(args.backend)
     if builder_cls is None:
         return 3
+    output = args.out or default_output(
+        f"{args.gdml.stem}.gdml_viewer.html",
+        private=args.serve and not args.validate_only,
+    )
+    output = output.resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
 
     builder = builder_cls(
         args.gdml,

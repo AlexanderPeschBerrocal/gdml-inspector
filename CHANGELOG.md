@@ -88,6 +88,12 @@ process.
 
 ### Fixed
 
+- `--serve` only offers the exported page and its assets, and refuses requests
+  for host names other than `localhost` and `127.0.0.1`. It served the whole
+  output folder, so other users of the machine could read every file in it.
+  Without `--out`, that was the system temporary directory; `--serve` now
+  writes to a new private folder there. `--reuse-assets` needs `--out` with the
+  printed path to find such an export (#127).
 - HTML exports warn when the page is too large for a browser (about 537 MB of
   data) and would open empty. They reported success before (#123).
 - The hierarchy panel works for branches with more than about 124,000 drawn

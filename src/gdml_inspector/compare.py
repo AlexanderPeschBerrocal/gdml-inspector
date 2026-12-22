@@ -24,7 +24,6 @@ from __future__ import annotations
 import argparse
 import html
 import sys
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
@@ -36,7 +35,7 @@ from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
 from .geometry import BACKEND_HELP, BACKENDS, QUALITY_SEGMENTS
 from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
-from .server import serve_file
+from .server import default_output, serve_file
 from .standalone import builder_class, embed_json, render_viewer
 
 Box = list[float]
@@ -257,8 +256,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         label_a, label_b = f"A: {label_a}", f"B: {label_b}"
     output = (
         args.out
-        or Path(tempfile.gettempdir())
-        / f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html"
+        or default_output(
+            f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html",
+            private=args.serve,
+        )
     ).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     write_page(
