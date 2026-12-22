@@ -88,6 +88,9 @@ process.
 
 ### Fixed
 
+- The hierarchy panel works for branches with more than about 124,000 drawn
+  objects. Its checkboxes were wrong, and hiding or isolating such a branch
+  failed, for example in a default lazy export of a full CMS detector (#122).
 - `--backend pyg4ometry` follows `--quality`, and meshes Booleans that move
   their first operand with the Python mesher, since pyg4ometry ignores that
   transform (#120).

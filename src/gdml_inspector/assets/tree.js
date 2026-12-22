@@ -33,11 +33,12 @@ function createHierarchyTree(root, options) {
   let lastFocusedPath = null;
 
   function hasChildren(path) { return (childrenByPath[path] || []).length > 0; }
-  function subtreeObjectIds(path) {
-    const out = [];
+  // One shared array: push(...ids) would pass every id as an argument, and
+  // browsers accept only about 124,000 of them.
+  function subtreeObjectIds(path, out = []) {
     const node = nodeByPath[path];
     if (node && node.rendered && node.objectId !== undefined) out.push(node.objectId);
-    for (const child of (childrenByPath[path] || [])) out.push(...subtreeObjectIds(child));
+    for (const child of (childrenByPath[path] || [])) subtreeObjectIds(child, out);
     return out;
   }
   function visibleRows() { return Array.from(root.querySelectorAll('.tree-row')); }
