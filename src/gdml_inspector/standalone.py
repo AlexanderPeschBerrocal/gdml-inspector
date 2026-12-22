@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     pass
 
 from . import __version__
-from ._assets import read_asset, render_template
+from ._assets import read_asset, render_template, write_page
 from .geometry import (
     BACKEND_HELP,
     BACKENDS,
@@ -96,8 +96,10 @@ def write_html(
     output: Path,
     view_state: dict[str, object] | None = None,
 ) -> None:
-    output.write_text(
-        render_html(scene, hierarchy, solids, view_state), encoding="utf-8"
+    write_page(
+        render_html(scene, hierarchy, solids, view_state),
+        output,
+        "Use --lazy, or lower --max-vertices, --max-objects or --quality.",
     )
 
 

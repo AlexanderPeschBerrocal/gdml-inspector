@@ -31,7 +31,7 @@ from typing import cast
 
 from . import __version__
 from . import geometry as base
-from ._assets import read_asset, render_template
+from ._assets import read_asset, render_template, write_page
 from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
 from .geometry import BACKEND_HELP, BACKENDS, QUALITY_SEGMENTS
 from .hierarchy import HierarchyNodeDict
@@ -261,9 +261,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         / f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html"
     ).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(
+    write_page(
         render_compare_page(inputs[0], inputs[1], label_a, label_b, report, items),
-        encoding="utf-8",
+        output,
+        "Lower --max-vertices, --max-objects or --quality.",
     )
     print(f"Wrote {output}")
     if args.serve:

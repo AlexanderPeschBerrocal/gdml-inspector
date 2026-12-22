@@ -23,7 +23,7 @@ from urllib.parse import quote, unquote
 
 from . import __version__
 from . import geometry as base
-from ._assets import read_asset, render_template
+from ._assets import read_asset, render_template, write_page
 from .feature_edges import feature_edge_masks
 from .grouping import (
     GROUPING_STRATEGIES,
@@ -820,7 +820,7 @@ def write_assets(
 
 
 def write_html(manifest: dict, output: Path) -> None:
-    output.write_text(
+    write_page(
         render_template(
             "lazy.html",
             {
@@ -843,7 +843,8 @@ def write_html(manifest: dict, output: Path) -> None:
                 ),
             },
         ),
-        encoding="utf-8",
+        output,
+        "Use a coarser --grouping, or lower --max-objects.",
     )
 
 
