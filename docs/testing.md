@@ -166,7 +166,7 @@ largely unexercised in that run. Generate a fresh report for today's code.
 
 | Workflow | Trigger | Checks or action |
 | --- | --- | --- |
-| `ci.yml` | PR, push to `main`, manual | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and isolated-wheel/build jobs |
+| `ci.yml` | PR, push to `main`, manual | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and build jobs; the build job checks the wheel and runs the non-browser suite from the unpacked sdist |
 | `mypy.yml` | PR, push to `main`, manual | Package and script type checks |
 | `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests |
 | `release.yml` | Manual dispatch | Prepare and push an explicitly requested release commit/tag |

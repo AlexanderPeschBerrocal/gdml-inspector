@@ -127,6 +127,18 @@ jobs:
         run: uv sync --locked --no-default-groups --group build
       - name: Build with the locked build tools
         run: uv run --no-sync python -m build --no-isolation
+      - name: Test the sdist outside the checkout
+        shell: bash
+        run: |
+          mkdir /tmp/sdist
+          tar -xzf dist/*.tar.gz -C /tmp/sdist --strip-components=1
+          uv export --locked --only-group test --output-file /tmp/test-requirements.txt
+          uv venv /tmp/inspector-sdist
+          uv pip install --python /tmp/inspector-sdist/bin/python -r /tmp/test-requirements.txt
+          # Not editable: the tests use the package installed from the sdist.
+          uv pip install --python /tmp/inspector-sdist/bin/python dist/*.tar.gz
+          cd /tmp/sdist
+          /tmp/inspector-sdist/bin/python -m pytest
       - name: Verify the wheel outside the checkout
         shell: bash
         run: |
