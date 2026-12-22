@@ -50,7 +50,7 @@ complete semantic parser.
 | `api.py` | Public `Geometry`, `Placement`, `Mesh`, `Bounds` and world-triangle access |
 | `viewstate.py` | Python-side validation/loading of initial saved views |
 | `_assets.py` | Loads packaged HTML/JS and substitutes template tokens once |
-| `server.py` | Local HTTP server with explicit root and lifecycle cleanup |
+| `server.py` | Local HTTP server for one exported page and its assets; default output paths |
 | `cli.py` | Mode dispatch and concise exception/exit handling |
 
 ## Shared traversal and builder hooks

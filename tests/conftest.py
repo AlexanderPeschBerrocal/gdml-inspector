@@ -2,6 +2,8 @@
 
 import importlib.util
 import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -161,16 +163,24 @@ CHROMIUM_BLOCKED_PORTS = {
 
 @pytest.fixture
 def served():
-    """``served(directory) -> base URL``: serves a directory over real
-    loopback HTTP (lazy chunks cannot be fetched over file://). Every
-    server the test started is shut down and closed on teardown."""
+    """``served(path) -> base URL``: serves over real loopback HTTP (lazy
+    chunks cannot be fetched over file://). An HTML file is served as
+    ``--serve`` does, with its asset folder only; a directory is served
+    whole. Every server the test started is shut down and closed on
+    teardown."""
     running = []
 
-    def serve(directory):
-        server = create_server(Path(directory), 0)
+    def start(path):
+        if path.is_file():
+            return create_server(path, 0, [f"{path.stem}.assets"])
+        handler = partial(SimpleHTTPRequestHandler, directory=str(path))
+        return ThreadingHTTPServer(("127.0.0.1", 0), handler)
+
+    def serve(path):
+        server = start(Path(path))
         while server.server_port in CHROMIUM_BLOCKED_PORTS:  # navigation refuses these
             server.server_close()
-            server = create_server(Path(directory), 0)
+            server = start(Path(path))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         running.append((server, thread))

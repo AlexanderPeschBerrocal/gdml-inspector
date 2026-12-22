@@ -1,0 +1,156 @@
+"""``--serve`` offers the export and nothing else (real loopback requests)."""
+
+import http.client
+import stat
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+import pytest
+
+from gdml_inspector import cli, server
+
+
+def get(base, path, host=None):
+    connection = http.client.HTTPConnection(urlsplit(base).netloc, timeout=10)
+    try:
+        connection.request("GET", path, headers={"Host": host} if host else {})
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+@pytest.fixture
+def export(tmp_path):
+    folder = tmp_path / "out"
+    assets = folder / "my view.assets"
+    (assets / "sub").mkdir(parents=True)
+    (folder / "my view.html").write_text("page")
+    (assets / "a.bin").write_text("chunk")
+    (assets / "sub" / "b.bin").write_text("nested")
+    (folder / "secret.txt").write_text("secret")
+    (folder / "my view.assets.txt").write_text("secret")
+    (folder / "other.assets").mkdir()
+    (folder / "other.assets" / "c.bin").write_text("secret")
+    (tmp_path / "outside.txt").write_text("secret")
+    (assets / "link.txt").symlink_to(tmp_path / "outside.txt")
+    (assets / "up").symlink_to(folder)
+    return folder / "my view.html"
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/my%20view.html", b"page"),
+        ("/my%20view.html?x=1#y", b"page"),
+        ("/my%20view.assets/a.bin", b"chunk"),
+        ("/my%20view.assets/sub/b.bin", b"nested"),
+    ],
+)
+def test_the_export_is_served(export, served, path, body):
+    assert get(served(export), path) == (200, body)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "/secret.txt",
+        "/my%20view.html/",
+        "/my%20view.assets",
+        "/my%20view.assets/",
+        "/my%20view.assets/sub/",
+        "/my%20view.assets.txt",
+        "/other.assets/c.bin",
+        "/my%20view.assets/../secret.txt",
+        "/my%20view.assets/%2e%2e/secret.txt",
+        "/my%20view.assets/..%2fsecret.txt",
+        "/../outside.txt",
+        "/my%20view.assets/link.txt",
+        "/my%20view.assets/up/secret.txt",
+        "/my%20view.assets/%00",
+    ],
+)
+def test_nothing_else_is_served(export, served, path):
+    status, body = get(served(export), path)
+    assert status == 404
+    assert b"secret" not in body
+
+
+@pytest.mark.parametrize(
+    ("host", "status"),
+    [
+        ("localhost", 200),
+        ("LOCALHOST:9000", 200),  # a forwarded port has another number
+        ("127.0.0.1:8765", 200),
+        ("[::1]:8765", 200),
+        ("attacker.example", 403),
+        ("localhost.attacker.example:8765", 403),
+        ("localhost@attacker.example", 403),
+        ("[broken", 403),
+    ],
+)
+def test_only_local_host_names_are_answered(export, served, host, status):
+    assert get(served(export), "/my%20view.html", host)[0] == status
+
+
+@pytest.fixture
+def fake_serve(monkeypatch, tmp_path):
+    """Records what the command would serve instead of blocking."""
+    calls = []
+
+    def record(path, port, *, assets=(), open_browser=True):
+        calls.append((Path(path), set(assets)))
+
+    for module in ("standalone", "compare", "lazy"):
+        monkeypatch.setattr(f"gdml_inspector.{module}.serve_file", record)
+    monkeypatch.setattr(server.tempfile, "tempdir", str(tmp_path / "tmp"))
+    (tmp_path / "tmp").mkdir()
+    return calls
+
+
+@pytest.mark.parametrize("mode", ["standalone", "compare", "lazy"])
+def test_serve_without_out_writes_to_a_private_folder(example_gdml, fake_serve, mode):
+    gdml = str(example_gdml)
+    argv = {
+        "standalone": [gdml],
+        "compare": ["--compare", gdml, gdml],
+        "lazy": ["--lazy", gdml],
+    }[mode] + ["--serve", "--no-browser"]
+    assert cli.main(argv) == cli.main(argv) == 0
+    folders = [path.parent for path, _ in fake_serve]
+    assert folders[0] != folders[1]
+    for (path, assets), folder in zip(fake_serve, folders, strict=True):
+        assert path.is_file()
+        assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+        assert assets == ({f"{path.stem}.assets"} if mode == "lazy" else set())
+
+
+def test_validate_only_leaves_no_folder(example_gdml, fake_serve, tmp_path):
+    for mode in ([], ["--lazy"]):
+        argv = [*mode, str(example_gdml), "--serve", "--validate-only"]
+        assert cli.main(argv) == 0
+    assert not fake_serve
+    assert not list((tmp_path / "tmp").iterdir())
+
+
+def test_a_renamed_lazy_export_is_served_with_its_assets(
+    example_gdml, fake_serve, served, tmp_path
+):
+    out = tmp_path / "first.html"
+    assert cli.main(["--lazy", str(example_gdml), "--out", str(out)]) == 0
+    renamed = out.rename(tmp_path / "second.html")
+    argv = ["--lazy", str(example_gdml), "--out", str(renamed), "--reuse-assets"]
+    assert cli.main([*argv, "--serve"]) == 0
+    assert fake_serve == [(renamed, {"first.assets"})]
+
+
+def test_every_file_of_a_lazy_export_is_reachable(example_gdml, served, tmp_path):
+    out = tmp_path / "view.html"
+    assert cli.main(["--lazy", str(example_gdml), "--out", str(out)]) == 0
+    base = served(out)
+    files = [p for p in (tmp_path / "view.assets").rglob("*") if p.is_file()]
+    assert files
+    for path in files:
+        url = "/" + quote(str(path.relative_to(tmp_path)))
+        assert get(base, url) == (200, path.read_bytes())
