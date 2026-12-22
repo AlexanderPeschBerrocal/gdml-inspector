@@ -6,6 +6,7 @@ import math
 import pytest
 
 from gdml_inspector import cli
+from gdml_inspector.api import Geometry, world_triangles
 from gdml_inspector.geometry import signed_volume
 
 from .helpers import bounds, hierarchy_nodes, lazy_builder, scene_builder, vertices
@@ -157,6 +158,56 @@ def test_nested_external_file_scopes_and_provenance(write_gdml, tmp_path):
     deps = meta["provenance"]["input"]["dependencies"]
     assert [d["file"] for d in deps] == ["middle.gdml", "part.gdml"]
     assert all(len(d["sha256"]) == 64 and "path" not in d for d in deps)
+
+
+@pytest.mark.parametrize("main_size", [None, 9])
+def test_external_solids_use_the_vertices_of_their_own_file(
+    write_gdml, tmp_path, main_size
+):
+    def define(size):
+        points = [(0, 0, 0), (size, 0, 0), (0, size, 0), (0, 0, size)]
+        return "".join(
+            f'<position name="v_{i}" x="{x}" y="{y}" z="{z}"/>'
+            for i, (x, y, z) in enumerate(points)
+        )
+
+    names = ["tet", "facets", "looped_0"]
+    write_gdml(
+        define=define(3) + '<variable name="i" value="1"/>',
+        solids="""
+<tet name="tet" vertex1="v_0" vertex2="v_1" vertex3="v_2" vertex4="v_3"/>
+<tessellated name="facets">
+  <triangular vertex1="v_0" vertex2="v_2" vertex3="v_1"/>
+  <triangular vertex1="v_0" vertex2="v_1" vertex3="v_3"/>
+  <triangular vertex1="v_0" vertex2="v_3" vertex3="v_2"/>
+  <triangular vertex1="v_1" vertex2="v_2" vertex3="v_3"/>
+</tessellated>
+<loop for="i" from="1" to="1" step="1">
+  <tet name="looped[i]" vertex1="v[i]" vertex2="v[i+1]" vertex3="v[i+2]" vertex4="v[i+3]"/>
+</loop>""",
+        structure="".join(
+            f'<volume name="{name}"><materialref ref="G4_Si"/>'
+            f'<solidref ref="{name}"/></volume>'
+            for name in names
+        ),
+        world="tet",
+    ).rename(tmp_path / "part.gdml")
+    path = fixture(
+        write_gdml,
+        "".join(
+            f'<physvol name="{name}"><file name="part.gdml" volname="{name}"/></physvol>'
+            for name in names
+        ),
+        # The main file may use the same position names for other points.
+        define=define(main_size) if main_size else "",
+    )
+    geometry = Geometry.load(path, backend="python")
+    assert [p.path for p in geometry.placements] == [f"world/{n}" for n in names]
+    assert not geometry.diagnostics
+    for placement in geometry.placements:
+        triangles = world_triangles(geometry, placement)
+        assert signed_volume(triangles) == pytest.approx(3**3 / 6)
+        assert bounds(vertices(triangles)) == [0, 0, 0, 3, 3, 3]
 
 
 @pytest.mark.parametrize("name", ["missing.gdml", "fixture-1.gdml"])

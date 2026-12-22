@@ -25,7 +25,7 @@ def size(path):
 
 
 def load(path):
-    geometry = Geometry.load(path)
+    geometry = Geometry.load(path, backend="python")
     (placement,) = geometry.placements
     (diagnostic,) = geometry.diagnostics
     assert diagnostic.code == "duplicate-definition"

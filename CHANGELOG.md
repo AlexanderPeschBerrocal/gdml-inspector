@@ -84,6 +84,9 @@ process.
 
 ### Fixed
 
+- `<tet>` and `<tessellated>` solids in external files are drawn. Their vertices
+  were not found, or were taken from positions of the same name in the main
+  file (#148).
 - glTF exports respect `--max-objects` and `--max-vertices` exactly; they held
   one object too many. An export with nothing to draw is now valid glTF, and
   `--gltf` prints the completeness summary. Large exports also need less time
