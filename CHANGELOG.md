@@ -84,6 +84,9 @@ process.
 
 ### Fixed
 
+- The source distribution includes the benchmark and release scripts that its
+  tests need, the changelog and the README images. The release-script tests are
+  skipped outside a git checkout (#109).
 - `--strict --fail-on X` still fails on errors. `--fail-on` replaced the default
   instead of adding to it, so such a check could pass with errors (#112).
 - Solid and volume names are shared between a main file and its external files,

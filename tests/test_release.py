@@ -14,6 +14,10 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.skipif(
+    not (REPO_ROOT / ".git").exists(),
+    reason="the release scripts only run in a git checkout, not in an sdist",
+)
 _EXCLUDE = {
     ".git",
     "exports",
