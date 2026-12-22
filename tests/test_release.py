@@ -5,6 +5,7 @@ so each test's commits/tags can never reach the real repo. Every rejection
 case asserts the copy is left with zero trace: HEAD unchanged, clean
 working tree, no stray tag."""
 
+import datetime
 import os
 import subprocess
 import sys
@@ -44,10 +45,48 @@ def _env() -> dict[str, str]:
     return env
 
 
+def this_month() -> str:
+    today = datetime.date.today()
+    return f"{today.year}.{today.month}"
+
+
+def next_version(repo: Path) -> str:
+    result = subprocess.run(
+        [sys.executable, str(repo / "scripts" / "release.py"), "--next"],
+        cwd=repo,
+        env=_env(),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
+
+
+def add_changelog_section(repo: Path, version: str) -> None:
+    changelog = repo / "CHANGELOG.md"
+    text = changelog.read_text(encoding="utf-8")
+    marker = "## [Unreleased]\n"
+    assert marker in text, "CHANGELOG.md has no Unreleased section; update this test"
+    section = f"{marker}\n## [{version}] - {datetime.date.today()}\n\n- Test.\n"
+    changelog.write_text(text.replace(marker, section, 1), encoding="utf-8")
+
+
+def commit_all(repo: Path, message: str) -> None:
+    for args in (("git", "add", "-A"), ("git", "commit", "-q", "-m", message)):
+        subprocess.run(args, cwd=repo, env=_env(), check=True, capture_output=True)
+
+
 @pytest.fixture
-def release_repo(tmp_path) -> Path:
+def bare_release_repo(tmp_path) -> Path:
+    """A copy of the working tree as a fresh repo, without a CHANGELOG
+    section for the next version."""
     import shutil
 
+    if shutil.which("bump-my-version", path=_env()["PATH"]) is None:
+        pytest.fail(
+            "bump-my-version is not installed: run `uv sync --locked` (it is in "
+            "the release group, which the default dev group includes)"
+        )
     repo = tmp_path / "repo"
     shutil.copytree(REPO_ROOT, repo, ignore=_ignore)
 
@@ -62,9 +101,17 @@ def release_repo(tmp_path) -> Path:
     return repo
 
 
-def release(repo: Path, part: str) -> subprocess.CompletedProcess:
+@pytest.fixture
+def release_repo(bare_release_repo) -> Path:
+    """bare_release_repo with the next version's CHANGELOG section committed."""
+    add_changelog_section(bare_release_repo, next_version(bare_release_repo))
+    commit_all(bare_release_repo, "Changelog for the next release")
+    return bare_release_repo
+
+
+def release(repo: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(repo / "scripts" / "release.py"), part],
+        [sys.executable, str(repo / "scripts" / "release.py")],
         cwd=repo,
         env=_env(),
         capture_output=True,
@@ -101,8 +148,8 @@ def tags(repo: Path) -> list[str]:
     ).stdout.split()
 
 
-def test_release_then_check_release_succeeds_for_a_clean_patch_bump(release_repo):
-    result = release(release_repo, "patch")
+def test_release_then_check_release_succeeds(release_repo):
+    result = release(release_repo)
     assert result.returncode == 0, result.stderr
 
     check = check_release(release_repo)
@@ -126,7 +173,7 @@ def test_release_rejects_a_dirty_working_tree(release_repo):
     (release_repo / "README.md").write_text("dirty\n", encoding="utf-8")
     start = head(release_repo)
 
-    result = release(release_repo, "patch")
+    result = release(release_repo)
 
     assert result.returncode != 0
     assert "working tree is not clean" in result.stderr
@@ -143,7 +190,7 @@ def test_release_rejects_a_non_main_branch(release_repo):
     )
     start = head(release_repo)
 
-    result = release(release_repo, "patch")
+    result = release(release_repo)
 
     assert result.returncode != 0
     assert "must be run from main" in result.stderr
@@ -153,7 +200,7 @@ def test_release_rejects_a_non_main_branch(release_repo):
 
 
 def test_release_rejects_an_existing_tag_with_zero_trace(release_repo):
-    first = release(release_repo, "patch")
+    first = release(release_repo)
     assert first.returncode == 0, first.stderr
     prepared_tag = tags(release_repo)[-1]
 
@@ -164,7 +211,7 @@ def test_release_rejects_an_existing_tag_with_zero_trace(release_repo):
     )
     start = head(release_repo)
 
-    second = release(release_repo, "patch")
+    second = release(release_repo)
 
     assert second.returncode != 0
     assert f"tag {prepared_tag} already exists" in second.stderr
@@ -174,7 +221,7 @@ def test_release_rejects_an_existing_tag_with_zero_trace(release_repo):
 
 
 def test_check_release_detects_a_tampered_committed_version(release_repo):
-    prepared = release(release_repo, "patch")
+    prepared = release(release_repo)
     assert prepared.returncode == 0, prepared.stderr
     prepared_tag = tags(release_repo)[-1]
     prepared_version = prepared_tag.removeprefix("v")
@@ -198,3 +245,63 @@ def test_check_release_detects_a_tampered_committed_version(release_repo):
     assert result.returncode != 0
     assert "uv.lock records gdml-inspector" in result.stderr
     assert "is not an annotated tag" in result.stderr
+
+
+def project_version(repo: Path) -> str:
+    text = (repo / "pyproject.toml").read_text(encoding="utf-8")
+    line = next(line for line in text.splitlines() if line.startswith("version = "))
+    return line.split('"')[1]
+
+
+def test_next_prints_this_months_first_version_and_changes_nothing(
+    bare_release_repo,
+):
+    start = head(bare_release_repo)
+
+    assert next_version(bare_release_repo) == f"{this_month()}.0"
+    assert head(bare_release_repo) == start
+    assert is_clean(bare_release_repo)
+
+
+def test_releases_are_calver_and_count_up_within_a_month(release_repo):
+    first = release(release_repo)
+    assert first.returncode == 0, first.stderr
+    assert project_version(release_repo) == f"{this_month()}.0"
+    assert tags(release_repo) == [f"v{this_month()}.0"]
+
+    add_changelog_section(release_repo, f"{this_month()}.1")
+    commit_all(release_repo, "Changelog for the second release")
+    second = release(release_repo)
+    assert second.returncode == 0, second.stderr
+    assert project_version(release_repo) == f"{this_month()}.1"
+
+    check = check_release(release_repo)
+    assert check.returncode == 0, check.stderr
+
+
+def test_a_new_month_restarts_the_counter(bare_release_repo):
+    pyproject = bare_release_repo / "pyproject.toml"
+    text = pyproject.read_text(encoding="utf-8")
+    old = f'version = "{project_version(bare_release_repo)}"'
+    pyproject.write_text(text.replace(old, 'version = "2020.3.7"', 1), "utf-8")
+    add_changelog_section(bare_release_repo, f"{this_month()}.0")
+    commit_all(bare_release_repo, "Pretend the last release was 2020.3.7")
+
+    result = release(bare_release_repo)
+
+    assert result.returncode == 0, result.stderr
+    assert project_version(bare_release_repo) == f"{this_month()}.0"
+
+
+def test_release_rejects_a_missing_changelog_section_with_zero_trace(
+    bare_release_repo,
+):
+    start = head(bare_release_repo)
+
+    result = release(bare_release_repo)
+
+    assert result.returncode != 0
+    assert f"CHANGELOG.md has no '## [{this_month()}.0]' section" in result.stderr
+    assert head(bare_release_repo) == start
+    assert is_clean(bare_release_repo)
+    assert tags(bare_release_repo) == []

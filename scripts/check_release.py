@@ -3,11 +3,11 @@
 
 Usage: uv run --no-sync python scripts/check_release.py
 
-Checks that the version increased, the tag matches pyproject.toml and
-uv.lock, HEAD is exactly the "Release: {version}" commit touching only
-pyproject.toml and uv.lock, the tag is annotated and points at HEAD, the
-working tree is clean, and uv.lock agrees with pyproject.toml. Reports
-every problem found, not just the first.
+Checks that the version increased and is CalVer (YYYY.M.PATCH), the tag
+matches pyproject.toml and uv.lock, HEAD is exactly the "Release: {version}"
+commit touching only pyproject.toml and uv.lock, the tag is annotated and
+points at HEAD, the working tree is clean, and uv.lock agrees with
+pyproject.toml. Reports every problem found, not just the first.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ else:
     import tomli as _toml
 
 ROOT = Path(__file__).resolve().parents[1]
-TAG_PATTERN = re.compile(r"v\d+\.\d+\.\d+")
+TAG_PATTERN = re.compile(r"v[1-9][0-9]{3}\.(?:1[0-2]|[1-9])\.(?:0|[1-9][0-9]*)")
 
 
 def git(*args: str) -> str:
@@ -81,7 +81,7 @@ def main() -> int:
 
     tag = f"v{version}"
     if not TAG_PATTERN.fullmatch(tag):
-        problems.append(f"{tag} is not a vX.Y.Z semver tag")
+        problems.append(f"{tag} is not a CalVer vYYYY.M.PATCH tag")
 
     locked = locked_version()
     if locked != version:

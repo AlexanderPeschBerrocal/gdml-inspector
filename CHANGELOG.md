@@ -5,13 +5,13 @@ loosely based on [Keep a Changelog](https://keepachangelog.com/).
 
 ## Versioning policy
 
-This package does not yet promise full semantic versioning (pre-1.0), but
-the public programmatic surface — `gdml_inspector.api`'s `Geometry`,
-`Placement`, `Mesh`, `Bounds` dataclasses, `Geometry.load()`, and
-`world_triangles()` — is treated as a real compatibility boundary, not an
-afterthought:
+The package version is CalVer and says when a release was made, not how
+compatible it is (see "Package version" below). The public programmatic
+surface — `gdml_inspector.api`'s `Geometry`, `Placement`, `Mesh`, `Bounds`
+dataclasses, `Geometry.load()`, and `world_triangles()` — is treated as a
+real compatibility boundary, not an afterthought:
 
-- **Breaking** (bumps at least the minor version pre-1.0): removing or
+- **Breaking** (always called out in the release's entry): removing or
   renaming a field on `Geometry`/`Placement`/`Mesh`/`Bounds`; changing the
   unit convention (currently millimetres) or the `Mat4` layout (currently
   row-major, translation at `matrix[row][3]`); changing mesh-identity
@@ -36,11 +36,12 @@ Changelog entries are maintained by hand; development changes belong under
 
 Distinct from the `gdml_inspector.api` policy above, this is the package's
 own version (`pyproject.toml`'s `version` field, what `--version` reports,
-what `pip show gdml-inspector` shows): **Semantic Versioning**, pre-1.0
-(`0.x` — a breaking change may still land in a minor bump until a
-deliberate `1.0.0`), not CalVer. `pyproject.toml`'s `version` field is the
-one authoritative value in the repo; `gdml_inspector.__version__` is
-always derived from the installed distribution's metadata
+what `pip show gdml-inspector` shows): **CalVer, `YYYY.M.PATCH`** — the
+year and month of the release, then a counter that restarts at 0 each month
+(`2026.12.0`, `2026.12.1`, `2027.1.0`). Releases up to 0.3.0 used Semantic
+Versioning. `pyproject.toml`'s `version` field is the one authoritative
+value in the repo; `gdml_inspector.__version__` is always derived from the
+installed distribution's metadata
 (`importlib.metadata.version("gdml-inspector")`), never a second literal
 to keep in sync by hand. `tests/test_version.py`'s
 `test_declared_installed_and_runtime_versions_agree` exists specifically
@@ -49,12 +50,17 @@ verifies the same equality from an installed wheel outside the source
 checkout. The version is bumped exclusively via `scripts/release.py`
 (never by hand-editing `pyproject.toml`); see
 [docs/releasing.md](docs/releasing.md) for the full, reviewed release
-process (issue #22) this now builds on top of this policy.
+process.
 
 ## [Unreleased]
 
 ### Changed
 
+- Releases use CalVer, `YYYY.M.PATCH`, instead of SemVer; the first one
+  follows 0.3.0. `scripts/release.py` takes no version part any more: it
+  derives the version from the date, `--next` prints it, and it refuses to
+  run without a matching `CHANGELOG.md` section. The **Release** workflow
+  has no inputs. See [docs/releasing.md](docs/releasing.md).
 - `--diff` compares the parsed structure instead of meshed scenes (#88).
   Unsupported or unmeshable placements are now compared too. Solids are
   compared by content, including nested sections (`zplane[1].rmax`), Boolean
