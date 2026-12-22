@@ -84,6 +84,9 @@ process.
 
 ### Fixed
 
+- glTF exports keep every placement when siblings share a name or have none.
+  Only the last one was written (#125). Node names that contain `/` are no
+  longer cut.
 - A solid, volume or assembly name defined twice now resolves to the first
   definition, as in Geant4; the last one was drawn (#117). `--diff` does the
   same for materials, elements and isotopes. Repeated positions, rotations and
