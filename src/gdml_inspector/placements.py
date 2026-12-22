@@ -171,8 +171,8 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
     for volume in list(builder.volumes.values()):
         for index, el in enumerate(list(volume.element)):
             tag = g.tag_name(el)
-            if tag not in g.UNSUPPORTED_DAUGHTERS:
-                continue
+            if tag not in g.UNSUPPORTED_DAUGHTERS or tag == "loop":
+                continue  # a <loop> still here was already diagnosed
             try:
                 if tag == "file":
                     raise ValueError("use a file inside a physvol")
@@ -354,8 +354,11 @@ def _merge_document(
             and "name" in node.attrib
         ):
             node.set("name", prefix + node.attrib["name"])
-    for solid in _required(nested.root, "solids"):
-        if "name" in solid.attrib:
+    solids = list(_required(nested.root, "solids"))
+    for solid in solids:
+        if g.tag_name(solid) == "loop":
+            solids.extend(solid)  # its solids, once per nesting level
+        elif "name" in solid.attrib:
             solid.set("name", prefix + solid.attrib["name"])
     nested._parse_local()
     builder.solids.update(nested.solids)
