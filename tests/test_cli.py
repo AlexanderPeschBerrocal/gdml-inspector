@@ -2,6 +2,7 @@
 
 import json
 import sys
+import types
 
 import pytest
 
@@ -74,17 +75,21 @@ def test_explicit_missing_optional_backend_reports_failure(
 
 
 @pytest.mark.parametrize("mode", [[], ["--lazy"]])
-def test_auto_backend_exports_without_native_dependencies(
-    mode, example_gdml, monkeypatch, tmp_path, capsys
+@pytest.mark.parametrize("backend", [[], ["--backend", "auto"]])
+@pytest.mark.parametrize("installed", [False, True])
+def test_the_python_mesher_is_used_unless_pyg4ometry_is_requested(
+    mode, backend, installed, example_gdml, monkeypatch, tmp_path, capsys
 ):
-    monkeypatch.setitem(sys.modules, "pyg4ometry", None)
-    output = tmp_path / "out.html"
-    assert (
-        cli.main([*mode, str(example_gdml), "--backend", "auto", "--out", str(output)])
-        == 0
-    )
-    assert output.is_file()
-    assert "pure-Python backend" in capsys.readouterr().out
+    # An empty module stands for an installed package; using it would fail.
+    module = types.ModuleType("pyg4ometry") if installed else None
+    monkeypatch.setitem(sys.modules, "pyg4ometry", module)
+    report = tmp_path / "report.json"
+    args = [*mode, str(example_gdml), *backend, "--out", str(tmp_path / "out.html")]
+    args += ["--report", str(report), "--report-format", "full"]
+    assert cli.main(args) == 0
+    assert "pyg4ometry" not in capsys.readouterr().out
+    provenance = json.loads(report.read_text())["provenance"]
+    assert provenance["backend"]["name"] == "python"
 
 
 @pytest.fixture

@@ -33,7 +33,7 @@ from . import __version__
 from . import geometry as base
 from ._assets import read_asset, render_template
 from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
-from .geometry import QUALITY_SEGMENTS
+from .geometry import BACKEND_HELP, BACKENDS, QUALITY_SEGMENTS
 from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
 from .server import serve_file
@@ -161,7 +161,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("gdml_b", type=Path, metavar="B.gdml")
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
     parser.add_argument(
-        "--backend", choices=["auto", "python", "pyg4ometry"], default="auto"
+        "--backend", choices=BACKENDS, default="python", help=BACKEND_HELP
     )
     parser.add_argument("--quality", choices=sorted(QUALITY_SEGMENTS), default="medium")
     parser.add_argument(

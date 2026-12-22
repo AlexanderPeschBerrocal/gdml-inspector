@@ -240,10 +240,11 @@ not include all browser/GPU overhead.
 
 ## Backends and fidelity
 
-Use `--backend python` for the bundled parser/mesher or install the optional extra
-and select `--backend pyg4ometry` for additional meshing. The default `auto` uses
-pyg4ometry when importable, otherwise Python. Explicit selection makes exports
-more reproducible. Both share placement traversal limits; see the
+The default `--backend python` is the bundled mesher; `auto` means the same. With
+the optional extra installed, `--backend pyg4ometry` meshes solids with pyg4ometry
+instead, for example to compare the two or to draw a solid type the Python mesher
+does not support. It is never selected automatically. Both use `--quality` and
+share placement traversal limits; see the
 [solid support table](limitations.md#solid-support-and-fidelity) and parser caveats.
 
 ## Diagnostics and validation

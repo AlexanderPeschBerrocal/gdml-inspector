@@ -42,13 +42,13 @@ source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps
 python -m pip install .
 ```
 
-For additional solid meshing, install the optional backend with
+The optional `--backend pyg4ometry` needs
 `python -m pip install '.[pyg4ometry]'`.
 
 ## Quick start
 
 ```bash
-gdml-inspector examples/detector.gdml --backend python --serve
+gdml-inspector examples/detector.gdml --serve
 ```
 
 This exports the bundled example, starts a local server and opens the viewer.

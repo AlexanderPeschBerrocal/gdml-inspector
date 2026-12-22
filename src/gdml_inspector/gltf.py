@@ -344,7 +344,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--out", type=Path, default=None, help="Output .glb or .gltf path"
     )
     parser.add_argument(
-        "--backend", choices=["auto", "python", "pyg4ometry"], default="auto"
+        "--backend", choices=base.BACKENDS, default="python", help=base.BACKEND_HELP
     )
     parser.add_argument(
         "--quality", choices=sorted(base.QUALITY_SEGMENTS), default="medium"
@@ -383,21 +383,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     builder_cls: type[GltfGDMLSceneBuilder] | type[GltfPyg4ometrySceneBuilder] = (
         GltfGDMLSceneBuilder
     )
-    if args.backend in {"auto", "pyg4ometry"}:
+    if args.backend == "pyg4ometry":
         try:
             import pyg4ometry  # noqa: F401
-
-            builder_cls = GltfPyg4ometrySceneBuilder
-            print("Using pyg4ometry backend for solid tessellation.")
         except ModuleNotFoundError:
-            if args.backend == "pyg4ometry":
-                print(
-                    "pyg4ometry is not installed in this Python environment. "
-                    "Install it or rerun with --backend python.",
-                    file=sys.stderr,
-                )
-                return 3
-            print("pyg4ometry not installed; using pure-Python backend.")
+            print(
+                "pyg4ometry is not installed in this Python environment. "
+                "Install it or rerun with --backend python.",
+                file=sys.stderr,
+            )
+            return 3
+        builder_cls = GltfPyg4ometrySceneBuilder
+        print("Using pyg4ometry backend for solid tessellation.")
 
     builder = builder_cls(
         args.gdml,

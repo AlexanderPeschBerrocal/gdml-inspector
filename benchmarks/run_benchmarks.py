@@ -269,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
         "--backend",
         default="python",
         choices=("python", "pyg4ometry", "auto"),
-        help="meshing backend (pyg4ometry needs the extra and gives finer meshes)",
+        help="meshing backend (pyg4ometry needs the extra; auto is the same as python)",
     )
     parser.add_argument(
         "--instancing",

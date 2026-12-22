@@ -45,6 +45,11 @@ ANGLE_UNITS = {
     "rad": 1.0,
     "radian": 1.0,
 }
+BACKENDS = ("python", "pyg4ometry", "auto")
+BACKEND_HELP = (
+    "Solid mesher: 'python' (default) is built in, 'pyg4ometry' needs that "
+    "package; 'auto' is the same as 'python'"
+)
 QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}
 # Matches ROOT Explorer's limit: deep enough for real detectors, shallow
 # enough to fail with an actionable error well before the Python call stack.

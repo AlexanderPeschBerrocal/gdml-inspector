@@ -56,6 +56,10 @@ process.
 
 ### Changed
 
+- The built-in Python mesher is the default even when pyg4ometry is installed,
+  on the command line and in `Geometry.load()` (#120). `auto` now means
+  `python`. Migration: pass `--backend pyg4ometry` or `backend="pyg4ometry"` to
+  keep using pyg4ometry.
 - Releases use CalVer, `YYYY.M.PATCH`, instead of SemVer; the first one
   follows 0.3.0. `scripts/release.py` takes no version part any more: it
   derives the version from the date, `--next` prints it, and it refuses to
@@ -84,6 +88,9 @@ process.
 
 ### Fixed
 
+- `--backend pyg4ometry` follows `--quality`, and meshes Booleans that move
+  their first operand with the Python mesher, since pyg4ometry ignores that
+  transform (#120).
 - The source distribution includes the benchmark and release scripts that its
   tests need, the changelog and the README images. The release-script tests are
   skipped outside a git checkout (#109).

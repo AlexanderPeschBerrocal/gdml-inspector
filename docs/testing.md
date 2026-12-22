@@ -101,7 +101,8 @@ uv run --no-sync pytest tests/test_pyg4ometry_backend.py
 
 The dedicated CI job tests this file on Ubuntu using the development interpreter
 and records the installed backend version. It checks backend identity, box bounds,
-a Boolean subtraction whose volume agrees with the Python mesher's, reader
+a Boolean subtraction whose volume agrees with the Python mesher's, the mesh
+resolution, Booleans with a transformed first operand, reader
 failures caused by dangling references, primitive meshes against pyg4ometry's,
 and both HTML CLI
 entry points. Base tests separately cover missing-backend errors and diagnostic

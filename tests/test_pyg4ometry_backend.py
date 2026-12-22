@@ -5,12 +5,14 @@ different, additive layer to tests/test_diagnostics.py's own
 `_diagnose_fallback()` shape test, which needs no real pyg4ometry at all:
 here the real package actually meshes real GDML files."""
 
+import math
+
 import pytest
 
 pytest.importorskip("pyg4ometry")
 
 from gdml_inspector import lazy, standalone
-from gdml_inspector.geometry import signed_volume
+from gdml_inspector.geometry import QUALITY_SEGMENTS, signed_volume
 from gdml_inspector.pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 from .helpers import DEFAULT_OPTIONS, scene_builder
@@ -54,6 +56,53 @@ def test_pyg4ometry_and_python_backends_agree_on_a_boolean_solid(single_volume):
     assert theirs["meta"]["warnings"] == [] == ours["meta"]["warnings"]
     assert _scene_volume(theirs) == pytest.approx(47.0, rel=1e-5)
     assert _scene_volume(ours) == pytest.approx(47.0, rel=1e-12)
+
+
+@pytest.mark.parametrize("quality", ["fast", "medium", "high"])
+def test_quality_sets_the_number_of_segments(single_volume, quality):
+    from pyg4ometry import config
+
+    default = config.SolidDefaults.Tubs.nslice
+    path = single_volume(
+        '<tube name="shape" rmax="10" z="10" deltaphi="360" aunit="deg" lunit="mm"/>'
+    )
+    theirs = pyg4ometry_builder(path, quality=quality).build()
+    assert theirs["meta"]["warnings"] == []
+    n = QUALITY_SEGMENTS[quality]
+    polygon = n / 2 * 10**2 * math.sin(2 * math.pi / n)
+    assert _scene_volume(theirs) == pytest.approx(polygon * 10, rel=1e-5)
+    ours = scene_builder(path, quality=quality).build()
+    assert _scene_volume(theirs) == pytest.approx(_scene_volume(ours), rel=1e-5)
+    assert config.SolidDefaults.Tubs.nslice == default
+
+
+@pytest.mark.parametrize(
+    "transform",
+    [
+        '<firstposition name="p" x="10" unit="mm"/>',
+        '<firstrotation name="r" z="90" unit="deg"/>',
+        '<firstpositionref ref="shift"/>',
+    ],
+)
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_transformed_first_operand_uses_the_python_mesher(
+    single_volume, transform, nested
+):
+    name = "moved" if nested else "shape"
+    solids = f"""
+<box name="a" x="2" y="4" z="6" lunit="mm"/>
+<box name="b" x="1" y="1" z="8" lunit="mm"/>
+<union name="{name}"><first ref="a"/><second ref="b"/>{transform}</union>"""
+    if nested:
+        solids += '<union name="shape"><first ref="b"/><second ref="moved"/></union>'
+    path = single_volume(solids, define='<position name="shift" x="10" unit="mm"/>')
+    theirs = pyg4ometry_builder(path).build()
+    ours = scene_builder(path).build()
+    assert theirs["meta"]["bbox"] == pytest.approx(ours["meta"]["bbox"])
+    assert _scene_volume(theirs) == pytest.approx(_scene_volume(ours))
+    warnings = theirs["meta"]["warnings"]
+    assert len(warnings) == (2 if nested else 1)  # one per affected solid
+    assert "ignores the first operand's transform in shape" in warnings[-1]
 
 
 def test_pyg4ometry_reader_failure_names_the_dangling_reference(write_gdml):
