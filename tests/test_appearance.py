@@ -8,7 +8,9 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("script", ["appearance_model.cjs", "presentation_model.cjs"])
+@pytest.mark.parametrize(
+    "script", ["appearance_model.cjs", "presentation_model.cjs", "tree_model.cjs"]
+)
 def test_shared_viewer_models_and_saved_state_validation(script):
     node = shutil.which("node")
     if node is None:
