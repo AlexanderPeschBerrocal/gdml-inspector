@@ -84,6 +84,8 @@ process.
 
 ### Fixed
 
+- `--strict --fail-on X` still fails on errors. `--fail-on` replaced the default
+  instead of adding to it, so such a check could pass with errors (#112).
 - Solid and volume names are shared between a main file and its external files,
   as in Geant4: the first definition read is used everywhere, with a warning.
   Each file used its own before, so the viewer could show another shape than the
