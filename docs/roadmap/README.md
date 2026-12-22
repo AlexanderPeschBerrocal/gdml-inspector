@@ -1,44 +1,86 @@
 # Feature roadmap
 
-The [user-guide capability table](../user-guide.md#existing-capabilities) describes
-the current viewers. This index distinguishes completed work from remaining
-scope as of 2026-12-09. The adjacent Markdown files are historical copies of
-the original proposals, not descriptions of the current implementation; the
-linked GitHub issues retain their discussion and acceptance criteria.
+[Documentation index](../README.md)
 
-## Completed core work
+This page records what is implemented and what remains, as of 2026-12-21.
+Current behaviour and its limits are described in the [user guide](../user-guide.md)
+and [limitations](../limitations.md). The numbered files next to this page are
+historical copies of the original proposals, not descriptions of the current
+implementation; the linked GitHub issues keep their discussion and acceptance
+criteria.
 
-Parsing and reference validation (#1), hierarchy (#2), filters (#3), picking
-(#4), clipping (#5), the initial rendering improvements (#6), large-scene
-export and loading (#7), diagnostics (#8), portable exports and saved views
-(#10), and glTF export (#11) are implemented. Their limits remain documented
-in [limitations.md](../limitations.md). Material colours and material/placement
-opacity (#75), configurable backgrounds and presets (#77), and feature-edge
-wireframes (#76) are complete. The palette remains opt-in by the issue's agreed
-compatibility policy.
+## Completed
+
+| Area | Issues |
+| --- | --- |
+| GDML parsing and reference validation; replicas, divisions, parameterised volumes, file references, quantities and matrices | [#1], [#87] |
+| Solid meshing: 17 primitive types and exact Booleans | [#83], [#104] |
+| Volume hierarchy, filters, picking and the placement inspector | [#2], [#3], [#4] |
+| Clipping planes and phi cutaways | [#5] |
+| Rendering: transparency, feature-edge wireframes, material colours and opacity, backgrounds and presets, η lines | [#6], [#75], [#76], [#77], [#98] |
+| Large scenes: instancing and lazy loading | [#7] |
+| Diagnostics, completeness reports and strict validation | [#8] |
+| Geometry comparison: structural diff, side-by-side and overlay compare page | [#9], [#85], [#86], [#88] |
+| Portable exports, saved views and bundles | [#10] |
+| glTF/GLB export | [#11] |
+
+## Open
+
+- [#101]: benchmark a lower render resolution during camera motion.
+- [#19]: a navigable documentation site with build checks; the contributor guide exists.
+- [#23]: an optional, tested Docker distribution.
+- [#25]: internal module boundaries; refactor in small steps when a feature needs it.
+- Further solid types (`elcone`, `paraboloid`, `hype`, `arb8`, `genericPolycone`,
+  `genericPolyhedra`, twisted solids, `scaledSolid`, `multiUnion`) still need the
+  pyg4ometry backend. No issue tracks them yet.
+
+## Not planned
+
+- [#12]: ROOT Explorer will drop its GDML features, so it will not share this
+  parser. `gdml_inspector.api` remains the public Python API for reading geometry.
+- [#13]: material maps and ray-budget overlays. Material-budget studies live in
+  a separate package, PRISM; this package stays a geometry viewer.
 
 ## Original proposals
 
-- [#1: Consolidate GDML parsing with ROOT Explorer and validate geometry fidelity](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/1) — [local description](01-gdml-fidelity.md)
-- [#2: Add a searchable physical-volume hierarchy with isolate, hide, and focus actions](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/2) — [local description](02-hierarchy.md)
-- [#3: Unify material, volume-name, path, and solid filters across viewer modes](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/3) — [local description](03-filters.md)
-- [#4: Implement depth-correct object picking and a detailed placement inspector](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/4) — [local description](04-picking.md)
-- [#5: Add Cartesian clipping planes and consistent phi cutaway controls](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/5) — [local description](05-clipping.md)
-- [#6: Improve rendering quality, transparency, wireframe, and camera presentation](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/6) — [local description](06-rendering.md)
-- [#7: Scale large geometries with instancing, bounded preprocessing, and robust lazy loading](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/7) — [local description](07-performance.md)
-- [#8: Expose structured fidelity diagnostics, exportable warnings, and strict validation](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/8) — [local description](08-diagnostics.md)
-- [#9: Compare two GDML geometries with semantic change reports and synchronised views](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9) — [local description](09-geometry-diff.md)
-- [#10: Make offline exports reproducible, shareable, and restorable with saved view state](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/10) — [local description](10-portable-exports.md)
-- [#11: Export geometry to glTF/GLB for external rendering and presentation tools](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/11) — [local description](11-gltf.md)
-- [#12: Expose a small geometry API and migrate ROOT Explorer to the shared implementation](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12) — [local description](12-root-explorer.md)
-- [#13: Support optional material-map and ray-budget overlays through an external tools interface](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13) — [local description](13-material-overlays.md)
+- [#1: Consolidate GDML parsing with ROOT Explorer and validate geometry fidelity](01-gdml-fidelity.md)
+- [#2: Add a searchable physical-volume hierarchy with isolate, hide, and focus actions](02-hierarchy.md)
+- [#3: Unify material, volume-name, path, and solid filters across viewer modes](03-filters.md)
+- [#4: Implement depth-correct object picking and a detailed placement inspector](04-picking.md)
+- [#5: Add Cartesian clipping planes and consistent phi cutaway controls](05-clipping.md)
+- [#6: Improve rendering quality, transparency, wireframe, and camera presentation](06-rendering.md)
+- [#7: Scale large geometries with instancing, bounded preprocessing, and robust lazy loading](07-performance.md)
+- [#8: Expose structured fidelity diagnostics, exportable warnings, and strict validation](08-diagnostics.md)
+- [#9: Compare two GDML geometries with semantic change reports and synchronised views](09-geometry-diff.md)
+- [#10: Make offline exports reproducible, shareable, and restorable with saved view state](10-portable-exports.md)
+- [#11: Export geometry to glTF/GLB for external rendering and presentation tools](11-gltf.md)
+- [#12: Expose a small geometry API and migrate ROOT Explorer to the shared implementation](12-root-explorer.md)
+- [#13: Support optional material-map and ray-budget overlays through an external tools interface](13-material-overlays.md)
 
-## Remaining work
-
-- [#9: Geometry comparison](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9): semantic JSON/text reports exist with the coverage limits documented in [limitations](../limitations.md#geometry-comparison). The report compares the parsed structure ([#88](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/88)), and `--compare` shows two files side by side with linked cameras ([#85](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/85)). The page also lists, colours and frames the report's changes ([#86](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/86)), links clipping between the panes and adds an overlay view of both files.
-- [#83: Solid fidelity](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/83): the Python backend meshes eleven primitive types and exact Booleans of their meshes; further solid types remain. [#87: Placement coverage and completeness](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/87): the [support table](../limitations.md) describes the supported placement and definition subsets and completeness reports. These are follow-ups to the completed foundational parsing work in #1, not claims of full GDML conformance.
-- [#12: ROOT Explorer integration](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12): the public geometry API exists; the consumer adapter and shared parity fixtures remain cross-repository work.
-- [#13: Material overlays](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13): an external-data interface remains planned. Material computation stays in DRIFT or separate tools.
-- [#19: Documentation site](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/19): the contributor guide exists; a navigable site and documentation build checks remain.
-- [#23: Optional Docker distribution](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/23) remains planned.
-- [#25: Internal boundaries](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/25): continue small refactors when a concrete feature needs them.
+[#1]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/1
+[#2]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/2
+[#3]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/3
+[#4]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/4
+[#5]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/5
+[#6]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/6
+[#7]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/7
+[#8]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/8
+[#9]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/9
+[#10]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/10
+[#11]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/11
+[#12]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/12
+[#13]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/13
+[#19]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/19
+[#23]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/23
+[#25]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/25
+[#75]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/75
+[#76]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/76
+[#77]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/77
+[#83]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/83
+[#85]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/85
+[#86]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/86
+[#87]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/87
+[#88]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/88
+[#98]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/98
+[#101]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/101
+[#104]: https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/104

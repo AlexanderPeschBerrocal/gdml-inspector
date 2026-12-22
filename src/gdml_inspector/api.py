@@ -1,13 +1,10 @@
 """A small, documented Python API for reading a GDML scene.
 
-This is the repo-local slice of issue #12: a public entry point other tools
-can import to select placements/materials and obtain meshes/transforms and
-bounds, without depending on this project's browser-specific HTML export or
-on Streamlit/Plotly/ROOT. Importing this module pulls in no optional
-dependency; ``Geometry.load(backend="pyg4ometry")`` probes for pyg4ometry
-itself, only when that backend is actually requested. The separate ROOT
-Explorer adapter and shared-fixture parity work are a different repository's
-change, not part of this module (see docs/limitations.md).
+A public entry point other tools can import to select placements/materials
+and obtain meshes/transforms and bounds, without depending on this project's
+browser-specific HTML export or on Streamlit/Plotly/ROOT. Importing this
+module pulls in no optional dependency; ``Geometry.load(backend="pyg4ometry")``
+probes for pyg4ometry itself, only when that backend is actually requested.
 
 Units and conventions
 ----------------------

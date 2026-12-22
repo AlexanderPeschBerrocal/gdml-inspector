@@ -66,8 +66,7 @@ matrix lists are not deeply immutable; consumers should treat results as read-on
 This API represents successfully meshed placements admitted by the build,
 not every definition in the source XML. `solids` contains only references used
 by those placements; unused definitions and operand-only Boolean refs need not
-appear. Container/world flags affect that set. There is no full hierarchy API or
-ROOT Explorer adapter in this module.
+appear. Container/world flags affect that set. There is no full hierarchy API.
 
 Budget rejection returns a truncated `Geometry` with a `limit-reached` diagnostic;
 it does not raise. Check `geometry.diagnostics` before assuming completeness.
