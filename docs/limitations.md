@@ -55,7 +55,12 @@ budgets limit rendering after expansion.
 
 A file name is relative to the declaring file. Resolved files must stay
 inside the top-level input directory. Without `volname` the referenced
-world is placed. Files have separate definition scopes. Missing files,
+world is placed. Each file has its own `define` names and assemblies. Solid
+and volume names are shared by all files, as in Geant4: a name defined more than
+once means the first definition read, in every file. That gives a
+`duplicate-definition` warning, unless the solids are identical. If a file would
+place a volume inside a volume of the same name from another file, which Geant4
+cannot load, both are drawn with an `external-file` error. Missing files,
 cycles, references deeper than 64 files and invalid targets produce
 `external-file` errors that fail default `--strict` validation. Successful
 dependencies appear in `provenance.input.dependencies` with SHA-256 digests.

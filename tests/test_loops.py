@@ -240,6 +240,8 @@ def test_loops_in_an_external_file_use_its_own_variables(write_loop, write_gdml)
             '<solidref ref="s[i]"/></volume>'
         ),
     )
+    # Geant4 shares volume names across files, so the two worlds need their own.
+    nested.write_text(nested.read_text().replace('"world"', '"nested"'))
     path = write_gdml(
         solids="",
         structure=f"""<volume name="world"><materialref ref="Galactic"/>

@@ -229,15 +229,139 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                 volume.element.append(pv)
 
 
-def resolve_files(builder: g.GDMLSceneBuilder) -> None:
-    """Read each dependency once in its own expression and reference scope."""
-    root = builder.gdml.resolve()
-    loaded: dict[Path, tuple[str, str]] = {}
+def _same_shape(a: ET.Element, b: ET.Element) -> bool:
+    """Whether two solids without parts of their own differ only in name."""
+    return (
+        g.tag_name(a) == g.tag_name(b)
+        and not len(a)
+        and not len(b)
+        and {**a.attrib, "name": ""} == {**b.attrib, "name": ""}
+    )
 
-    def visit(document: g.GDMLSceneBuilder, stack: tuple[Path, ...]) -> None:
+
+class _SharedNames:
+    """Solid and volume names across files, as Geant4 resolves them.
+
+    Geant4 keeps all solids and volumes in global stores and uses the first
+    one of a name, in reading order: a file's solids, then its volumes, reading
+    external files where they are placed. Assemblies and definitions stay
+    separate per file. Definitions keep their file's prefix here, and references
+    are redirected to the first definition, with a warning."""
+
+    def __init__(self, builder: g.GDMLSceneBuilder) -> None:
+        self.builder = builder
+        # Plain name -> (prefixed name, file) of the first definition.
+        self.solids: dict[str, tuple[str, str]] = {}
+        self.volumes: dict[str, tuple[str, str]] = {}
+        self.open: list[str] = []  # volumes whose daughters are being read
+        self.reported: set[tuple[str, str]] = set()
+
+    def read_solids(self, document: g.GDMLSceneBuilder, prefix: str) -> None:
+        for name, solid in document.solids.items():
+            if g.tag_name(solid) in g.BOOLEAN_SOLIDS:
+                for role in ("first", "second"):
+                    self.redirect_solid(document, prefix, g.child(solid, role))
+            self.solids.setdefault(
+                name.removeprefix(prefix), (name, document.gdml.name)
+            )
+
+    def read_volume(
+        self, document: g.GDMLSceneBuilder, prefix: str, element: ET.Element
+    ) -> None:
+        """Open a <volume> and resolve its solid and daughters."""
+        name = element.get("name", "")
+        volume = document.volumes.get(name)
+        if volume is not None and volume.element is element:
+            solidref = g.child(element, "solidref")
+            self.redirect_solid(document, prefix, solidref)
+            if solidref is not None:
+                volume.solid = solidref.get("ref", "")
+        self.volumes.setdefault(name.removeprefix(prefix), (name, document.gdml.name))
+        self.open.append(name)
+
+    def redirect_solid(
+        self, document: g.GDMLSceneBuilder, prefix: str, ref: ET.Element | None
+    ) -> None:
+        if ref is None or "ref" not in ref.attrib:
+            return
+        own = ref.attrib["ref"]
+        first, file = self.solids.get(own.removeprefix(prefix), (own, ""))
+        if first != own:
+            if own in document.solids and not _same_shape(
+                document.solids[own], self.builder.solids[first]
+            ):
+                self._report("solid", document, prefix, own, file)
+            ref.set("ref", first)
+
+    def volume(self, document: g.GDMLSceneBuilder, prefix: str, own: str) -> str:
+        """The volume or assembly a reference in ``document`` places."""
+        if own in document.assemblies:
+            return own
+        first, file = self.volumes.get(own.removeprefix(prefix), (own, ""))
+        if first == own:
+            return own
+        if first in self.open and own in document.volumes:
+            plain = own.removeprefix(prefix)
+            self.builder.scene.diagnose(
+                "external-file",
+                "error",
+                "reference",
+                "volume",
+                f"{document.gdml.name} places its volume {plain!r} inside the volume "
+                f"{plain!r} of {file}. Geant4 takes them for the same volume and "
+                "cannot load the file; showing them as two.",
+                identifier=own,
+            )
+            return own
+        if own in document.volumes:
+            self._report("volume", document, prefix, own, file)
+        return first
+
+    def _report(
+        self,
+        kind: str,
+        document: g.GDMLSceneBuilder,
+        prefix: str,
+        own: str,
+        file: str,
+    ) -> None:
+        if (kind, own) in self.reported:
+            return
+        self.reported.add((kind, own))
+        self.builder.scene.diagnose(
+            "duplicate-definition",
+            "warning",
+            "reference",
+            kind,
+            f"Duplicate GDML {kind} definition: {own.removeprefix(prefix)} in "
+            f"{document.gdml.name} (using the first, from {file})",
+            identifier=own,
+        )
+
+
+def resolve_files(builder: g.GDMLSceneBuilder) -> None:
+    """Read each dependency once in its own expression scope."""
+    if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
+        return
+    root = builder.gdml.resolve()
+    loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
+    names = _SharedNames(builder)
+
+    def visit(
+        document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
+    ) -> None:
+        names.read_solids(document, prefix)
         structure = _required(document.root, "structure")
         for parent in structure:
-            for pv in g.children(parent, "physvol"):
+            is_volume = g.tag_name(parent) == "volume"
+            if is_volume:
+                names.read_volume(document, prefix, parent)
+            for pv in parent:
+                ref = g.child(pv, "volumeref")
+                if ref is not None and "ref" in ref.attrib:
+                    ref.set("ref", names.volume(document, prefix, ref.attrib["ref"]))
+                if g.tag_name(pv) != "physvol":
+                    continue
                 file = g.child(pv, "file")
                 if file is None:
                     continue
@@ -262,15 +386,17 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             path, builder.quality, False, False, 0, 0
                         )
                         nested.scene = builder.scene
-                        prefix = _merge_document(builder, nested, len(loaded) + 1)
-                        loaded[path] = (prefix, nested.world)
+                        file_prefix = _merge_document(builder, nested, len(loaded) + 1)
+                        loaded[path] = (file_prefix, nested)
                         builder.dependencies[path] = g.source_digest(path).split(":")[1]
-                        visit(nested, (*stack, path))
-                    prefix, world = loaded[path]
-                    target = (
-                        prefix + file.attrib["volname"]
+                        visit(nested, file_prefix, (*stack, path))
+                    file_prefix, nested = loaded[path]
+                    target = names.volume(
+                        nested,
+                        file_prefix,
+                        file_prefix + file.attrib["volname"]
                         if file.get("volname")
-                        else world
+                        else nested.world,
                     )
                     if (
                         target not in builder.volumes
@@ -301,8 +427,11 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                     continue
                 pv.remove(file)
                 ET.SubElement(pv, "volumeref", ref=target)
+            if is_volume:
+                names.open.pop()
 
-    visit(builder, (root,))
+    visit(builder, "", (root,))
+    builder.world = names.volume(builder, "", builder.world)
 
 
 def _merge_document(
