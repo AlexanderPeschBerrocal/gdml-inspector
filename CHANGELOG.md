@@ -95,6 +95,10 @@ process (issue #22) this now builds on top of this policy.
 
 ### Added
 
+- The Python backend meshes `sphere`, `orb`, `ellipsoid`, `para`, `tet` and
+  `tessellated` solids (#104), following Geant4's GDML reader conventions; they
+  were previously omitted with `unsupported-solid-type` unless pyg4ometry was
+  installed. Volumes and extents were checked against Geant4 11.4.
 - The project is licensed under the BSD 3-Clause License (`LICENSE`); the
   package metadata declares `BSD-3-Clause`.
 - An **η lines** toggle in both viewers draws lines of constant pseudorapidity

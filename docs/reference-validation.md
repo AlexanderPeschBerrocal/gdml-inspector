@@ -113,7 +113,7 @@ constructed pyg4ometry solid.
 
 A separate local check used the 42 GDML files in COCOA's
 `COCOA/geometry_examples`, including the CMSSW 16_1_4 snapshots. These files
-used ordinary physical placements. Their solid tags comprised the eleven
+used ordinary physical placements. Their solid tags comprised eleven of the
 primitives in the [support table](limitations.md#solid-support-and-fidelity)
 and all three Boolean operations. The two full Run 4 snapshots accounted
 for 3,804 `xtru` definitions.

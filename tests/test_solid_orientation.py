@@ -39,6 +39,13 @@ PRIMITIVES = {
     "torus": '<torus rmin="0" rmax="1" rtor="5" deltaphi="360" aunit="deg"/>',
     "torus_segment": '<torus rmin="0.5" rmax="1" rtor="5" deltaphi="90" aunit="deg"/>',
     "solid_torus_segment": '<torus rmin="0" rmax="1" rtor="5" startphi="30" deltaphi="90" aunit="deg"/>',
+    "orb": '<orb r="3"/>',
+    "sphere_shell": '<sphere rmin="2" rmax="5" deltaphi="360" deltatheta="180" aunit="deg"/>',
+    "sphere_segment": '<sphere rmin="2" rmax="5" startphi="30" deltaphi="90" starttheta="20" deltatheta="60" aunit="deg"/>',
+    "solid_sphere_segment": '<sphere rmin="0" rmax="5" startphi="0" deltaphi="90" starttheta="100" deltatheta="80" aunit="deg"/>',
+    "ellipsoid": '<ellipsoid ax="3" by="4" cz="5"/>',
+    "ellipsoid_cut": '<ellipsoid ax="3" by="4" cz="5" zcut1="-2" zcut2="4"/>',
+    "para": '<para x="4" y="6" z="8" alpha="20" theta="15" phi="30" aunit="deg"/>',
 }
 
 
@@ -82,6 +89,8 @@ def test_primitive_is_closed_and_wound_outwards(name):
             '<trap z="10" theta="10" phi="20" y1="4" x1="3" x2="5" alpha1="5" y2="4" x3="3" x4="5" alpha2="5" aunit="deg"/>',
             (3 + 5) / 2 * 4 * 10,
         ),
+        # Shearing and tilting a box keeps its volume.
+        (PRIMITIVES["para"], 4 * 6 * 8),
         # Octagonal prism with apothem 2: area 8 * apothem^2 * tan(pi / 8).
         (
             '<polyhedra startphi="0" deltaphi="360" numsides="8" aunit="deg"><zplane z="0" rmin="0" rmax="2"/><zplane z="10" rmin="0" rmax="2"/></polyhedra>',

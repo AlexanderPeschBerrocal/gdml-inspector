@@ -198,7 +198,7 @@ def test_pyg4ometry_fallback_is_diagnosed_without_the_package_installed():
 
 _DIAGNOSING_SOLIDS = """
 <box name="shape" x="unknown_name" y="4" z="6" lunit="mm"/>
-<sphere name="odd" rmin="0" rmax="2"/>"""
+<hype name="odd" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>"""
 _DIAGNOSING_STRUCTURE = """
 <volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
 <volume name="odd_leaf"><materialref ref="G4_Si"/><solidref ref="odd"/></volume>
@@ -234,10 +234,10 @@ _EXPECTED_DIAGNOSTICS = [
         "code": "unsupported-solid-type",
         "severity": "error",
         "category": "unsupported",
-        "construct": "sphere",
+        "construct": "hype",
         "identifier": "odd",
         "backend": "python",
-        "message": "Unsupported solid type sphere: odd",
+        "message": "Unsupported solid type hype: odd",
         "count": 1,
     },
 ]

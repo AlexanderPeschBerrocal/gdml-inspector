@@ -225,10 +225,12 @@ def test_missing_volume_reference_is_skipped_with_a_warning(write_gdml):
 
 def test_unsupported_solid_is_reported_as_skipped(single_volume):
     scene = scene_builder(
-        single_volume('<sphere name="shape" rmin="0" rmax="2"/>')
+        single_volume(
+            '<hype name="shape" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>'
+        )
     ).build()
     assert scene["positions"] == []
-    assert any("Unsupported solid type sphere" in w for w in scene["meta"]["warnings"])
+    assert any("Unsupported solid type hype" in w for w in scene["meta"]["warnings"])
 
 
 @pytest.mark.parametrize(
@@ -416,7 +418,7 @@ def test_boolean_with_an_unmeshable_operand_is_identified_as_an_approximation(
 ):
     path = single_volume(f"""
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
-<sphere name="b" rmax="1" lunit="mm"/>
+<hype name="b" rmax="1" z="2" lunit="mm"/>
 <{operation} name="shape"><first ref="a"/><second ref="b"/></{operation}>""")
     scene = scene_builder(path).build()
     assert scene["meta"]["bbox"] == [-1, -2, -3, 1, 2, 3]

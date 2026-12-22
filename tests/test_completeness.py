@@ -100,7 +100,7 @@ def test_unmeshable_and_approximated_solids_are_separate_from_drawn_ones(write_g
     path = three_leaves(
         write_gdml,
         solids="""
-<sphere name="round" rmax="1" lunit="mm"/>
+<hype name="round" rmax="1" z="2" lunit="mm"/>
 <union name="approx"><first ref="shape"/><second ref="round"/></union>""",
         extra_structure="""
 <volume name="odd"><materialref ref="G4_Si"/><solidref ref="round"/></volume>

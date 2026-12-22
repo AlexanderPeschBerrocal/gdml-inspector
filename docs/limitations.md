@@ -71,8 +71,8 @@ Invalid matrices and unresolved expressions warn.
 
 | GDML solid or operation | Python backend | pyg4ometry backend |
 | --- | --- | --- |
-| `box`, `trd`, `trap`, `polyhedra`, `xtru` (simple polygon, increasing section heights and positive scales) | Exact planar boundaries | Tessellated when the reader/mesher supports the input and succeeds |
-| `tube`, `cutTube`, `eltube`, `cone`, `polycone`, `torus` | Faceted curves, including partial sweeps and stepped polycones | Tessellated when supported and meshing succeeds |
+| `box`, `trd`, `trap`, `para`, `polyhedra`, `xtru` (simple polygon, increasing section heights and positive scales), `tet`, `tessellated` (`triangular` and `quadrangular` facets, `ABSOLUTE` or `RELATIVE`) | Exact planar boundaries | Tessellated when the reader/mesher supports the input and succeeds |
+| `tube`, `cutTube`, `eltube`, `cone`, `polycone`, `torus`, `sphere`, `orb`, `ellipsoid` | Faceted curves, including partial phi and theta sweeps, shells, z cuts and stepped polycones | Tessellated when supported and meshing succeeds |
 | `union`, `subtraction`, `intersection` | Exact Boolean of the operand meshes, with both operand transforms | pyg4ometry's Boolean mesh; a failed mesh falls back to the Python result with a `pyg4ometry-fallback` diagnostic |
 | Other solid tags | Omitted with `unsupported-solid-type` | Support depends on the installed backend and input; unsupported/fallback results are diagnosed |
 
@@ -80,10 +80,17 @@ All curved shapes are tessellations. `--quality` controls polygon resolution,
 not a physical error tolerance. No pyg4ometry version is a guarantee of complete
 support.
 
-Lengths follow Geant4's GDML reader: `trd` and `trap` give full lengths (`z`,
+Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths (`z`,
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side
-faces, with `numsides` counting the sides within `deltaphi`. Every primitive is a
-closed surface wound outwards, which the Boolean mesher relies on.
+faces, with `numsides` counting the sides within `deltaphi`. `sphere` measures
+theta from +z and clips its theta range to [0, π]. `ellipsoid` takes semi-axes
+`ax`, `by`, `cz`; `zcut1` and `zcut2` cut it below and above, both zero means
+uncut, but a single zero is a cut at z = 0. `tet` and `tessellated` vertices name
+`<define>` positions, which keep their own unit and are then scaled by the
+element's `lunit`, as in Geant4. Every primitive is a closed surface wound
+outwards, which the Boolean mesher relies on. A `tessellated` solid is only as
+closed and consistently wound as its facets; an open one is still drawn, but
+should not be used as a Boolean operand.
 
 ### Boolean solids
 

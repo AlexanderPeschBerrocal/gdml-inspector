@@ -576,10 +576,10 @@ def test_renamed_reordered_equivalent_definitions_produce_no_difference(write_gd
 
 
 def test_unsupported_solid_is_still_compared(write_gdml):
-    # No backend meshes a sphere here; it is compared all the same.
-    sphere = '<sphere name="shape" rmin="0" rmax="{r}" deltaphi="360" deltatheta="180" aunit="deg"/>'
-    path_a = _placed_leaf_gdml(write_gdml, solid=sphere.format(r=2))
-    path_b = _placed_leaf_gdml(write_gdml, solid=sphere.format(r=3))
+    # No backend meshes a hyperboloid here; it is compared all the same.
+    hype = '<hype name="shape" rmin="0" rmax="{r}" inst="0" outst="0.5" z="4"/>'
+    path_a = _placed_leaf_gdml(write_gdml, solid=hype.format(r=2))
+    path_b = _placed_leaf_gdml(write_gdml, solid=hype.format(r=3))
     report = _report(path_a, path_b)
     (entry,) = report["changed"]
     assert entry["dimensions"] == {"rmax": {"from": 2.0, "to": 3.0, "unit": "mm"}}
@@ -589,7 +589,7 @@ def test_unsupported_placement_addition_is_reported(write_gdml):
     path_a = _placed_leaf_gdml(write_gdml)
     path_b = write_gdml(
         solids="""<box name="shape" x="2" y="4" z="6" lunit="mm"/>
-<orb name="ball" r="1"/>""",
+<hype name="ball" rmax="1" z="2"/>""",
         structure="""
 <volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
 <volume name="extra"><materialref ref="G4_Si"/><solidref ref="ball"/></volume>
@@ -600,7 +600,7 @@ def test_unsupported_placement_addition_is_reported(write_gdml):
     )
     report = _report(path_a, path_b)
     assert report["added"] == [
-        {"path": "world/new_ball", "material": "G4_Si", "solidType": "orb"}
+        {"path": "world/new_ball", "material": "G4_Si", "solidType": "hype"}
     ]
 
 
