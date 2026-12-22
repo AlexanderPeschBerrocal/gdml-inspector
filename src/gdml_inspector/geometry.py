@@ -1496,21 +1496,31 @@ class GDMLSceneBuilder:
         self.scene = Scene()
         self.backend_name = "python"
 
+    def _diagnose_duplicate(self, kind: str, name: str, used: str) -> None:
+        self.scene.diagnose(
+            "duplicate-definition",
+            "warning",
+            "reference",
+            kind,
+            f"Duplicate GDML {kind} definition: {name} ({used})",
+            identifier=name,
+        )
+
     def _register(
         self, store: dict[str, ET.Element], kind: str, el: ET.Element
     ) -> None:
+        """Geant4 looks solids and assemblies up in stores that return the first
+        match, but keeps the last position, rotation or scale of a name."""
         name = el.attrib.get("name")
         if name is None:
             return
+        keep_first = kind in {"solid", "assembly"}
         if name in store:
-            self.scene.diagnose(
-                "duplicate-definition",
-                "warning",
-                "reference",
-                kind,
-                f"Duplicate GDML {kind} definition: {name}",
-                identifier=name,
+            self._diagnose_duplicate(
+                kind, name, f"using the {'first' if keep_first else 'last'}"
             )
+            if keep_first:
+                return
         store[name] = el
 
     def _resolve_expression_attributes(self, element: ET.Element) -> None:
@@ -1641,14 +1651,7 @@ class GDMLSceneBuilder:
                         )
                         continue
                     if name in self.matrices:
-                        self.scene.diagnose(
-                            "duplicate-definition",
-                            "warning",
-                            "reference",
-                            tag,
-                            f"Duplicate GDML matrix definition: {name}",
-                            identifier=name,
-                        )
+                        self._diagnose_duplicate(tag, name, "using the last")
                     self.matrices[name] = (
                         int(columns),
                         [v for v in entries if v is not None],
@@ -1682,13 +1685,8 @@ class GDMLSceneBuilder:
                     )
                     continue
                 if name in self.constants:
-                    self.scene.diagnose(
-                        "duplicate-definition",
-                        "warning",
-                        "reference",
-                        tag,
-                        f"Duplicate GDML {tag} definition: {name}",
-                        identifier=name,
+                    self._diagnose_duplicate(
+                        tag, name, "using the last; Geant4 rejects the file"
                     )
                 self.constants[name] = value
                 if tag == "variable":
@@ -1711,14 +1709,8 @@ class GDMLSceneBuilder:
             seq = counts.get(name, 0)
             counts[name] = seq + 1
             if name in self.volumes:
-                self.scene.diagnose(
-                    "duplicate-definition",
-                    "warning",
-                    "reference",
-                    "volume",
-                    f"Duplicate GDML volume definition: {name}",
-                    identifier=name,
-                )
+                self._diagnose_duplicate("volume", name, "using the first")
+                continue
             mat = child(el, "materialref")
             solid = child(el, "solidref")
             self.volumes[name] = VolumeDef(
