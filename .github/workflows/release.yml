@@ -1,12 +1,8 @@
 name: Release
 on:
+  # No inputs: the version is CalVer (YYYY.M.PATCH) and follows from the
+  # date and the last release; see docs/releasing.md.
   workflow_dispatch:
-    inputs:
-      part:
-        description: Version part to bump
-        required: true
-        type: choice
-        options: [major, minor, patch]
 permissions:
   contents: read
 jobs:
@@ -32,7 +28,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
       - name: Prepare the release commit and tag
-        run: uv run --no-sync python scripts/release.py "${{ inputs.part }}"
+        run: uv run --no-sync python scripts/release.py
       - name: Validate the prepared release
         run: uv run --no-sync python scripts/check_release.py
       - name: Determine the new tag

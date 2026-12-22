@@ -2,42 +2,80 @@
 
 [Documentation index](README.md) · [Contribution workflow](contributing.md#branches-and-review)
 
-This project uses Semantic Versioning, pre-1.0 (see [CHANGELOG.md](../CHANGELOG.md)'s
-"Package version" section). `pyproject.toml`'s `version` field is the one
-authoritative value; `gdml_inspector.__version__` is always derived from
-the installed distribution, never a second hand-maintained literal.
+## Version scheme
+
+Releases use calendar versioning (CalVer), `YYYY.M.PATCH`:
+
+- `YYYY.M` is the year and month the release is made, with the month not
+  zero-padded (`2027.1.0`, not `2027.01.0`), so the tag, the wheel and
+  PEP 440 all spell the version the same way.
+- `PATCH` counts releases within that month, starting at 0: `2026.12.0`,
+  `2026.12.1`, then `2027.1.0`.
+- Tags are `v` plus the version, e.g. `v2026.12.0`.
+
+The version says when a release was made, not how compatible it is. Breaking
+changes to the Python API are announced in `CHANGELOG.md` instead (see its
+"Versioning policy"). The last SemVer release was 0.3.0; the first CalVer
+release follows it directly.
+
+`pyproject.toml`'s `version` field is the one authoritative value;
+`gdml_inspector.__version__` is always derived from the installed
+distribution, never a second hand-maintained literal. The version is only
+ever changed by `scripts/release.py`, never by hand.
+
+## Tooling
+
+`scripts/release.py` uses [bump-my-version](https://github.com/callowayproject/bump-my-version),
+configured under `[tool.bumpversion]` in `pyproject.toml`. It is in the
+`release` dependency group, which the default `dev` group includes, so a
+plain `uv sync --locked` installs it. To see what it would do:
+
+```bash
+uv run --no-sync python scripts/release.py --next   # e.g. 2026.12.0
+uv run --no-sync bump-my-version show-bump
+```
+
+Only ever bump the `patch` part, which is what `release.py` does: it moves
+`YYYY.M` to the current month and restarts the counter when the month has
+changed. Bumping `release` directly within the same month would reset the
+counter and repeat an existing version.
 
 ## Preparing a release
 
-1. **Add a `## [X.Y.Z]` section to `CHANGELOG.md` by hand**, describing the
-   user-facing changes, and merge it into `main` through the normal reviewed PR workflow. This is a hard
-   prerequisite, not a suggestion: the release commit itself (the next
-   step) is restricted to exactly `pyproject.toml` and `uv.lock`, so the
-   CHANGELOG entry must already exist for the publish workflow to find it.
+1. **Find the next version** with `release.py --next` and **add a
+   `## [YYYY.M.PATCH] - YYYY-MM-DD` section to `CHANGELOG.md`**, moving the
+   `Unreleased` entries into it. Merge it into `main` through the normal
+   reviewed PR workflow. The release commit itself is restricted to
+   `pyproject.toml` and `uv.lock`, so the section must already be on `main`;
+   `release.py` refuses to run without it. If the month changes before the
+   release is made, the version changes too: rename the section in a
+   follow-up PR.
 2. From an up-to-date, clean `main` checkout with `uv sync --locked`
    already run:
    ```bash
-   uv run --no-sync python scripts/release.py {major|minor|patch}
+   uv run --no-sync python scripts/release.py
    uv run --no-sync python scripts/check_release.py
    ```
    `release.py` bumps the version (via `bump-my-version`), regenerates
-   `uv.lock`, and creates a commit ("Release: X.Y.Z") and an annotated tag
-   ("vX.Y.Z") locally. **It never pushes.** `check_release.py` is a
-   read-only second opinion confirming the result is well-formed; review
-   `git show`/`git log` yourself too.
+   `uv.lock`, and creates a commit ("Release: YYYY.M.PATCH") and an
+   annotated tag ("vYYYY.M.PATCH") locally. **It never pushes.**
+   `check_release.py` is a read-only second opinion confirming the result
+   is well-formed; review `git show`/`git log` yourself too.
 3. Push, reviewed, with both refs landing together:
    ```bash
-   git push --atomic origin HEAD:refs/heads/main refs/tags/vX.Y.Z
+   git push --atomic origin HEAD:refs/heads/main refs/tags/vYYYY.M.PATCH
    ```
 
 Alternatively, trigger the **Release** GitHub Actions workflow
-(`workflow_dispatch`, choose the version part) instead of steps 2-3
-locally — it runs the same two scripts, then pushes the commit and tag
-itself.
+(`workflow_dispatch`, no inputs) instead of steps 2-3 locally. It runs the
+same two scripts, then pushes the commit and tag itself. It uses the
+runner's clock (UTC), so a release started on the first or last day of a
+month can land in a different month than a local run would; check
+`--next` against the CHANGELOG section first.
 
 ## What happens after the tag is pushed
 
-Pushing a `vX.Y.Z` tag (by either method above) triggers the **Publish
+Pushing a `vYYYY.M.PATCH` tag (by either method above) triggers the **Publish
 release** workflow automatically. It independently re-validates the
 release (a fresh checkout, not trusting whatever pushed the tag), builds
 the wheel and sdist, runs the same install/CLI smoke checks as ordinary CI
@@ -48,8 +86,8 @@ no matching section exists).
 
 Normal development CI (`ci.yml`, `mypy.yml`) never runs these scripts or
 touches `gh release` — publication only ever happens via one of the two
-routes above, both of which require a human to explicitly choose a version
-part or push a tag.
+routes above, both of which require a human to start the release workflow
+or push a tag.
 
 PyPI and container-registry publication are explicit future destinations,
 not configured here; see issue #22 and the `Docker distribution` issue
@@ -74,6 +112,6 @@ not configured here; see issue #22 and the `Docker distribution` issue
   available. Do not recreate or force-push the tag to retry publication.
 - **A tag or release already exists for the version you're trying to
   prepare**: `release.py` refuses outright rather than overwriting
-  anything; delete the stray local tag (`git tag -d vX.Y.Z`) if it was
+  anything; delete the stray local tag (`git tag -d vYYYY.M.PATCH`) if it was
   left over from an earlier, discarded attempt, or check whether that
   version was genuinely already released before trying again.

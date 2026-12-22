@@ -112,9 +112,19 @@ indent-style = "space"
 line-ending = "lf"
 
 [tool.bumpversion]
+# CalVer YYYY.M.PATCH (e.g. 2026.12.0, then 2026.12.1, then 2027.1.0). The
+# month is not zero-padded, so the tag, the wheel and PEP 440 agree.
+# Always bump "patch": the release part then takes the current year and
+# month, and patch restarts at 0 whenever they change. (Bumping "release"
+# within the same month would reset patch to 0 and repeat a version.)
 # scripts/release.py owns the actual git commit/tag; this only edits the file.
+parse = '(?P<release>[0-9]+\.[0-9]+)\.(?P<patch>[0-9]+)'
+serialize = ["{release}.{patch}"]
 commit = false
 tag = false
+
+[tool.bumpversion.parts.release]
+calver_format = "{YYYY}.{MM}"
 
 [[tool.bumpversion.files]]
 filename = "pyproject.toml"
