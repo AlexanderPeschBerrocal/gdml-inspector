@@ -390,3 +390,90 @@ def test_failures_do_not_block_other_layers_in_a_bulk_load(
     assert loaded == len(KEYS) - 1
     assert page.evaluate("Object.values(states).filter(s => s.error).length") == 1
     assert "1 failed" in page.inner_text("#loadProgress")
+
+
+# --- Redraws while loading ----------------------------------------------------
+
+_COUNT_FRAMES = """() => {
+  const draw = render;
+  window.__shown = [];  // loaded and visible layers in each frame
+  render = () => {
+    window.__shown.push(Object.values(states).filter(s => s.loaded && s.visible).length);
+    draw();
+  };
+}"""
+
+
+def open_counting_frames(watched_page, served, directory):
+    """The page with every request held, and no redraw due before a second."""
+    page = open_lazy(watched_page, served, directory)
+    page.wait_for_function("!renderPending")
+    next_frames(page)
+    page.evaluate("frameCost = 250; frameEnd = performance.now()")
+    page.evaluate(_COUNT_FRAMES)
+    held = Held(page)
+    page.click("#loadAll")
+    page.wait_for_function(f"activeFetches === {len(KEYS)}")
+    return page, held
+
+
+def release_and_wait(page, held, count):
+    before = page.evaluate("Object.values(states).filter(s => s.loaded).length")
+    held.release(count)
+    page.wait_for_function(
+        f"Object.values(states).filter(s => s.loaded).length === {before + count}"
+    )
+
+
+def test_loading_redraws_seldom_and_ends_with_everything_shown(
+    watched_page, served, lazy_scene_dir
+):
+    page, held = open_counting_frames(watched_page, served, lazy_scene_dir)
+    for _ in range(len(KEYS) - 1):
+        release_and_wait(page, held, 1)
+        next_frames(page)
+        # Keep the next redraw a second away however slow this machine is.
+        page.evaluate(
+            "clearTimeout(loadRenderTimer); loadRenderTimer = null; frameEnd = performance.now()"
+        )
+    assert page.evaluate("window.__shown") == []
+    # The last one is drawn at once: nothing else is on its way.
+    release_and_wait(page, held, 1)
+    page.wait_for_function(f"window.__shown.at(-1) === {len(KEYS)}")
+    assert watched_page.problems == []
+
+
+def test_loaded_layers_appear_while_others_still_load(
+    watched_page, served, lazy_scene_dir
+):
+    page, held = open_counting_frames(watched_page, served, lazy_scene_dir)
+    release_and_wait(page, held, 1)
+    page.wait_for_function("window.__shown.at(-1) === 1")
+    held.release()
+    wait_idle(page)
+
+
+def test_the_camera_redraws_at_once_while_loading(watched_page, served, lazy_scene_dir):
+    page, held = open_counting_frames(watched_page, served, lazy_scene_dir)
+    page.evaluate("frameCost = 1e6")  # no redraw for loading at all
+    release_and_wait(page, held, 1)
+    next_frames(page)
+    assert page.evaluate("window.__shown") == []
+    page.mouse.move(800, 400)
+    page.mouse.wheel(0, 200)
+    page.wait_for_function("window.__shown.at(-1) === 1")
+    held.release()
+    wait_idle(page)
+
+
+def test_hide_all_stops_load_all(watched_page, served, lazy_scene_dir):
+    page, held = open_counting_frames(watched_page, served, lazy_scene_dir)
+    release_and_wait(page, held, 1)
+    page.click("#hideAll")
+    held.release()
+    wait_idle(page)
+    next_frames(page)
+    assert (
+        page.evaluate("Object.values(states).some(s => s.loaded || s.visible)") is False
+    )
+    assert page.evaluate("selectedLayers.size") == 0

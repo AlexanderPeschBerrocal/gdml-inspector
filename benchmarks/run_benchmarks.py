@@ -132,7 +132,7 @@ def browser_metrics(out: Path, mode: str, timeout_s: float) -> dict:
 
     from gdml_inspector.server import create_server
 
-    server = create_server(out.parent, 0)
+    server = create_server(out, 0, [f"{out.stem}.assets"])
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with sync_playwright() as p:

@@ -88,6 +88,10 @@ process.
 
 ### Fixed
 
+- **Load all** in the lazy viewer is much faster for exports with many layers. It
+  redrew the scene after every layer; it now loads layers in parallel and
+  redraws a few times per second. **Hide all** also stops a running **Load
+  all**, which used to continue (#140).
 - The viewers say so in the page when WebGL is missing, and when the browser
   drops the 3D graphics while a viewer is open, then with a **Reload** button.
   The lazy viewer stayed empty without a message, and geometry disappeared
