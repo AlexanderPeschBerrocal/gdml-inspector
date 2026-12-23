@@ -18,12 +18,13 @@ def test_browser_metrics(example_gdml, tmp_path):
         [
             sys.executable,
             str(ROOT / "run_benchmarks.py"),
-            *("--gdml", str(example_gdml), "--quality", "fast"),
+            # No synthetic scene: it takes minutes with software WebGL.
+            *("--sizes", "--gdml", str(example_gdml), "--quality", "fast"),
             *("--browser", "--json", str(report)),
         ],
         check=True,
         cwd=tmp_path,
-        timeout=100,
+        timeout=300,  # only a guard against hanging
     )
     rows = json.loads(report.read_text(encoding="utf-8"))
     assert {row["mode"] for row in rows} == {"standalone", "lazy"}

@@ -85,8 +85,9 @@ def commit_all(repo: Path, message: str) -> None:
 
 @pytest.fixture
 def bare_release_repo(tmp_path) -> Path:
-    """A copy of the working tree as a fresh repo, without a CHANGELOG
-    section for the next version."""
+    """A copy of the working tree as a fresh repo, as if the last release was
+    0.3.0 and the CHANGELOG had no section for the next version. The tests must
+    not depend on what this repository itself has released this month."""
     import shutil
 
     if shutil.which("bump-my-version", path=_env()["PATH"]) is None:
@@ -96,6 +97,19 @@ def bare_release_repo(tmp_path) -> Path:
         )
     repo = tmp_path / "repo"
     shutil.copytree(REPO_ROOT, repo, ignore=_ignore)
+    current = project_version(repo)
+    for name, before in (
+        ("pyproject.toml", ""),
+        ("uv.lock", 'name = "gdml-inspector"\n'),
+    ):
+        text = (repo / name).read_text(encoding="utf-8")
+        old = f'{before}version = "{current}"\n'
+        assert text.count(old) == 1, f"{name}: version not found; update this fixture"
+        text = text.replace(old, f'{before}version = "0.3.0"\n')
+        (repo / name).write_text(text, encoding="utf-8")
+    (repo / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Unreleased]\n", encoding="utf-8"
+    )
 
     def run(*args: str) -> None:
         subprocess.run(args, cwd=repo, env=_env(), check=True, capture_output=True)
