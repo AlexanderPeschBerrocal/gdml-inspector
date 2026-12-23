@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     pass
 
 from . import __version__
-from ._assets import read_asset, render_template, write_page
+from ._assets import embed_json, read_asset, render_template, write_page
 from .geometry import (
     BACKEND_HELP,
     BACKENDS,
@@ -35,11 +35,6 @@ from .hierarchy import (
 from .pyg4ometry_backend import debug_pyg4ometry_mesh
 from .server import default_output, serve_file
 from .viewstate import load_view_state, stale_warning
-
-
-def embed_json(value: object) -> str:
-    """JSON safe to place inside a <script> element."""
-    return json.dumps(value, separators=(",", ":")).replace("</", "<\\/")
 
 
 def render_viewer(

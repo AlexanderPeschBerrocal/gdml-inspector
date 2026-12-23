@@ -377,3 +377,44 @@ def test_lazy_overview_and_cutaway_screenshots(watched_page, served, lazy_dir):
     assert overview.stat().st_size > 1000 and cutaway.stat().st_size > 1000
     assert overview.read_bytes() != cutaway.read_bytes()
     watched_page.assert_clean()
+
+
+# --- Hostile names -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["standalone", "lazy", "compare"])
+def test_a_name_with_html_comment_and_script_does_not_blank_the_page(
+    watched_page, served, tmp_path, write_gdml, mode
+):
+    """After ``<!--<script`` in a script, HTML ignores the next ``</script>``."""
+    name = "x<!--<script>"
+    escaped = "x&lt;!--&lt;script&gt;"
+    gdml = write_gdml(
+        solids='<box name="shape" x="9" y="9" z="9"/>',
+        structure=f"""
+<volume name="{escaped}"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="{escaped}"><volumeref ref="{escaped}"/></physvol>
+</volume>""",
+    )
+    out = tmp_path / "page.html"
+    argv = {
+        "standalone": [str(gdml)],
+        "lazy": ["--lazy", str(gdml), "--grouping", "hierarchy"],
+        "compare": ["--compare", str(gdml), str(gdml)],
+    }[mode]
+    assert cli.main([*argv, "--out", str(out)]) == 0
+    page = watched_page.page
+    page.goto(f"{served(out)}/page.html")
+    if mode == "lazy":
+        page.wait_for_selector("input[data-layer-key]")
+        assert name in page.evaluate("MANIFEST.chunks[0].subsystem")
+    elif mode == "standalone":
+        page.wait_for_selector("#hierarchyTree .tree-row")
+        assert page.evaluate("SCENE.objects[0].volume") == name
+    else:
+        pane = page.wait_for_selector("iframe").content_frame()
+        # Hidden: the panes start without their control panel.
+        pane.wait_for_selector("#hierarchyTree .tree-row", state="attached")
+        assert pane.evaluate("SCENE.objects[0].volume") == name
+    watched_page.assert_clean()

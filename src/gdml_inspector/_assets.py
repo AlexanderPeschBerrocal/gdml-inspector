@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from importlib.resources import files
@@ -14,6 +15,13 @@ MAX_SCRIPT_CHARACTERS = 536_870_888
 
 def read_asset(name: str) -> str:
     return files("gdml_inspector.assets").joinpath(name).read_text(encoding="utf-8")
+
+
+def embed_json(value: object) -> str:
+    """JSON safe to place inside a <script> element. Escaping every ``<`` rules
+    out ``</script>`` and also ``<!--`` with ``<script``, after which HTML
+    ignores the element's real end. JSON uses ``<`` only inside strings."""
+    return json.dumps(value, separators=(",", ":")).replace("<", "\\u003c")
 
 
 def render_template(name: str, tokens: dict[str, str]) -> str:

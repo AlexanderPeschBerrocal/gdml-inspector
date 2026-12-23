@@ -5,6 +5,7 @@ import json
 import pytest
 
 from gdml_inspector import cli
+from gdml_inspector._assets import embed_json
 
 
 def test_single_file_export_from_different_working_directory(
@@ -36,7 +37,7 @@ def test_embedded_gdml_names_cannot_close_script(tmp_path, mode, example_gdml):
     )
     document = output.read_text()
     assert document.count("</script>") == 1
-    assert "<\\/script>" in document
+    assert "\\u003c/script>" in document
 
 
 @pytest.mark.parametrize("mode", [[], ["--lazy"]])
@@ -51,3 +52,10 @@ def test_no_template_token_is_left_unreplaced(tmp_path, mode, example_gdml):
     assert "function clipDiscard" not in document  # lives inside a GLSL string
     assert "bool clipDiscard(vec3 p)" in document
     assert document.count("</script>") == 1
+
+
+def test_embedded_json_has_no_markup_and_keeps_its_value():
+    value = {"a</script>": "<!--<script>", "b": ["\u2028", "&<"]}
+    text = embed_json(value)
+    assert "<" not in text and "\u2028" not in text
+    assert json.loads(text) == value

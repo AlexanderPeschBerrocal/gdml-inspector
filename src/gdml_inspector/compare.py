@@ -30,13 +30,13 @@ from typing import cast
 
 from . import __version__
 from . import geometry as base
-from ._assets import read_asset, render_template, write_page
+from ._assets import embed_json, read_asset, render_template, write_page
 from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
 from .geometry import BACKEND_HELP, BACKENDS, QUALITY_SEGMENTS
 from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
 from .server import default_output, serve_file
-from .standalone import builder_class, embed_json, render_viewer
+from .standalone import builder_class, render_viewer
 
 Box = list[float]
 
