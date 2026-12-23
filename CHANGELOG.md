@@ -88,6 +88,8 @@ process.
 
 ### Fixed
 
+- Viewer pages open when a name in the GDML contains `<!--` and `<script`; they
+  were blank (#124).
 - The **Release** workflow can start **Publish release**, which had no manual
   trigger. A release made that way pushed its tag and then failed without
   publishing anything (#136).

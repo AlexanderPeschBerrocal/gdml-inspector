@@ -73,7 +73,7 @@ def test_embedded_viewers_cannot_close_the_script_element(tmp_path, write_gdml):
     # Only the page's own four script elements close (two scene blocks,
     # overlay.js and the page script); the name survives parsing.
     assert html.count("</script>") == 4
-    assert "leaf<\\/script>" in html
+    assert "leaf\\u003c/script>" in html
     names = {o["volume"] for o in _inputs(html)["a"]["scene"]["objects"]}
     assert names == {"leaf</script>"}
 
