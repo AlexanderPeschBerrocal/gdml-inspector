@@ -44,7 +44,9 @@ counter and repeat an existing version.
 
 1. **Find the next version** with `release.py --next` and **add a
    `## [YYYY.M.PATCH] - YYYY-MM-DD` section to `CHANGELOG.md`**, moving the
-   `Unreleased` entries into it. Merge it into `main` through the normal
+   `Unreleased` entries into it. The section becomes the text of the GitHub
+   Release, so use full URLs in links and leave out fixes for bugs that no
+   release had. Merge it into `main` through the normal
    reviewed PR workflow. The release commit itself is restricted to
    `pyproject.toml` and `uv.lock`, so the section must already be on `main`;
    `release.py` refuses to run without it. If the month changes before the
