@@ -243,6 +243,9 @@ queued/in-flight requests; late results are discarded. Failed layers have a
 **Retry** button, and **Retry failed chunks** retries all failures without using
 the HTTP cache. Other layers remain usable.
 
+While layers load, the view updates at most four times per second, and less often
+when drawing is slow. Moving the camera always redraws at once.
+
 **Unload hidden layers** is on by default. **GPU budget (MiB)** (0 = unlimited)
 evicts hidden loaded layers, least recently shown first. It never evicts visible
 layers and reports when those alone exceed the budget. The buffer estimate does

@@ -381,6 +381,7 @@ function buildTree() {
 async function setLayer(baseKey, enabled) {
   if (enabled) selectedLayers.add(baseKey); else selectedLayers.delete(baseKey);
   const chunks=MANIFEST.chunks.filter(c => c.baseKey===baseKey);
+  const loads=enabled && chunks.some(c => !states[c.key].loaded);
   if (enabled) {
     await Promise.all(chunks.map(loadChunk));
     // Decide from the state *now*: the layer may have been switched off (or
@@ -402,7 +403,8 @@ async function setLayer(baseKey, enabled) {
     }
   }
   enforceBudget();
-  syncSubsystemChecks(); updateStats(); requestRender();
+  syncSubsystemChecks(); updateStats();
+  if (loads) requestLoadRender(); else requestRender();
 }
 
 // --- Request scheduling ---
@@ -593,7 +595,7 @@ async function fetchChunk(chunk, token, forceReload) {
     updateStatus(`Could not load ${chunk.url}.\n${error}${hint}`, 'error');
   } finally {
     if (token===state.token) { state.loading=false; state.promise=null; state.controller=null; state.entry=null; }
-    updateLayerStatus(chunk.baseKey); updateStats(); requestRender();
+    updateLayerStatus(chunk.baseKey); updateStats(); requestLoadRender();
   }
 }
 
@@ -897,6 +899,27 @@ function resize() {
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
 }
 function requestRender() { if(renderPending)return; renderPending=true; requestAnimationFrame(render); }
+// Redraws while chunks arrive. Each one draws everything loaded so far, so
+// drawing after every chunk takes longer the more is loaded. While others are
+// still loading, wait at least LOAD_RENDER_MS after the last frame, and long
+// enough that drawing takes at most about a fifth of the time. Everything else
+// (camera, controls) uses requestRender(), which also shows the new chunks.
+const LOAD_RENDER_MS=250;
+let loadRenderTimer=null, frameOpen=false, frameEnd=-Infinity, frameCost=0;
+function requestLoadRender() {
+  if (!Object.values(states).some(s => s.loading)) { requestRender(); return; }
+  if (renderPending || loadRenderTimer!==null) return;
+  // The cost of a frame still being drawn is unknown: look again later.
+  const wait=frameOpen ? LOAD_RENDER_MS : frameEnd+Math.max(LOAD_RENDER_MS,4*frameCost)-performance.now();
+  if (wait<=0) { requestRender(); return; }
+  loadRenderTimer=setTimeout(() => { loadRenderTimer=null; requestLoadRender(); }, wait);
+}
+// The browser starts the next frame only when the graphics have caught up, so
+// this includes more than the time spent in render().
+function measureFrame(start) {
+  frameOpen=true;
+  requestAnimationFrame(() => { frameOpen=false; frameEnd=performance.now(); frameCost=frameEnd-start; });
+}
 function updateAxisLabels(mvp,enabled) {
   const endpoints=[
     ['axisLabelX',axisLength,0,0],
@@ -970,6 +993,8 @@ function drawGeometry(pass,opacity,mvp,drawable) {
 }
 function render() {
   renderPending=false; resize();
+  if (loadRenderTimer!==null) { clearTimeout(loadRenderTimer); loadRenderTimer=null; }
+  measureFrame(performance.now());
   const opacity=+document.getElementById('opacity').value/100;
   const drawable=MANIFEST.chunks.map(c => states[c.key]).filter(st => st.loaded && st.visible && st.buffers);
   const useOit=presentation.fill() && oit.supported && document.getElementById('oit').checked && (opacity<0.999 || drawable.some(st => st.buffers.translucent));
@@ -1059,7 +1084,7 @@ if (!derivativesExt) {
   box.disabled=true; box.parentElement.title='This browser lacks OES_standard_derivatives, which the wireframe needs.';
 }
 document.getElementById('opacity').addEventListener('input',requestRender);
-document.getElementById('loadAll').onclick=async()=>{ for(const check of document.querySelectorAll('input[data-layer-key]'))check.checked=true; for(const key of Object.keys(grouped).flatMap(s=>Object.keys(grouped[s]).map(l=>`${s}\x1f${l}`)))await setLayer(key,true); };
+document.getElementById('loadAll').onclick=async()=>{ for(const check of document.querySelectorAll('input[data-layer-key]'))check.checked=true; await Promise.all(Object.keys(grouped).flatMap(s=>Object.keys(grouped[s]).map(l=>setLayer(`${s}\x1f${l}`,true)))); };
 document.getElementById('hideAll').onclick=async()=>{ for(const check of document.querySelectorAll('input[data-layer-key]'))check.checked=false; for(const key of [...selectedLayers])await setLayer(key,false); };
 
 // The shared filter panel (see assets/filters.js). Filters are evaluated from

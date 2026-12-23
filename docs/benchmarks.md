@@ -178,6 +178,20 @@ output went to a network disk. The parsed GDML tree (about 1.4 KB per placement)
 now the largest single cost; replacing ElementTree with a streaming parse is not
 done.
 
+### Effect of limiting redraws while loading
+
+**Load all** requests all layers together and redraws at most four times per second
+while they arrive; before, it loaded one layer after the other and redrew after each.
+Same export of `synthetic-nested` (20,000 placements, 629 chunks), headless Chromium
+with software WebGL on a shared machine, single runs:
+
+| | load (s) | redraws |
+| --- | ---: | ---: |
+| before | 53.2 | 151 |
+| after | 1.3 | 2 |
+
+Software rendering makes each redraw slow; expect a smaller gain on a real GPU.
+
 ## Interpreting the historical results
 
 - The pre-instancing runs duplicated triangles for repeated placements; later
