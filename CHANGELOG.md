@@ -66,11 +66,11 @@ GDML features are supported, and two geometries can be compared side by side.
 - **`--diff` compares the GDML structure instead of meshes** (#88). It covers
   solids, Boolean operands and materials by content. Definitions that were only
   renamed, reordered or written in other units no longer count as changes. The
-  JSON report has `schema` 2: `summary` gains `uncomparable`, `material` changes gain `properties`, changed values gain
-  `unit`, `backendA` and `backendB` are `"structure"`, and `complete` and
-  `coverage` are new. `--backend`, `--max-objects` and `--max-vertices` are
-  accepted but ignored, and exit code 3 no longer occurs. `--angle-tolerance` and
-  `--relative-tolerance` are new.
+  JSON report has `schema` 2: `summary` gains `uncomparable`, `material` changes
+  gain `properties`, changed values gain `unit`, `backendA` and `backendB` are
+  `"structure"`, and `complete` and `coverage` are new. `--backend`,
+  `--max-objects` and `--max-vertices` are accepted but ignored, and exit code 3
+  no longer occurs. `--angle-tolerance` and `--relative-tolerance` are new.
 - **`--max-objects` and `--max-vertices` are hard caps** in every export mode. The
   first object that does not fit ends the export. Some modes went over the limit
   by one object before.
