@@ -183,6 +183,9 @@ framing. Lazy screenshots capture only loaded, visible geometry. Transparent
 backgrounds require two renders. Each dimension is capped at 8192 pixels or the
 GPU limit, whichever is smaller; large captures need substantial memory.
 
+If the 3D area shows a message that WebGL is not available, turn on hardware
+acceleration in the browser settings and restart the browser.
+
 ## Control large exports
 
 Use `--quality fast|medium|high` to choose curve tessellation. Lazy defaults to
