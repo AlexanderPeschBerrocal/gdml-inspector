@@ -29,7 +29,8 @@ gdml-inspector examples/detector.gdml --lazy --backend python \
 Lazy exports require HTTP and the **entire `detector.assets/` directory** beside
 the HTML: it contains binary geometry and JSON placement metadata. `file://`
 cannot fetch those assets. `gdml-inspector-lazy` is an equivalent entry point.
-The viewer initially loads no geometry; choose layers or use **Load all**.
+The viewer initially loads no geometry, unless the file holds only a world
+volume; choose layers or use **Load all**.
 `--default-load Tracker` loads a named subsystem initially; `--default-load all`
 loads everything. A supplied `--view-state FILE` takes precedence.
 

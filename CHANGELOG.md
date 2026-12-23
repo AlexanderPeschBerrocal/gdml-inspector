@@ -54,6 +54,12 @@ process.
 
 ## [Unreleased]
 
+### GDML support
+
+- A file that holds only a world volume, such as a single part, is now drawn. It
+  gave an empty page before. This applies to every export and to `Geometry.load()`
+  (#145).
+
 ## [2026.12.0] - 2026-12-23
 
 Since 0.3.0 the lazy viewer has caught up with the single-file viewer, many more

@@ -43,6 +43,7 @@ def test_a_fully_drawn_geometry_is_complete(write_gdml):
         "knownPlacements": 4,
         "knownPlacementsIsLowerBound": False,
         "unexpandedConstructs": {},
+        "worldOnly": False,
         "complete": True,
     }
     assert set(summary["placements"]) == set(PLACEMENT_STATUSES)
