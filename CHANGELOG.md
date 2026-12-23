@@ -54,6 +54,8 @@ process.
 
 ## [Unreleased]
 
+## [2026.12.0] - 2026-12-23
+
 Since 0.3.0 the lazy viewer has caught up with the single-file viewer, many more
 GDML features are supported, and two geometries can be compared side by side.
 
