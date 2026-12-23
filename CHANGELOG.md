@@ -88,6 +88,9 @@ process.
 
 ### Fixed
 
+- The **Release** workflow can start **Publish release**, which had no manual
+  trigger. A release made that way pushed its tag and then failed without
+  publishing anything (#136).
 - `--serve` only offers the exported page and its assets, and refuses requests
   for host names other than `localhost` and `127.0.0.1`. It served the whole
   output folder, so other users of the machine could read every file in it.

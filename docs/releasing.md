@@ -75,8 +75,10 @@ month can land in a different month than a local run would; check
 
 ## What happens after the tag is pushed
 
-Pushing a `vYYYY.M.PATCH` tag (by either method above) triggers the **Publish
-release** workflow automatically. It independently re-validates the
+Pushing a `vYYYY.M.PATCH` tag yourself triggers the **Publish release**
+workflow. The **Release** workflow starts it explicitly instead, because GitHub
+does not trigger workflows for a tag pushed by another workflow. Publishing
+independently re-validates the
 release (a fresh checkout, not trusting whatever pushed the tag), builds
 the wheel and sdist, runs the same install/CLI smoke checks as ordinary CI
 against the built artifacts, and creates a GitHub Release with both files
@@ -107,9 +109,14 @@ not configured here; see issue #22 and the `Docker distribution` issue
   gh run rerun RUN_ID --failed
   ```
 
-  Replace `RUN_ID` with the failed run for the intended tag. This workflow has
-  only a tag-push trigger, not `workflow_dispatch`, so `gh workflow run` is not
-  available. Do not recreate or force-push the tag to retry publication.
+  Replace `RUN_ID` with the failed run for the intended tag. If there is no run
+  to repeat, start one on the tag; the workflow refuses to run on a branch:
+
+  ```bash
+  gh workflow run publish-release.yml --ref vYYYY.M.PATCH
+  ```
+
+  Do not recreate or force-push the tag to retry publication.
 - **A tag or release already exists for the version you're trying to
   prepare**: `release.py` refuses outright rather than overwriting
   anything; delete the stray local tag (`git tag -d vYYYY.M.PATCH`) if it was

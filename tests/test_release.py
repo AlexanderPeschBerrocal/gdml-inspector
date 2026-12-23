@@ -7,6 +7,7 @@ working tree, no stray tag."""
 
 import datetime
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -28,6 +29,8 @@ _EXCLUDE = {
     ".venv",
     ".ruff_cache",
     ".mypy_cache",
+    # pytest-playwright deletes it when a parallel test worker starts.
+    "test-results",
 }
 
 
@@ -309,3 +312,17 @@ def test_release_rejects_a_missing_changelog_section_with_zero_trace(
     assert head(bare_release_repo) == start
     assert is_clean(bare_release_repo)
     assert tags(bare_release_repo) == []
+
+
+def test_workflows_started_by_others_can_be_started():
+    folder = REPO_ROOT / ".github" / "workflows"
+    started = {
+        name
+        for path in folder.glob("*.yml")
+        for name in re.findall(r"gh workflow run (\S+)", path.read_text("utf-8"))
+    }
+    assert "publish-release.yml" in started
+    for name in started:
+        # The trigger itself, indented under "on:", not a mention in a comment.
+        text = (folder / name).read_text("utf-8")
+        assert re.search(r"^  workflow_dispatch:", text, re.MULTILINE), name

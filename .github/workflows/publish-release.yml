@@ -2,6 +2,9 @@ name: Publish release
 on:
   push:
     tags: ['v*']
+  # Started by release.yml, whose own tag push does not trigger workflows,
+  # or by hand to retry: gh workflow run publish-release.yml --ref vYYYY.M.PATCH
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -11,6 +14,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Refuse to publish anything but a version tag
+        if: github.ref_type != 'tag' || !startsWith(github.ref_name, 'v')
+        run: |
+          echo "::error::Start this workflow on a version tag, not on ${GITHUB_REF}."
+          exit 1
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
