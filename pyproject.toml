@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gdml-inspector"
-version = "0.3.0"
+version = "2026.12.0"
 description = "Interactive 3D viewer for Geant4 GDML detector geometries, running offline in any web browser."
 readme = "README.md"
 license = "BSD-3-Clause"
