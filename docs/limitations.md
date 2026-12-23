@@ -300,6 +300,10 @@ Instancing shares meshes only within a chunk, for matching solid reference and
 colour. Standalone HTML is not instanced. Automatic levels of detail and mesh
 sharing across lazy chunks are not implemented. Fine grouping reduces sharing.
 
+When the browser drops the graphics context (driver reset, sleep mode, too little
+graphics memory), a viewer does not rebuild the scene by itself. It shows a message
+with a **Reload** button; **Save view** still works at that point.
+
 The browser's GPU budget is an estimate of buffers. It evicts hidden layers only;
 visible geometry can exceed it. Requests already downloaded cannot be interrupted
 mid-parse, although unwanted results are discarded. Retries are manual.

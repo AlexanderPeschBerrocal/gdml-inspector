@@ -88,6 +88,10 @@ process.
 
 ### Fixed
 
+- The viewers say so in the page when WebGL is missing, and when the browser
+  drops the 3D graphics while a viewer is open, then with a **Reload** button.
+  The lazy viewer stayed empty without a message, and geometry disappeared
+  without one (#130).
 - Viewer pages open when a name in the GDML contains `<!--` and `<script`; they
   were blank (#124).
 - The **Release** workflow can start **Publish release**, which had no manual

@@ -183,8 +183,7 @@ const INITIAL_VIEW = __VIEW_STATE__;
   if (status.level === 'future') throw new Error(status.message);
 }
 const canvas = document.getElementById('gl');
-const gl = canvas.getContext('webgl', {antialias: true, alpha: false});
-if (!gl) alert('WebGL is not available in this browser.');
+const gl = createViewerContext(canvas);
 const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
   dark: () => document.body.classList.contains('dark'),
   onChange: () => presentationChanged(),

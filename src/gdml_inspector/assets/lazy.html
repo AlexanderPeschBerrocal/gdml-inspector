@@ -250,8 +250,7 @@ if (!featureEdgesSupported) {
   document.querySelector('#wireframeMode option[value="feature"]').disabled = true;
   document.getElementById('edgeModeNote').textContent = 'This older export has no feature-edge data, so wireframe shows all triangle edges. Re-export to use feature edges.';
 }
-const gl = canvas.getContext('webgl', { antialias: true, alpha: false });
-if (!gl) throw new Error('WebGL is not available in this browser.');
+const gl = createViewerContext(canvas);
 const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
   dark: () => !document.body.classList.contains('light'),
   onChange: () => presentationChanged(),

@@ -1,5 +1,6 @@
 // Small helpers shared by both viewers (injected at build time, like
-// clipping.js): schema compatibility checking and chunk digest verification.
+// clipping.js): schema compatibility checking, chunk digest verification and
+// messages for missing or lost WebGL.
 
 const SUPPORTED_SCHEMA_VERSION = 2;
 
@@ -82,4 +83,48 @@ function renderCompleteness(box, completeness) {
   for (const [tag, count] of Object.entries(completeness.unexpandedConstructs || {})) {
     row(count, `unexpanded <${tag}> daughter(s): contents unknown`, 'unexpanded');
   }
+}
+
+// A message over the 3D view, with an optional button.
+function showViewMessage(canvas, text, buttonLabel, onClick) {
+  const box = document.createElement('div');
+  box.id = 'webglMessage';
+  box.setAttribute('role', 'alert');
+  box.style.cssText = 'position:absolute;z-index:50;left:50%;top:50%;transform:translate(-50%,-50%);'
+    + 'box-sizing:border-box;width:min(420px,calc(100% - 24px));padding:16px;border-radius:8px;'
+    + 'font-size:14px;line-height:1.5;color:var(--text);background:var(--panel);border:1px solid var(--border)';
+  box.textContent = text;
+  if (buttonLabel) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = buttonLabel;
+    button.style.cssText = 'display:block;width:auto;margin:12px 0 0;padding:6px 14px';
+    button.addEventListener('click', onClick);
+    box.appendChild(button);
+  }
+  canvas.parentElement.appendChild(box);
+}
+
+// The WebGL context of a viewer. Without WebGL it shows why the view is empty
+// and stops the script. When the browser drops the context later, all buffers
+// are gone; the viewer does not rebuild them but offers to reload the page.
+function createViewerContext(canvas) {
+  // Whether this is a pane of a --compare page, which has no page of its own
+  // to reload. (frameElement is null inside a page from another site.)
+  const inPane = Boolean(window.frameElement && window.parent.compareInput);
+  const gl = canvas.getContext('webgl', {antialias: true, alpha: false});
+  if (!gl) {
+    // The script stops before the page can ask a pane to hide its controls.
+    if (inPane) document.body.classList.add('controls-hidden');
+    showViewMessage(canvas, 'This viewer needs WebGL, which is not available in this browser. '
+      + 'Turn on hardware acceleration in the browser settings and restart the browser, or try another browser.');
+    throw new Error('WebGL is not available in this browser.');
+  }
+  canvas.addEventListener('webglcontextlost', () => {
+    showViewMessage(canvas, 'The browser stopped the 3D graphics, for example after a graphics driver reset, '
+      + 'sleep mode or a shortage of graphics memory. Reload the page to show the geometry again. '
+      + (inPane ? '' : 'To keep the current view, use Save view first and Load view after reloading.'),
+    'Reload', () => (inPane ? window.parent : window).location.reload());
+  }, {once: true});
+  return gl;
 }
