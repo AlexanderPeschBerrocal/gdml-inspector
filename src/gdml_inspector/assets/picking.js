@@ -8,7 +8,7 @@
 //
 //   const picker = createPicker(gl, {visibility: true});
 //   const id = picker.pick(devX, devY, {
-//     width, height, mvp, clip: clipData,
+//     width, height, view, clip: clipData, // view: {mvp, origin}, see camera.js
 //     draw: locs => { ...bind locs.pos / locs.idColor [/ locs.vis] and drawArrays },
 //   });   // -> object id, or -1 for nothing
 //
@@ -47,16 +47,15 @@ void main() {
     }
     return {
       program, locs,
-      uMvp: gl.getUniformLocation(program, 'u_mvp'),
+      uMvp: gl.getUniformLocation(program, 'u_mvp'), uOrigin: gl.getUniformLocation(program, 'u_origin'),
       clipLoc: clipLocations(gl, program),
     };
   }
   const baked = build(`
 attribute vec3 a_pos; attribute vec4 a_id_color; ${visDecl}
-uniform mat4 u_mvp;
-varying vec4 v_id_color; varying vec3 v_pos;
+${CAMERA_VERTEX_GLSL}varying vec4 v_id_color; varying vec3 v_pos;
 void main() {
-  gl_Position = u_mvp * vec4(a_pos, 1.0);
+  gl_Position = u_mvp * vec4(a_pos - u_origin, 1.0);
   v_id_color = a_id_color;
   v_pos = a_pos;
   ${visSet}
@@ -64,12 +63,12 @@ void main() {
   const inst = instanced ? build(`
 attribute vec3 a_pos; attribute vec4 a_m0; attribute vec4 a_m1; attribute vec4 a_m2;
 attribute vec4 a_id_color; ${visDecl}
-uniform mat4 u_mvp;
-varying vec4 v_id_color; varying vec3 v_pos;
+${CAMERA_VERTEX_GLSL}varying vec4 v_id_color; varying vec3 v_pos;
 void main() {
   vec4 p = vec4(a_pos, 1.0);
   vec3 world = vec3(dot(a_m0, p), dot(a_m1, p), dot(a_m2, p));
-  gl_Position = u_mvp * vec4(world, 1.0);
+  vec3 relative = vec3(dot(a_m0.xyz, a_pos), dot(a_m1.xyz, a_pos), dot(a_m2.xyz, a_pos)) + (vec3(a_m0.w, a_m1.w, a_m2.w) - u_origin);
+  gl_Position = u_mvp * vec4(relative, 1.0);
   v_id_color = a_id_color;
   v_pos = world;
   ${visSet}
@@ -87,17 +86,17 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, width, height);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, width, height); // 24-bit depth
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   // `draw(locs, api)` draws the baked geometry with `locs`; for instanced
   // geometry it calls api.useInstanced() (returning that program's locations)
   // and api.useBaked() to switch back.
-  function pick(devX, devY, {width, height, mvp, clip, draw}) {
+  function pick(devX, devY, {width, height, view, clip, draw}) {
     if (devX < 0 || devY < 0 || devX >= width || devY >= height) return -1;
     const previousProgram = gl.getParameter(gl.CURRENT_PROGRAM);
     ensureFramebuffer(width, height);
@@ -115,7 +114,7 @@ void main() {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     function use(layout) {
       gl.useProgram(layout.program);
-      gl.uniformMatrix4fv(layout.uMvp, false, mvp);
+      setCameraUniforms(gl, layout.uMvp, layout.uOrigin, view);
       uploadClip(gl, layout.clipLoc, clip);
       return layout.locs;
     }

@@ -41,14 +41,17 @@ function oitFloatType(gl) {
   if (half && gl.getExtension('EXT_color_buffer_half_float')) candidates.push(half.HALF_FLOAT_OES);
   if (gl.getExtension('OES_texture_float') && gl.getExtension('WEBGL_color_buffer_float')) candidates.push(gl.FLOAT);
   for (const type of candidates) {
-    const texture = gl.createTexture(), fbo = gl.createFramebuffer();
+    const texture = gl.createTexture(), fbo = gl.createFramebuffer(), depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, 4, 4);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, type, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
     const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.deleteFramebuffer(fbo); gl.deleteTexture(texture);
+    gl.deleteFramebuffer(fbo); gl.deleteTexture(texture); gl.deleteRenderbuffer(depth);
     if (complete) return type;
   }
   return null;
@@ -71,7 +74,7 @@ function createOit(gl) {
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth);
     return {texture, fbo};
   }
   function release(t) { if (t) { gl.deleteFramebuffer(t.fbo); gl.deleteTexture(t.texture); } }
@@ -82,7 +85,9 @@ function createOit(gl) {
     width = w; height = h;
     depth = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    // WebGL1's plain depth format has 16 bits: at detector scale that cannot tell
+    // surfaces some centimetres apart. With a stencil part it has 24.
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_STENCIL, w, h);
     scene = target(gl.UNSIGNED_BYTE); accum = target(type); reveal = target(type);
   }
 

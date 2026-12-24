@@ -372,14 +372,15 @@ function shader(type, src) {
   return s;
 }
 const derivativesExt = gl.getExtension('OES_standard_derivatives');
-const vs = shader(gl.VERTEX_SHADER, SHADING_VERTEX_GLSL + `
+const vs = shader(gl.VERTEX_SHADER, CAMERA_VERTEX_GLSL + SHADING_VERTEX_GLSL + `
 attribute vec3 a_pos; attribute vec4 a_col; attribute float a_vis; attribute float a_highlight;
-uniform mat4 u_mvp; uniform float u_opacity;
+uniform float u_opacity;
 varying vec4 v_col; varying vec3 v_pos; varying float v_highlight;
 void main() {
-  gl_Position = u_mvp * vec4(a_pos, 1.0);
+  v_shade = a_pos - u_origin;
+  gl_Position = u_mvp * vec4(v_shade, 1.0);
   v_col = vec4(a_col.rgb, a_col.a * u_opacity * a_vis);
-  v_pos = a_pos; v_shade = shadePosition(a_pos);
+  v_pos = a_pos;
   v_highlight = a_highlight;
 }`);
 const fs = shader(gl.FRAGMENT_SHADER, SHADING_EXTENSION + CLIP_FRAGMENT_PRECISION + `
@@ -422,7 +423,7 @@ const surfaceColBuf = bindArray('a_col', colors, 4);
 const visibleBuf = bindArray('a_vis', visible, 1);
 const highlight = new Float32Array(ids.length);
 const highlightBuf = bindArray('a_highlight', highlight, 1);
-const uMvp = gl.getUniformLocation(prog, 'u_mvp');
+const uMvp = gl.getUniformLocation(prog, 'u_mvp'), uOrigin = gl.getUniformLocation(prog, 'u_origin');
 const uOpacity = gl.getUniformLocation(prog, 'u_opacity');
 const uHighlightColor = gl.getUniformLocation(prog, 'u_highlight_color');
 const clipLoc = clipLocations(gl, prog);
@@ -432,7 +433,7 @@ const oit = createOit(gl);
 const uPass = gl.getUniformLocation(prog, 'u_pass');
 const uEye = gl.getUniformLocation(prog, 'u_eye');
 const uDir = gl.getUniformLocation(prog, 'u_dir');
-const uLight = gl.getUniformLocation(prog, 'u_light'), uTarget = gl.getUniformLocation(prog, 'u_target');
+const uLight = gl.getUniformLocation(prog, 'u_light');
 const uOitScale = gl.getUniformLocation(prog, 'u_oit_scale');
 let lastFrameUsedOit = false; // for tests and curiosity
 if (!oit.supported) {
@@ -449,7 +450,6 @@ function setOitUniforms(pass) {
   gl.uniform3fv(uEye, eye);
   gl.uniform3f(uDir, direction[0]/length, direction[1]/length, direction[2]/length);
   gl.uniform1f(uOitScale, radius);
-  gl.uniform3fv(uTarget, target);
   gl.uniform3fv(uLight, shadingOn() ? shadingLight(cameraMvp(), direction) : [0, 0, 0]);
 }
 // The comparison's status colours are a key, so they are drawn unshaded.
@@ -476,9 +476,8 @@ for (let i = 0; i < ids.length; i++) {
 const idColorBuf = makeBuffer(idColors, gl.STATIC_DRAW);
 
 function pickAt(devX, devY) {
-  const mvp = cameraMvp();
   return picker.pick(devX, devY, {
-    width: canvas.width, height: canvas.height, mvp, clip: clipData,
+    width: canvas.width, height: canvas.height, view: cameraView(), clip: clipData,
     draw: locs => {
       setAttrib(locs.pos, surfacePosBuf, 3);
       setAttrib(locs.vis, visibleBuf, 1);
@@ -522,7 +521,9 @@ let viewCenter = center.slice();
 
 let projection = 'perspective'; // or 'orthographic' (see assets/camera.js)
 function cameraState() { return {yaw, pitch, dist, panX, panY, viewCenter, up: cameraUp, projection}; }
-function cameraMvp() { return cameraMatrix(cameraState(), canvas.width/canvas.height, radius/500, radius*20); }
+// For world positions (labels) and, with its origin, for the shaders (see assets/camera.js).
+function cameraMvp(origin) { return cameraMatrix(cameraState(), canvas.width/canvas.height, radius/500, radius*20, origin); }
+function cameraView() { const origin = cameraOrigin(cameraState()); return {mvp: cameraMvp(origin), origin}; }
 // While a screenshot is being rendered the drawing buffer takes the requested
 // size (the canvas's CSS size, and so the page, is untouched) and, optionally,
 // another background; see assets/screenshot.js.
@@ -641,7 +642,7 @@ function drawSurfaces(pass) {
   gl.useProgram(prog);
   setOitUniforms(pass);
   gl.uniform4fv(uHighlightColor, presentation.colors(captureStyleBackground).highlight);
-  gl.uniformMatrix4fv(uMvp, false, cameraMvp());
+  setCameraUniforms(gl, uMvp, uOrigin, cameraView());
   setAttrib(locPos, surfacePosBuf, 3);
   setAttrib(locCol, surfaceColBuf, 4);
   setAttrib(locVis, visibleBuf, 1);
@@ -672,7 +673,7 @@ function drawFrame() {
     drawSurfaces(0);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
-  gl.useProgram(prog); gl.uniform1f(uPass, 0); gl.uniform3f(uLight, 0, 0, 0); gl.uniformMatrix4fv(uMvp, false, mvp);
+  gl.useProgram(prog); gl.uniform1f(uPass, 0); gl.uniform3f(uLight, 0, 0, 0); setCameraUniforms(gl, uMvp, uOrigin, cameraView());
   gl.uniform4fv(uHighlightColor, presentation.colors(captureStyleBackground).highlight);
   uploadClip(gl, clipLoc, clipData);
   if (document.getElementById('wireframe').checked) {

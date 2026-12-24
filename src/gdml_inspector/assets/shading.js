@@ -8,9 +8,9 @@
 // the camera, faces seen at equal angles would look the same. A face turned
 // towards the light keeps its material colour; others get darker, never brighter.
 //
-// The position is taken relative to the camera target (SHADING_VERTEX_GLSL, set
-// v_shade = shadePosition(world)): far from the origin a world coordinate has too
-// few digits left for the differences between neighbouring pixels.
+// The vertex shader sets v_shade to the position relative to the camera's origin
+// (see camera.js): far from the origin of the world, a world coordinate has too few
+// digits left for the differences between neighbouring pixels.
 //
 // A fragment shader needs SHADING_EXTENSION as its first line (GLSL wants
 // #extension before anything else) and calls shadeSurface() before any discard.
@@ -20,8 +20,7 @@ const SHADING_EXTENSION = `
 #endif
 `;
 const SHADING_VERTEX_GLSL = `
-uniform vec3 u_target; varying vec3 v_shade;
-vec3 shadePosition(vec3 world) { return world - u_target; }
+varying vec3 v_shade;
 `;
 const SHADING_GLSL = `
 uniform vec3 u_light; // zero: no shading

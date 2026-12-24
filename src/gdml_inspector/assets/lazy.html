@@ -696,11 +696,11 @@ function shader(type, source) {
   if (!gl.getShaderParameter(value,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(value));
   return value;
 }
-const vertexShader=shader(gl.VERTEX_SHADER, SHADING_VERTEX_GLSL + `
+const vertexShader=shader(gl.VERTEX_SHADER, CAMERA_VERTEX_GLSL + SHADING_VERTEX_GLSL + `
 attribute vec3 a_pos; attribute vec4 a_color; attribute vec4 a_id; attribute float a_vis; attribute vec4 a_bary; attribute float a_feature;
-uniform mat4 u_mvp; uniform float u_selected; varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary; varying float v_feature;
+uniform float u_selected; varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary; varying float v_feature;
 void main() {
-  v_bary=a_bary.xyz; v_feature=a_feature; v_vis=a_vis; v_world=a_pos; v_shade=shadePosition(a_pos); v_color=a_color; gl_Position=u_mvp*vec4(a_pos,1.0);
+  v_bary=a_bary.xyz; v_feature=a_feature; v_vis=a_vis; v_world=a_pos; v_shade=a_pos-u_origin; v_color=a_color; gl_Position=u_mvp*vec4(v_shade,1.0);
   // a_id holds objectId+1 as little-endian bytes (0 = no object); u_selected uses the same encoding.
   float encoded=floor(a_id.r*255.0+0.5)+256.0*floor(a_id.g*255.0+0.5)+65536.0*floor(a_id.b*255.0+0.5);
   v_highlight=(u_selected>0.5 && abs(encoded-u_selected)<0.5) ? 1.0 : 0.0;
@@ -749,7 +749,7 @@ if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgr
 const locations={
   pos:gl.getAttribLocation(program,'a_pos'), color:gl.getAttribLocation(program,'a_color'), id:gl.getAttribLocation(program,'a_id'), vis:gl.getAttribLocation(program,'a_vis'), bary:gl.getAttribLocation(program,'a_bary'), edge:gl.getAttribLocation(program,'a_feature'),
   fill:gl.getUniformLocation(program,'u_fill'), wire:gl.getUniformLocation(program,'u_wire'), edgeMode:gl.getUniformLocation(program,'u_edge_mode'), wireColor:gl.getUniformLocation(program,'u_wire_color'), highlightColor:gl.getUniformLocation(program,'u_highlight_color'),
-  pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'), light:gl.getUniformLocation(program,'u_light'), target:gl.getUniformLocation(program,'u_target'),
+  pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'), light:gl.getUniformLocation(program,'u_light'), origin:gl.getUniformLocation(program,'u_origin'),
   selected:gl.getUniformLocation(program,'u_selected'),
   mvp:gl.getUniformLocation(program,'u_mvp'), opacity:gl.getUniformLocation(program,'u_opacity'),
 };
@@ -805,16 +805,18 @@ function setWireUniforms(L, on) {
 const instExt = gl.getExtension('ANGLE_instanced_arrays');
 let forceExpand = false;
 function canInstance() { return Boolean(instExt) && !forceExpand; }
-const instVertexShader = shader(gl.VERTEX_SHADER, SHADING_VERTEX_GLSL + `
+const instVertexShader = shader(gl.VERTEX_SHADER, CAMERA_VERTEX_GLSL + SHADING_VERTEX_GLSL + `
 attribute vec3 a_pos; attribute vec4 a_m0; attribute vec4 a_m1; attribute vec4 a_m2;
 attribute vec4 a_color; attribute vec4 a_id; attribute float a_vis; attribute vec4 a_bary; attribute float a_feature;
-uniform mat4 u_mvp; uniform float u_selected;
+uniform float u_selected;
 varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary; varying float v_feature;
 void main() {
   v_bary=a_bary.xyz; v_feature=a_feature;
   vec4 p=vec4(a_pos,1.0);
   vec3 w=vec3(dot(a_m0,p),dot(a_m1,p),dot(a_m2,p));
-  v_vis=a_vis; v_world=w; v_shade=shadePosition(w); v_color=a_color; gl_Position=u_mvp*vec4(w,1.0);
+  v_vis=a_vis; v_world=w; v_color=a_color;
+  v_shade=vec3(dot(a_m0.xyz,a_pos),dot(a_m1.xyz,a_pos),dot(a_m2.xyz,a_pos))+(vec3(a_m0.w,a_m1.w,a_m2.w)-u_origin);
+  gl_Position=u_mvp*vec4(v_shade,1.0);
   float encoded=floor(a_id.r*255.0+0.5)+256.0*floor(a_id.g*255.0+0.5)+65536.0*floor(a_id.b*255.0+0.5);
   v_highlight=(u_selected>0.5 && abs(encoded-u_selected)<0.5) ? 1.0 : 0.0;
 }
@@ -826,7 +828,7 @@ const instLocations={
   m2:gl.getAttribLocation(programInst,'a_m2'), color:gl.getAttribLocation(programInst,'a_color'), id:gl.getAttribLocation(programInst,'a_id'),
   vis:gl.getAttribLocation(programInst,'a_vis'), bary:gl.getAttribLocation(programInst,'a_bary'), edge:gl.getAttribLocation(programInst,'a_feature'),
   fill:gl.getUniformLocation(programInst,'u_fill'), wire:gl.getUniformLocation(programInst,'u_wire'), edgeMode:gl.getUniformLocation(programInst,'u_edge_mode'), wireColor:gl.getUniformLocation(programInst,'u_wire_color'), highlightColor:gl.getUniformLocation(programInst,'u_highlight_color'),
-  pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'), light:gl.getUniformLocation(programInst,'u_light'), target:gl.getUniformLocation(programInst,'u_target'),
+  pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'), light:gl.getUniformLocation(programInst,'u_light'), origin:gl.getUniformLocation(programInst,'u_origin'),
   selected:gl.getUniformLocation(programInst,'u_selected'),
   mvp:gl.getUniformLocation(programInst,'u_mvp'), opacity:gl.getUniformLocation(programInst,'u_opacity'),
 };
@@ -940,7 +942,9 @@ function updateAxisLabels(mvp,enabled) {
 }
 let projection='perspective'; // or 'orthographic' (see assets/camera.js)
 function cameraState() { return {yaw,pitch,dist,panX,panY,viewCenter,up:cameraUp,projection}; }
-function cameraMvp() { return cameraMatrix(cameraState(),canvas.width/canvas.height,radius/1000,radius*30); }
+// For world positions (labels) and, with its origin, for the shaders (see assets/camera.js).
+function cameraMvp(origin) { return cameraMatrix(cameraState(),canvas.width/canvas.height,radius/1000,radius*30,origin); }
+function cameraView() { const origin=cameraOrigin(cameraState()); return {mvp:cameraMvp(origin),origin}; }
 function updateScaleBar() {
   const bar=scaleBarFor(cameraState(),canvas.clientHeight);
   document.getElementById('scaleBarLine').style.width=bar.px+'px';
@@ -961,13 +965,12 @@ function setOitUniforms(L,pass) {
   gl.uniform1f(L.pass,pass); gl.uniform3fv(L.eye,eye);
   gl.uniform3f(L.dir,direction[0]/length,direction[1]/length,direction[2]/length);
   gl.uniform1f(L.oitScale,radius);
-  gl.uniform3fv(L.target,target);
   gl.uniform3fv(L.light,shadingOn() ? shadingLight(cameraMvp(),direction) : [0,0,0]);
 }
 function shadingOn() { return Boolean(derivativesExt) && document.getElementById('shading').checked; }
 // Draws every loaded, visible chunk (baked, then instanced) in one pass.
-function drawGeometry(pass,opacity,mvp,drawable) {
-  gl.useProgram(program); gl.uniformMatrix4fv(locations.mvp,false,mvp); gl.uniform1f(locations.opacity,opacity);
+function drawGeometry(pass,opacity,view,drawable) {
+  gl.useProgram(program); setCameraUniforms(gl,locations.mvp,locations.origin,view); gl.uniform1f(locations.opacity,opacity);
   gl.uniform1f(locations.selected,selectedObjectId===null ? 0 : selectedObjectId+1);
   uploadClip(gl,clipLoc,clipData);
   setWireUniforms(locations,wireOn());
@@ -986,7 +989,7 @@ function drawGeometry(pass,opacity,mvp,drawable) {
   if (locations.edge>=0) gl.disableVertexAttribArray(locations.edge);
   const instancedChunks=drawable.filter(st => st.buffers.kind==='instanced');
   if (instancedChunks.length) {
-    gl.useProgram(programInst); gl.uniformMatrix4fv(instLocations.mvp,false,mvp); gl.uniform1f(instLocations.opacity,opacity);
+    gl.useProgram(programInst); setCameraUniforms(gl,instLocations.mvp,instLocations.origin,view); gl.uniform1f(instLocations.opacity,opacity);
     gl.uniform1f(instLocations.selected,selectedObjectId===null ? 0 : selectedObjectId+1);
     uploadClip(gl,instClipLoc,clipData);
     setWireUniforms(instLocations,wireOn());
@@ -1006,18 +1009,18 @@ function render() {
   if (useOit) oit.begin(canvas.width,canvas.height); else gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.clearColor(...presentation.colors(captureBackground).background, 1);
   gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-  const mvp=cameraMvp();
+  const mvp=cameraMvp(), view=cameraView();
   gl.enable(gl.DEPTH_TEST);
   if (useOit) {
     gl.disable(gl.BLEND); gl.depthMask(true);
-    drawGeometry(1,opacity,mvp,drawable);   // opaque surfaces: colour and depth
-    oit.beginAccumulate(); drawGeometry(2,opacity,mvp,drawable);
-    oit.beginReveal(); drawGeometry(3,opacity,mvp,drawable);
+    drawGeometry(1,opacity,view,drawable);   // opaque surfaces: colour and depth
+    oit.beginAccumulate(); drawGeometry(2,opacity,view,drawable);
+    oit.beginReveal(); drawGeometry(3,opacity,view,drawable);
     oit.composite();
   } else {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(presentation.fill() && opacity>=0.999 && !drawable.some(st => st.buffers.translucent));
-    drawGeometry(0,opacity,mvp,drawable);
+    drawGeometry(0,opacity,view,drawable);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.useProgram(program); gl.uniform1f(locations.pass,0); gl.uniform3f(locations.light,0,0,0);
@@ -1507,7 +1510,7 @@ function fitSelection() { if (selectedPath !== null) focusOnPath(selectedPath); 
 function pickAt(devX, devY) {
   resize();
   return picker.pick(devX, devY, {
-    width: canvas.width, height: canvas.height, mvp: cameraMvp(), clip: clipData,
+    width: canvas.width, height: canvas.height, view: cameraView(), clip: clipData,
     draw: (locs, api) => {
       const drawable = MANIFEST.chunks.map(c => states[c.key]).filter(st => st.loaded && st.visible && st.buffers);
       const instancedChunks = drawable.filter(st => st.buffers.kind === 'instanced');

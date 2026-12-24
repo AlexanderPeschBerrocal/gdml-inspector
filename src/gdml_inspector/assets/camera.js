@@ -42,12 +42,27 @@ function cameraEye(camera) {
     cz + camera.dist * Math.cos(camera.pitch) * Math.cos(camera.yaw),
   ];
 }
-function cameraMatrix(camera, aspect, near, far) {
+// The vertex shaders work with 32-bit floats. Far from the origin, a world position
+// times a matrix that holds the large camera distance rounds the depth by more than
+// the size of a small part. So positions are first taken relative to an origin near
+// the camera target, and the matrix is the one for those relative positions. The
+// origin is rounded to 32 bits here, so that the shader subtracts the same value.
+const CAMERA_VERTEX_GLSL = `
+uniform mat4 u_mvp; uniform vec3 u_origin;
+`;
+function cameraOrigin(camera) { return cameraTarget(camera).map(Math.fround); }
+function setCameraUniforms(gl, mvpLocation, originLocation, view) {
+  gl.uniformMatrix4fv(mvpLocation, false, view.mvp);
+  gl.uniform3fv(originLocation, view.origin);
+}
+// The matrix for positions relative to `origin`; by default for world positions.
+function cameraMatrix(camera, aspect, near, far, origin = [0, 0, 0]) {
   const fov = CAMERA_FOV_DEG * Math.PI / 180;
+  const relative = p => p.map((v, i) => v - origin[i]);
   const projection = camera.projection === 'orthographic'
     ? orthographic(camera.dist * Math.tan(fov / 2), aspect, near, far)
     : perspective(fov, aspect, near, far);
-  return mat4mul(projection, lookAt(cameraEye(camera), cameraTarget(camera), camera.up));
+  return mat4mul(projection, lookAt(relative(cameraEye(camera)), relative(cameraTarget(camera)), camera.up));
 }
 
 // Millimetres per CSS pixel on the plane through the target (the only plane

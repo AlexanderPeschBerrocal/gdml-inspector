@@ -73,6 +73,10 @@ process.
 - Surfaces are shaded, so the faces of an opaque solid can be told apart. Untick
   **Shaded surfaces** for flat material colours; saved views remember the choice.
   The status colours of a comparison stay flat (#133).
+- Small parts far from the origin are drawn and selected in the right depth order.
+  A part of 0.3 mm at 14 m showed patches of what is behind it. Selection and
+  translucent views also use a more precise depth buffer, which matters for thin
+  gaps in large detectors (#172).
 
 ## [2026.12.0] - 2026-12-23
 
