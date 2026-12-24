@@ -4,6 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # New versions wait a week, so that a compromised one is likely to be
+    # found and withdrawn first. Security updates do not wait.
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     groups:
       dev-tooling:
@@ -15,6 +19,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 3
     groups:
       actions:

@@ -13,14 +13,16 @@ jobs:
       contents: write
       actions: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: true  # for the push below
           fetch-depth: 0
       - name: Install the project uv version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.6'
-          enable-cache: true
+          # Other runs can write to the cache; a release must not depend on it.
+          enable-cache: false
       - name: Install the locked development environment
         run: uv sync --locked
       - name: Configure git identity for the release commit
@@ -37,11 +39,14 @@ jobs:
           VERSION=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
       - name: Push the release commit and tag atomically
-        run: git push --atomic origin "HEAD:refs/heads/main" "refs/tags/${{ steps.tag.outputs.tag }}"
+        run: git push --atomic origin "HEAD:refs/heads/main" "refs/tags/${TAG}"
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
       - name: Trigger the publish workflow
         # A push authenticated with GITHUB_TOKEN does not trigger other
         # workflows' tag-push events (GitHub's own anti-recursion
         # protection), so the publish workflow is started explicitly.
-        run: gh workflow run publish-release.yml --ref "${{ steps.tag.outputs.tag }}"
+        run: gh workflow run publish-release.yml --ref "${TAG}"
         env:
+          TAG: ${{ steps.tag.outputs.tag }}
           GH_TOKEN: ${{ github.token }}

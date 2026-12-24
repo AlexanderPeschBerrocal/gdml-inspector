@@ -93,8 +93,10 @@ Coordinate these pins when changing tools:
 Run checks appropriate to the affected tooling. Build with `--no-isolation` inside
 the locked environment so build dependencies come from that environment.
 Dependabot groups weekly development-tool and Actions updates, with pyg4ometry
-separate. It does not replace coordinated pin updates or review, and no auto-merge
-or release publication is configured for those PRs.
+separate, once a new version is a week old. Actions are pinned to a commit with the
+version in a comment; Dependabot updates both. It does not replace coordinated pin
+updates or review, and no auto-merge or release publication is configured for
+those PRs.
 
 Package version changes follow [releasing](releasing.md); do not manually change
 the version outside that process. The [changelog](../CHANGELOG.md) owns versioning
