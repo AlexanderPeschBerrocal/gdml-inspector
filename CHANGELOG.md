@@ -86,6 +86,9 @@ process.
 - Options that have no effect give a warning, such as `--port` without `--serve`,
   `--fail-on` without `--strict` or a `--default-load` name that does not exist
   (#114).
+- Exporting a lazy viewer to the same place again removes the files of the previous
+  export that are no longer used. Files left behind by earlier versions stay: delete
+  the `.assets` folder once and export again to get rid of them (#115).
 - Every option has a help text, and `--help` shows the defaults in all modes.
   Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
 
