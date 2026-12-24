@@ -96,7 +96,7 @@ standalone data or asynchronously loaded lazy data.
 
 | Component | Responsibility |
 | --- | --- |
-| `camera.js` | Projection, camera matrices, scale bar and framing |
+| `camera.js` | Projection, camera matrices, camera-relative vertex positions, scale bar and framing |
 | `tree.js`, `picking.js`, `inspector.js` | Hierarchy, depth-tested ID picking, selection and details |
 | `eta.js` | Lines of constant pseudorapidity and their labels |
 | `filters.js` | Shared metadata-based filtering and control panel |
