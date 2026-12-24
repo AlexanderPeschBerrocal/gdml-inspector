@@ -84,7 +84,8 @@ independently re-validates the
 release (a fresh checkout, not trusting whatever pushed the tag), builds
 the wheel and sdist, runs the same install/CLI smoke checks as ordinary CI
 against the built artifacts, and creates a GitHub Release with both files
-attached — using the matching `CHANGELOG.md` section as the release notes
+attached — using the matching `CHANGELOG.md` section as the release notes,
+with wrapped lines joined by `scripts/release_notes.py`
 (falling back to GitHub's auto-generated notes, with a visible warning, if
 no matching section exists).
 
