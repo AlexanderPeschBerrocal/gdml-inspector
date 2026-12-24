@@ -1008,6 +1008,45 @@ def asset_folders(manifest: dict) -> set[str]:
     return {name for name in folders if name.endswith(".assets")}
 
 
+def recorded_files(output: Path) -> dict[str, int]:
+    """Name and size of the files that the viewer at ``output`` recorded in its
+    own assets folder; empty if there is no lazy viewer at that path."""
+    try:
+        manifest = read_existing_manifest(output)
+    except (OSError, ValueError):
+        return {}
+    entries = list(manifest.get("chunks", []))
+    if "placements" in manifest:
+        entries += placement_assets(manifest)
+    files = {}
+    for entry in entries:
+        # After renaming the HTML, the folder can belong to another viewer.
+        folder, _, name = unquote(str(entry.get("url", ""))).partition("/")
+        if folder == f"{output.stem}.assets" and name == Path(name).name:
+            files[name] = int(entry.get("bytes", -1))
+    return files
+
+
+def remove_stale_files(output: Path, previous: dict[str, int]) -> int:
+    """Delete the files of the ``previous`` export that the viewer now at
+    ``output`` does not use, and return how many. A file whose size has changed
+    since is not ours any more and stays."""
+    # Some file systems ignore case, so "a.bin" may be the new "A.bin".
+    current = {name.casefold() for name in recorded_files(output)}
+    removed = 0
+    for name, size in previous.items():
+        path = output.parent / f"{output.stem}.assets" / name
+        if name.casefold() in current:
+            continue
+        try:
+            if path.is_file() and path.stat().st_size == size:
+                path.unlink()
+                removed += 1
+        except OSError as error:
+            warn(f"could not remove a file of the previous export: {error}")
+    return removed
+
+
 def redact_manifest(manifest: dict) -> None:
     """Apply the --redact-paths policy to an already-written manifest."""
     manifest["source"] = manifest.get("sourceFile", "")
@@ -1376,6 +1415,7 @@ def _finish_lazy_export(
             f"Vertices: {builder.total_vertices:,}"
         )
     else:
+        previous = recorded_files(output)
         manifest = write_assets(builder, output, args.default_load)
         check_default_load(args.default_load, manifest)
         if view_state is not None:
@@ -1385,6 +1425,8 @@ def _finish_lazy_export(
                 print(f"Warning: {note}.", file=sys.stderr)
             manifest["viewState"] = view_state
         write_html(manifest, output)
+        # Only now, so that a failed export does not delete anything.
+        removed = remove_stale_files(output, previous)
         if args.bundle is not None:
             write_bundle(manifest, output, args.bundle)
             print(f"Wrote bundle {args.bundle}")
@@ -1393,6 +1435,8 @@ def _finish_lazy_export(
         asset_bytes = sum(int(chunk["bytes"]) for chunk in manifest["chunks"])
         print(f"Wrote {output}")
         print(f"Assets: {output.parent / (output.stem + '.assets')}")
+        if removed:
+            print(f"Removed {removed} unused file(s) of the previous export")
         print(
             f"Subsystem chunks: {len(manifest['chunks']):,}  "
             f"Objects: {manifest['objects']:,}  Triangles: {manifest['triangles']:,}  "
