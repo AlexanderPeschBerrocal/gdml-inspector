@@ -92,6 +92,19 @@ function renderCompleteness(box, completeness) {
   }
 }
 
+// The button over the 3D view that hides the control panel, for small windows.
+// The comparison page has its own switch for its panes.
+function buildPanelToggle(onChange = () => {}) {
+  const button = document.getElementById('togglePanel');
+  if (window.frameElement && window.parent.compareInput) { button.hidden = true; return; }
+  button.addEventListener('click', () => {
+    const hidden = document.body.classList.toggle('controls-hidden');
+    button.textContent = hidden ? 'Show panel' : 'Hide panel';
+    button.setAttribute('aria-expanded', String(!hidden));
+    onChange();
+  });
+}
+
 // A message over the 3D view, with an optional button.
 function showViewMessage(canvas, text, buttonLabel, onClick) {
   const box = document.createElement('div');

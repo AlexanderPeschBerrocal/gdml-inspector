@@ -206,31 +206,32 @@ function buildClipPanel(root, {bbox, onChange}) {
     const axis = id[0];
     const sign = id.endsWith('min') ? '≥' : '≤';
     const r = rangeFor(axis);
+    const name = `${axis} ${id.endsWith('min') ? 'minimum' : 'maximum'} (${CLIP_UNIT})`;
     return `<div class="clip-row">
-      <label><input type="checkbox" id="clipPlane-${id}-enabled"> ${axis} ${sign}</label>
-      <input type="range" id="clipPlane-${id}-slider" min="${r.lo}" max="${r.hi}" step="${r.step}">
-      <input type="number" id="clipPlane-${id}-number" step="any"><span class="clip-unit">${CLIP_UNIT}</span></div>`;
+      <label><input type="checkbox" id="clipPlane-${id}-enabled" aria-label="${name}"> ${axis} ${sign}</label>
+      <input type="range" id="clipPlane-${id}-slider" aria-label="${name}, slider" min="${r.lo}" max="${r.hi}" step="${r.step}">
+      <input type="number" id="clipPlane-${id}-number" aria-label="${name}" step="any"><span class="clip-unit">${CLIP_UNIT}</span></div>`;
   };
   root.innerHTML = `
     <div class="clip-sub">Azimuthal wedge (phi, about global +z)</div>
-    <div class="clip-row"><label><input type="checkbox" id="clipPhiEnabled"> Enable</label>
-      <select id="clipPhiMode"><option value="remove">Remove wedge</option><option value="keep">Keep wedge only</option></select></div>
+    <div class="clip-row"><label><input type="checkbox" id="clipPhiEnabled" aria-label="Enable the wedge"> Enable</label>
+      <select id="clipPhiMode" aria-label="Wedge mode"><option value="remove">Remove wedge</option><option value="keep">Keep wedge only</option></select></div>
     <div class="clip-row"><label>Start</label>
-      <input type="range" id="clipPhiStart" min="-180" max="180" step="1">
-      <input type="number" id="clipPhiStartNumber" step="any"><span class="clip-unit">°</span></div>
+      <input type="range" id="clipPhiStart" aria-label="Wedge start (°), slider" min="-180" max="180" step="1">
+      <input type="number" id="clipPhiStartNumber" aria-label="Wedge start (°)" step="any"><span class="clip-unit">°</span></div>
     <div class="clip-row"><label>Width</label>
-      <input type="range" id="clipPhiWidth" min="1" max="359" step="1">
-      <input type="number" id="clipPhiWidthNumber" step="any"><span class="clip-unit">°</span></div>
+      <input type="range" id="clipPhiWidth" aria-label="Wedge width (°), slider" min="1" max="359" step="1">
+      <input type="number" id="clipPhiWidthNumber" aria-label="Wedge width (°)" step="any"><span class="clip-unit">°</span></div>
     <div class="clip-sub">Clipping planes (global coordinates, ${CLIP_UNIT})</div>
     ${CLIP_PLANE_IDS.map(planeRow).join('')}
     <div class="clip-sub">Arbitrary plane: keeps n·p ≥ offset</div>
-    <div class="clip-row"><label><input type="checkbox" id="clipPlane-custom-enabled"> n</label>
-      <input type="number" id="clipCustomNx" step="any" title="normal x">
-      <input type="number" id="clipCustomNy" step="any" title="normal y">
-      <input type="number" id="clipCustomNz" step="any" title="normal z"></div>
+    <div class="clip-row"><label><input type="checkbox" id="clipPlane-custom-enabled" aria-label="Arbitrary plane"> n</label>
+      <input type="number" id="clipCustomNx" step="any" title="normal x" aria-label="Plane normal x">
+      <input type="number" id="clipCustomNy" step="any" title="normal y" aria-label="Plane normal y">
+      <input type="number" id="clipCustomNz" step="any" title="normal z" aria-label="Plane normal z"></div>
     <div class="clip-row"><label>offset</label>
-      <input type="range" id="clipCustomOffsetSlider" min="${-diagonal}" max="${diagonal}" step="${diagonal / 1000}">
-      <input type="number" id="clipCustomOffset" step="any"><span class="clip-unit">${CLIP_UNIT}</span></div>
+      <input type="range" id="clipCustomOffsetSlider" aria-label="Plane offset (${CLIP_UNIT}), slider" min="${-diagonal}" max="${diagonal}" step="${diagonal / 1000}">
+      <input type="number" id="clipCustomOffset" aria-label="Plane offset (${CLIP_UNIT})" step="any"><span class="clip-unit">${CLIP_UNIT}</span></div>
     <div class="clip-actions">
       <button type="button" id="clipPresetTransverse" title="Keep z ≥ bounding-box centre">Transverse cut</button>
       <button type="button" id="clipPresetLongitudinal" title="Keep x ≥ bounding-box centre">Longitudinal cut</button>

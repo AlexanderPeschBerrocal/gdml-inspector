@@ -53,6 +53,12 @@ function createHierarchyTree(root, options) {
     if (entry) entry.row.focus();
   }
 
+  function select(path) {
+    onSelect(path);
+    focusRow(path);
+    refreshStates();
+  }
+
   function createRow(path, depth) {
     const node = nodeByPath[path];
     const row = document.createElement('div');
@@ -75,6 +81,7 @@ function createHierarchyTree(root, options) {
       check = document.createElement('input');
       check.type = 'checkbox';
       check.title = 'Show/hide this subtree';
+      check.setAttribute('aria-label', `Show ${node.name}`);
       check.addEventListener('click', e => e.stopPropagation());
       check.addEventListener('change', () => checkbox.onChange(path, check.checked));
     }
@@ -97,11 +104,7 @@ function createHierarchyTree(root, options) {
     }
 
     row.append(toggle, ...(check ? [check] : []), label, actionBox);
-    row.addEventListener('click', () => {
-      onSelect(path);
-      focusRow(path);
-      refreshStates();
-    });
+    row.addEventListener('click', () => select(path));
     row.addEventListener('keydown', e => handleKeydown(e, path));
     rowElements.set(path, {row, check, toggle, label});
     return row;
@@ -143,6 +146,7 @@ function createHierarchyTree(root, options) {
     const current = selected();
     for (const [path, entry] of rowElements) {
       entry.row.classList.toggle('tree-selected', path === current);
+      entry.row.setAttribute('aria-selected', String(path === current));
       decorateRow(path, entry, nodeByPath[path]);
     }
     afterRefresh();
@@ -166,16 +170,12 @@ function createHierarchyTree(root, options) {
       e.preventDefault();
       if (expandedPaths.has(path) && hasChildren(path)) toggleExpand(path);
       else { const node = nodeByPath[path]; if (node.parentPath) focusRow(node.parentPath); }
-    } else if (e.key === 'Enter' || e.key === ' ') {
+    } else if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+      // Not on the row's own checkbox and buttons, which handle these keys.
       e.preventDefault();
-      const entry = rowElements.get(path);
-      if (entry.check) {
-        entry.check.checked = !entry.check.checked;
-        entry.check.dispatchEvent(new Event('change'));
-      } else {
-        onSelect(path);
-        refreshStates();
-      }
+      const {check} = rowElements.get(path);
+      if (e.key === 'Enter' || !check) select(path);
+      else if (!check.disabled) check.click();
     }
   }
 

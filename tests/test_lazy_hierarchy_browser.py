@@ -137,9 +137,14 @@ def test_keyboard_navigation_and_expansion(watched_page, served, lazy_scene_dir)
     assert page.evaluate("document.activeElement.dataset.path") == "world/group/inner"
     page.keyboard.press("ArrowLeft")  # back to the parent
     assert page.evaluate("document.activeElement.dataset.path") == "world/group"
-    page.keyboard.press("Enter")  # toggles the row's visibility checkbox
+    page.keyboard.press("Enter")  # selects, as a click does
+    assert page.evaluate("selectedPath") == "world/group"
+    assert "world/group" in page.text_content("#details")
+    assert row(page, "world/group").get_attribute("aria-selected") == "true"
+    assert page.evaluate("hierarchyHidden.size") == 0
+    page.keyboard.press("Space")  # toggles the row's visibility checkbox
     assert page.evaluate("hierarchyHidden.size") == 1
-    page.keyboard.press("Enter")
+    page.keyboard.press("Space")
     assert page.evaluate("hierarchyHidden.size") == 0
 
 

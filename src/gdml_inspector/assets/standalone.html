@@ -18,15 +18,20 @@ body.dark {
   --border: #334155; --soft: #1f2937; --pill: #243044; --canvas: #08111f;
   --warn-bg: #2b2115; --warn-border: #7c4a16; --hud: rgba(15,23,42,.86);
 }
-#app { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; height: 100%; }
+#app { display: grid; grid-template-columns: min(360px, 65vw) minmax(0, 1fr); height: 100%; }
 aside { border-right: 1px solid var(--border); padding: 14px; overflow: auto; background: var(--panel); }
 main { position: relative; min-width: 0; }
-/* The comparison page can hide the controls to give each pane's view room. */
+/* Hidden by the button over the view, or by the comparison page. */
 body.controls-hidden #app { grid-template-columns: 1fr; }
 body.controls-hidden aside { display: none; }
 /* Filled absolutely so the canvas's CSS size never follows its drawing buffer (a
    screenshot borrows the buffer at another size and aspect ratio). */
 canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; background: var(--canvas); }
+#togglePanel { position: absolute; left: 12px; top: 12px; width: auto; margin: 0; padding: 5px 9px; font-size: 12px; color: var(--text); background: var(--hud); }
+/* The hint leaves room for the button, and goes when the view is narrow. */
+#hud { max-width: calc(100% - 130px); box-sizing: border-box; }
+@media (max-width: 800px) { body:not(.controls-hidden) #hud { display: none; } }
+canvas:focus-visible { outline: 3px solid #3b82f6; outline-offset: -3px; }
 h1 { font-size: 18px; margin: 0 0 10px; }
 h2 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); }
 .stat { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 13px; margin: 3px 0; }
@@ -88,7 +93,7 @@ input[type=checkbox] { width: auto; }
 </head>
 <body>
 <div id="app">
-<aside>
+<aside id="controlPanel" aria-label="Controls">
   <h1>GDML Inspector</h1>
   <div id="compat" class="warn" role="alert" style="display:none"></div>
   <div class="stat"><span>Source</span><b id="sourceName"></b></div>
@@ -137,7 +142,7 @@ input[type=checkbox] { width: auto; }
   <h2>Material appearance</h2>
   <div id="appearancePanel"></div>
   <h2>Hierarchy</h2>
-  <input id="hierarchySearch" placeholder="Search volume, placement, path...">
+  <input id="hierarchySearch" aria-label="Search the hierarchy" placeholder="Search volume, placement, path...">
   <div class="row"><button id="hierarchyClearIsolation" style="display:none">Clear isolation</button></div>
   <div id="hierarchyTree" aria-label="Physical volume hierarchy"></div>
   <h2>Picked Object</h2>
@@ -145,14 +150,15 @@ input[type=checkbox] { width: auto; }
   <h2>Accuracy Notes</h2>
   <div id="completeness" class="completeness"></div>
   <div class="row">
-    <select id="diagnosticSeverity"></select>
-    <select id="diagnosticCategory"></select>
+    <select id="diagnosticSeverity" aria-label="Severity"></select>
+    <select id="diagnosticCategory" aria-label="Category"></select>
   </div>
   <button id="downloadDiagnostics" type="button">Download report (JSON)</button>
   <div class="warn" id="warnings"></div>
 </aside>
 <main>
   <canvas id="gl"></canvas>
+  <button id="togglePanel" type="button" aria-controls="controlPanel" aria-expanded="true">Hide panel</button>
   <span id="axisLabelX" class="axis-label axis-x">X</span>
   <span id="axisLabelY" class="axis-label axis-y">Y</span>
   <span id="axisLabelZ" class="axis-label axis-z">Z</span>
@@ -164,6 +170,7 @@ input[type=checkbox] { width: auto; }
 <script>
 __CLIPPING_JS__
 __CAMERA_JS__
+__NAVIGATION_JS__
 __ETA_JS__
 __SHADING_JS__
 __SCREENSHOT_JS__
@@ -775,16 +782,12 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
 });
 render();
 
-let drag = null;
-canvas.addEventListener('mousedown', e => drag = {x:e.clientX, y:e.clientY, shift:e.shiftKey});
-window.addEventListener('mouseup', () => drag = null);
-window.addEventListener('mousemove', e => {
-  if (!drag) return;
-  const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.x=e.clientX; drag.y=e.clientY;
-  if (drag.shift) { panX -= dx*dist/900; panY += dy*dist/900; }
-  else { yaw += dx*0.006; pitch = Math.max(-1.55, Math.min(1.55, pitch + dy*0.006)); cameraUp = [0,1,0]; }
+attachNavigation(canvas, {
+  orbit: (dx, dy) => { yaw += dx*0.006; pitch = Math.max(-1.55, Math.min(1.55, pitch + dy*0.006)); cameraUp = [0,1,0]; },
+  pan: (dx, dy) => { panX -= dx*dist/900; panY += dy*dist/900; },
+  zoom: factor => { dist = Math.max(radius*0.01, Math.min(radius*50, dist*factor)); },
 });
-canvas.addEventListener('wheel', e => { e.preventDefault(); dist = Math.max(radius*0.01, Math.min(radius*50, dist*Math.exp(e.deltaY*0.001))); }, {passive:false});
+buildPanelToggle();
 function setCamera(newYaw, newPitch, up) {
   yaw=newYaw; pitch=newPitch; cameraUp=up; viewCenter=center.slice(); dist=radius*1.35; panX=0; panY=0;
 }

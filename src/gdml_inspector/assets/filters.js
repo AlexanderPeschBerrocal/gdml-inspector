@@ -76,9 +76,9 @@ function describeFilter(state, materialCount) {
 // onChange(state) fires on every user edit. Returns the panel's API.
 function buildFilterPanel(root, {materials, solidTypes, onChange}) {
   root.innerHTML = `
-    <input id="search" placeholder="Search name, path, material, solid... (or material: volume: name: path: solid: type:)">
-    <input id="excludeSearch" placeholder="Exclude matching...">
-    <select id="solidType"></select>
+    <input id="search" aria-label="Search" placeholder="Search name, path, material, solid... (or material: volume: name: path: solid: type:)">
+    <input id="excludeSearch" aria-label="Exclude" placeholder="Exclude matching...">
+    <select id="solidType" aria-label="Solid type"></select>
     <label class="row"><input id="invertFilter" type="checkbox"> Invert selection</label>
     <div class="small-actions"><button id="allMaterials" type="button">All materials</button><button id="noMaterials" type="button">No materials</button></div>
     <div id="materials" class="material-list"></div>

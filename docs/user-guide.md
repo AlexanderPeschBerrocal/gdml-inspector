@@ -39,7 +39,12 @@ metadata; see [export compatibility](limitations.md#export-compatibility).
 
 ## Navigate and frame a detector
 
-Drag to rotate, scroll to zoom, and Shift-drag to pan. Six axis-view buttons
+Drag to rotate, scroll to zoom, and Shift-drag to pan. On a touch screen, drag
+with one finger to rotate; use two fingers to pan and pinch to zoom. With the
+keyboard, move the focus to the 3D view: the arrow keys rotate, Shift and arrow
+keys pan, and `+` and `-` zoom. **Hide panel** gives the view the whole window.
+
+Six axis-view buttons
 provide consistent orientations. Choose perspective or orthographic projection;
 switching projection keeps the camera orientation and target.
 
@@ -75,8 +80,9 @@ quantities. Approximation notes identify diagnosed solid limitations.
 
 The hierarchy includes containers and assemblies. Expand branches, search for a
 volume, path or solid reference, then use the row's checkbox, **Isolate**, or
-**Focus**. **Clear isolation** restores the broader view. Keyboard navigation is
-available on tree rows. Copy actions copy the selected path or name.
+**Focus**. **Clear isolation** restores the broader view. On the keyboard, the
+arrow keys move through the rows and expand or collapse them, Enter selects a
+row, and Space switches its checkbox. Copy actions copy the selected path or name.
 
 In lazy mode, **Load hierarchy** or the first pick loads the placement index,
 including placements in unloaded layers. Selecting a row can fetch its metadata

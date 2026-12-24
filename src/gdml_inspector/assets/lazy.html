@@ -15,7 +15,7 @@ body {
   --btn-border: #3b526e; --btn-text: #e9f2ff; --head: #152942; --hud: #091626dd; --hud-border: #314761;
   --warn-bg: #3a2a10; --warn-border: #8a5a16; --st-loading: #f4c76b; --st-loaded: #74d99f;
   --st-error: #ff8585; --st-warn: #f4a63b; color-scheme: dark;
-  display: grid; grid-template-columns: 360px 1fr; background: var(--bg); color: var(--text);
+  display: grid; grid-template-columns: min(360px, 65vw) minmax(0, 1fr); background: var(--bg); color: var(--text);
 }
 body.light {
   --bg: #f4f6fa; --text: #1d2430; --panel: #ffffff; --border: #d9dde7; --border2: #d0d6e2;
@@ -26,10 +26,18 @@ body.light {
 }
 aside { overflow: auto; padding: 14px; background: var(--panel); border-right: 1px solid var(--border); }
 main { position: relative; min-width: 0; }
+/* Hidden by the button over the view. */
+body.controls-hidden { grid-template-columns: 1fr; }
+body.controls-hidden aside { display: none; }
 /* Filled absolutely so the canvas's CSS size never follows its drawing buffer (a
    screenshot borrows the buffer at another size and aspect ratio). */
 canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; }
 canvas:active { cursor: grabbing; }
+#togglePanel { position: absolute; left: 12px; top: 12px; width: auto; margin: 0; padding: 5px 9px; font-size: 12px; color: var(--text); background: var(--hud); }
+/* The hint leaves room for the button, and goes when the view is narrow. */
+#overlay { max-width: calc(100% - 130px); box-sizing: border-box; }
+@media (max-width: 800px) { body:not(.controls-hidden) #overlay { display: none; } }
+canvas:focus-visible { outline: 3px solid #3b82f6; outline-offset: -3px; }
 h1 { font-size: 17px; margin: 0 0 4px; }
 h2 { font-size: 13px; margin: 16px 0 7px; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; }
 .muted { color: var(--muted); font-size: 12px; line-height: 1.4; }
@@ -111,7 +119,7 @@ input[type=range] { width: 100%; }
 </style>
 </head>
 <body>
-<aside>
+<aside id="controlPanel" aria-label="Controls">
   <h1>GDML Inspector — Lazy</h1>
   <div id="compat" role="alert" style="display:none"></div>
   <div class="muted" id="source"></div>
@@ -130,17 +138,17 @@ input[type=range] { width: 100%; }
   <div class="row">
     <button id="fitAll" type="button" title="Frame everything currently shown">Fit all</button>
     <button id="fitSelection" type="button" title="Frame the selected placement" disabled>Fit selection</button>
-    <select id="projection" title="Projection"><option value="perspective">Perspective</option><option value="orthographic">Orthographic</option></select>
+    <select id="projection" title="Projection" aria-label="Projection"><option value="perspective">Perspective</option><option value="orthographic">Orthographic</option></select>
   </div>
   <div class="row">
     <label><input id="releaseHidden" type="checkbox" checked> Unload hidden layers</label>
   </div>
   <div class="row">
-    <label title="Hidden but loaded layers are evicted, least recently shown first, to stay under this (0 = no limit)">GPU budget (MiB)</label>
+    <label for="gpuBudget" title="Hidden but loaded layers are evicted, least recently shown first, to stay under this (0 = no limit)">GPU budget (MiB)</label>
     <input id="gpuBudget" type="number" min="0" step="any" value="0" style="width:70px">
   </div>
   <div class="row">
-    <label title="How many chunks download at once; the rest wait in a queue">Parallel downloads</label>
+    <label for="maxFetches" title="How many chunks download at once; the rest wait in a queue">Parallel downloads</label>
     <input id="maxFetches" type="number" min="1" max="32" value="6" style="width:70px">
   </div>
   <div id="loadProgress" class="muted loading" style="display:none"></div>
@@ -188,14 +196,14 @@ input[type=range] { width: 100%; }
 
   <h2>Clipping</h2>
   <div id="clipPanel"></div>
-  <div class="row"><label>Opacity</label><input id="opacity" type="range" min="10" max="100" value="100"></div>
+  <div class="row"><label for="opacity">Opacity</label><input id="opacity" type="range" min="10" max="100" value="100"></div>
   <div class="row"><label title="Blends translucent surfaces without regard to draw order (weighted blended OIT); off draws them in load order"><input id="oit" type="checkbox" checked> Order-independent transparency</label></div>
   <div id="oitNote" class="muted"></div>
 
   <h2>Hierarchy</h2>
   <div class="muted" id="hierarchyNote">The placement tree is loaded on demand (it downloads placements.json) and opens automatically when you pick an object.</div>
   <div class="row"><button id="loadHierarchy" type="button">Load hierarchy</button></div>
-  <input id="hierarchySearch" placeholder="Search volume, placement, path..." style="display:none">
+  <input id="hierarchySearch" aria-label="Search the hierarchy" placeholder="Search volume, placement, path..." style="display:none">
   <div class="row"><button id="hierarchyClearIsolation" type="button" style="display:none">Clear isolation</button></div>
   <div id="hierarchyTree" aria-label="Physical volume hierarchy" style="display:none"></div>
 
@@ -209,8 +217,8 @@ input[type=range] { width: 100%; }
   <h2>Warnings</h2>
   <div id="completeness" class="completeness"></div>
   <div class="row">
-    <select id="diagnosticSeverity"></select>
-    <select id="diagnosticCategory"></select>
+    <select id="diagnosticSeverity" aria-label="Severity"></select>
+    <select id="diagnosticCategory" aria-label="Category"></select>
   </div>
   <button id="downloadDiagnostics" type="button">Download report (JSON)</button>
   <div id="warnings" class="muted"></div>
@@ -219,6 +227,7 @@ input[type=range] { width: 100%; }
 </aside>
 <main>
   <canvas id="canvas"></canvas>
+  <button id="togglePanel" type="button" aria-controls="controlPanel" aria-expanded="true">Hide panel</button>
   <span id="axisLabelX" class="axis-label axis-x">X</span>
   <span id="axisLabelY" class="axis-label axis-y">Y</span>
   <span id="axisLabelZ" class="axis-label axis-z">Z</span>
@@ -229,6 +238,7 @@ input[type=range] { width: 100%; }
 <script>
 __CLIPPING_JS__
 __CAMERA_JS__
+__NAVIGATION_JS__
 __ETA_JS__
 __SHADING_JS__
 __SCREENSHOT_JS__
@@ -1061,11 +1071,12 @@ function render() {
   document.getElementById('fitSelection').disabled=selectedPath===null;
 }
 
-let drag=null;
-canvas.addEventListener('mousedown',e=>drag={x:e.clientX,y:e.clientY,shift:e.shiftKey});
-window.addEventListener('mouseup',()=>drag=null);
-window.addEventListener('mousemove',e=>{ if(!drag)return; const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY; if(drag.shift){panX-=dx*dist/900;panY+=dy*dist/900;}else{yaw+=dx*.006;pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006));cameraUp=[0,1,0];} requestRender(); });
-canvas.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(radius*0.01,Math.min(radius*50,dist*Math.exp(e.deltaY*.001)));requestRender();},{passive:false});
+attachNavigation(canvas,{
+  orbit:(dx,dy)=>{ yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); cameraUp=[0,1,0]; requestRender(); },
+  pan:(dx,dy)=>{ panX-=dx*dist/900; panY+=dy*dist/900; requestRender(); },
+  zoom:factor=>{ dist=Math.max(radius*0.01,Math.min(radius*50,dist*factor)); requestRender(); },
+});
+buildPanelToggle(requestRender);
 window.addEventListener('resize',requestRender);
 function setCamera(newYaw,newPitch,up) {
   yaw=newYaw; pitch=newPitch; cameraUp=up; dist=radius*1.35; panX=panY=0; viewCenter=center.slice(); requestRender();
