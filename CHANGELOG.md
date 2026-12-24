@@ -67,6 +67,9 @@ process.
 - A volume with an undefined material and a file without a world in `<setup>` give
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
+- Files that include parts of themselves from other files as XML entities
+  (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only files in the
+  input directory are opened (#119).
 
 ### Viewers
 

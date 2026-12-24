@@ -19,7 +19,7 @@ from importlib.metadata import version as _distribution_version
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import __version__, csg, loops, placements
+from . import __version__, csg, loops, placements, xmlfile
 from .feature_edges import feature_edge_masks
 from .units import ANGLE_UNITS, LEN_UNITS, PREDEFINED, QUANTITY_UNITS
 
@@ -1467,6 +1467,7 @@ class GDMLSceneBuilder:
         include_world: bool,
         max_objects: int,
         max_vertices: int,
+        input_directory: Path | None = None,
     ) -> None:
         self.gdml = gdml
         self.quality = quality
@@ -1475,7 +1476,10 @@ class GDMLSceneBuilder:
         self.include_world = include_world
         self.max_objects = max_objects
         self.max_vertices = max_vertices
-        self.root = ET.parse(gdml).getroot()
+        # Files named inside the GDML must be in this directory, by default its own.
+        document = xmlfile.Document(gdml, input_directory or gdml.resolve().parent)
+        self.root = document.root
+        self.entity_problems = document.problems
         self.solids: dict[str, ET.Element] = {}
         self.volumes: dict[str, VolumeDef] = {}
         self.assemblies: dict[str, ET.Element] = {}
@@ -1485,8 +1489,8 @@ class GDMLSceneBuilder:
         self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
         self.variables: set[str] = set()  # names a <loop> may count with
-        self.dependencies: dict[Path, str] = {}
-        self.has_files = False
+        self.dependencies: dict[Path, str] = dict(document.files)
+        self.has_files = bool(document.files or document.problems)
         self.generated_solids: set[str] = set()
         self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
@@ -1648,10 +1652,28 @@ class GDMLSceneBuilder:
         )
 
     def _parse_local(self) -> None:
+        problems = [
+            f"Cannot read {name!r}, included in {self.gdml.name} as an XML entity: "
+            f"{reason}"
+            for name, reason in self.entity_problems.items()
+        ]
         solids_el = child(self.root, "solids")
         structure = child(self.root, "structure")
         if solids_el is None or structure is None:
-            raise ValueError("GDML must contain <solids> and <structure> sections.")
+            raise ValueError(
+                " ".join(
+                    ["GDML must contain <solids> and <structure> sections.", *problems]
+                )
+            )
+        for file, message in zip(self.entity_problems, problems, strict=True):
+            self.scene.diagnose(
+                "external-file",
+                "error",
+                "reference",
+                "ENTITY",
+                message,
+                identifier=f"{self.gdml.name}/{file}",
+            )
         self._diagnose_units(solids_el)
         define = child(self.root, "define")
         if define is not None:

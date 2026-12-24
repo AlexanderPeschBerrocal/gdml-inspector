@@ -41,6 +41,7 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `placements.py` | Expands replicas, divisions, parameterised volumes and external files into ordinary placements before traversal |
 | `csg.py` | Union, subtraction and intersection of closed meshes for the Python mesher |
 | `units.py` | Geant4's units and the names its expressions predefine |
+| `xmlfile.py` | Reads the XML; opens the local files that external entities name |
 | `pyg4ometry_backend.py` | Optional solid tessellation and fallback diagnostics; retains local traversal |
 | `hierarchy.py` | Placement-tree metadata, compact records and declared solid parameters |
 | `grouping.py` | Maps objects to subsystem/layer using a strategy and optional rules |
