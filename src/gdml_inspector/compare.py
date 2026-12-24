@@ -164,7 +164,9 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     parser.add_argument("--quality", choices=sorted(QUALITY_SEGMENTS), default="medium")
     parser.add_argument(
-        "--include-containers", action="store_true", help="Draw container volumes too"
+        "--include-containers",
+        action="store_true",
+        help="Draw container volumes too, except the world",
     )
     parser.add_argument(
         "--include-world", action="store_true", help="Draw the world volume"

@@ -2273,9 +2273,11 @@ class GDMLSceneBuilder:
             or volume.material.startswith("Galactic")
             or any(unsupported[tag] for tag in CONTAINER_DAUGHTERS)
         )
-        render = (self.include_containers or not container) and (
-            self.include_world or volume.name != self.world
-        )
+        # The world always has its own option, although it is a container too.
+        if volume.name == self.world:
+            render = self.include_world
+        else:
+            render = self.include_containers or not container
         if not render and depth == 0 and not phys and not any(unsupported.values()):
             # A file for a single part: without its world it would be empty.
             render = self.world_only = True

@@ -1,4 +1,5 @@
-"""A file that holds only a world volume, such as a single part, is drawn."""
+"""When the world is drawn: with include_world, and when a file holds nothing
+else, such as a single part."""
 
 import json
 
@@ -59,6 +60,69 @@ def test_a_world_with_daughters_is_still_left_out(world, daughters):
     scene = scene_builder(world(daughters)).build()
     assert "world" not in [o["volume"] for o in scene["objects"]]
     assert scene["meta"]["completeness"]["worldOnly"] is False
+
+
+@pytest.fixture
+def nested(write_gdml):
+    """A world with a container that holds a leaf."""
+
+    def write(material):
+        def volume(name, material, daughter=""):
+            return f"""<volume name="{name}"><materialref ref="{material}"/>
+<solidref ref="shape"/>{daughter}</volume>"""
+
+        def place(ref):
+            return f'<physvol name="{ref}"><volumeref ref="{ref}"/></physvol>'
+
+        return write_gdml(
+            solids='<box name="shape" x="2" y="4" z="6" lunit="mm"/>',
+            structure=volume("leaf", "G4_Si")
+            + volume("box", "G4_AIR", place("leaf"))
+            + volume("world", material, place("box")),
+        )
+
+    return write
+
+
+@pytest.mark.parametrize("material", ["G4_AIR", "Galactic"])
+@pytest.mark.parametrize(
+    ("options", "drawn"),
+    [
+        ({}, ["leaf"]),
+        ({"include_world": True}, ["leaf", "world"]),
+        ({"include_containers": True}, ["box", "leaf"]),
+        (
+            {"include_world": True, "include_containers": True},
+            ["box", "leaf", "world"],
+        ),
+    ],
+    ids=["neither", "world", "containers", "both"],
+)
+def test_the_world_and_containers_have_separate_options(
+    nested, material, options, drawn
+):
+    path = nested(material)
+
+    scene = scene_builder(path, **options).build()
+    assert sorted(o["volume"] for o in scene["objects"]) == drawn
+    assert scene["meta"]["completeness"]["placements"]["excluded"] == 3 - len(drawn)
+
+    lazy = lazy_builder(path, **options)
+    lazy.build_chunks()
+    assert lazy.total_objects == len(drawn)
+    placements = api_geometry(path, **options).placements
+    assert sorted(p.volume for p in placements) == drawn
+    nodes = gltf_document(path, **options)[0]["nodes"]
+    assert sum("mesh" in node for node in nodes) == len(drawn)
+
+
+@pytest.mark.parametrize("mode", [[], ["--lazy"], ["--gltf"], ["--compare"]])
+def test_include_world_works_on_the_command_line(nested, tmp_path, capsys, mode):
+    out = tmp_path / ("v.glb" if mode == ["--gltf"] else "v.html")
+    files = [str(nested("G4_AIR"))] * (2 if mode == ["--compare"] else 1)
+    assert cli.main([*mode, *files, "--include-world", "--out", str(out)]) == 0
+    expected = "2 objects," if mode == ["--compare"] else "drew 2 of 3 placements"
+    assert expected in capsys.readouterr().out
 
 
 def test_an_explicit_include_world_needs_no_note(world):
