@@ -341,7 +341,10 @@ class _SharedNames:
 
 def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
+    materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
+        for volume in g.children(_required(builder.root, "structure"), "volume"):
+            builder.check_material(volume, materials)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -356,6 +359,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
                 names.read_volume(document, prefix, parent)
+                builder.check_material(parent, materials)
             for pv in parent:
                 ref = g.child(pv, "volumeref")
                 if ref is not None and "ref" in ref.attrib:
@@ -388,9 +392,15 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
                         loaded[path] = (file_prefix, nested)
+                        # Geant4 shares materials between files, in reading order.
+                        materials.update(g.material_names(nested.root))
                         builder.dependencies[path] = g.source_digest(path).split(":")[1]
                         visit(nested, file_prefix, (*stack, path))
                     file_prefix, nested = loaded[path]
+                    if not nested.has_setup and not file.get("volname"):
+                        builder.diagnose_missing_setup(
+                            path.name, nested.world.removeprefix(file_prefix)
+                        )
                     target = names.volume(
                         nested,
                         file_prefix,

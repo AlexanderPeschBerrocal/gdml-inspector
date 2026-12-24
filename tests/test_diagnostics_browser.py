@@ -32,6 +32,7 @@ def viewer_path(tmp_path, write_gdml):
   <physvol name="placed"><volumeref ref="leaf"/></physvol>
   <physvol><volumeref ref="does_not_exist"/></physvol>
 </volume>""",
+        materials=f'<material name="{payload}" Z="14"><D value="2.3"/><atom value="28"/></material>',
     )
     output = tmp_path / "viewer.html"
     assert cli.main([str(path), "--backend", "python", "--out", str(output)]) == 0

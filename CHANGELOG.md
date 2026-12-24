@@ -64,6 +64,9 @@ process.
   in expressions are `min`, `max`, `sinh`, `cosh`, `tanh`, `log10` and the
   constants `e` and `gamma`. Before, such values gave wrong dimensions with an
   error or a warning (#118).
+- A volume with an undefined material and a file without a world in `<setup>` give
+  a warning, because Geant4 does not accept them. With `--strict --fail-on
+  reference` the export fails (#169).
 
 ### Viewers
 
