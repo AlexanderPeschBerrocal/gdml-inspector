@@ -160,6 +160,12 @@ They preserve colours, background, camera, clipping, filters and selection.
 Manual display/appearance edits mark the preset **Custom**. Filled surfaces and
 wireframe can also be toggled independently.
 
+**Shaded surfaces** is on by default: faces turned away from a light near the
+camera are darker, so the faces of an opaque solid can be told apart. Faces
+turned towards the light keep the chosen colour. Switch it off for exact material
+colours, for example to match a legend. Presets leave it as it is. In a comparison,
+the status colours are never shaded.
+
 **Feature edges** keeps mesh boundaries and creases of at least 30°, omitting
 flat-face diagonals and shallow seams. **All triangle edges** shows triangulation.
 Order-independent transparency improves overlapping translucent surfaces, with

@@ -261,7 +261,10 @@ Metadata can describe unloaded layers, but cannot recover unexpanded GDML daught
   targets, and has non-multisampled offscreen silhouettes. Unsupported hardware
   falls back to order-dependent drawing. User opacity affects final contrast.
 - Lazy wireframe needs `OES_standard_derivatives`; without it, the control is
-  disabled and saved wireframe-only views fall back to filled surfaces.
+  disabled and saved wireframe-only views fall back to filled surfaces. Shaded
+  surfaces need it in both viewers and are drawn flat without it.
+- Shading gives each mesh triangle one brightness, so curved solids look faceted.
+  There are no shadows.
 - Without `ANGLE_instanced_arrays`, lazy instanced chunks expand to baked data
   on load, preserving the picture at higher memory cost. Float32 transforms can
   introduce small position differences from baked double-precision preprocessing.

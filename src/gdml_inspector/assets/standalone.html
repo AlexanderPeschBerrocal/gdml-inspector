@@ -117,6 +117,7 @@ input[type=checkbox] { width: auto; }
   <label class="row"><span>Opacity</span><input id="opacity" type="range" min="5" max="100" value="78"></label>
   <label title="Blends translucent surfaces without regard to draw order (weighted blended OIT); off draws them in file order"><input id="oit" type="checkbox" checked> Order-independent transparency</label>
   <div id="oitNote" class="muted"></div>
+  <label title="Darkens faces turned away from a light near the camera"><input id="shading" type="checkbox" checked> Shaded surfaces</label>
   <label><input id="wireframe" type="checkbox"> Wireframe overlay</label>
   <label>Wireframe edges<select id="wireframeMode"><option value="feature">Feature edges (30°)</option><option value="all">All triangle edges</option></select></label>
   <label><input id="coordinateAxes" type="checkbox" checked> Coordinate axes</label>
@@ -164,6 +165,7 @@ input[type=checkbox] { width: auto; }
 __CLIPPING_JS__
 __CAMERA_JS__
 __ETA_JS__
+__SHADING_JS__
 __SCREENSHOT_JS__
 __OIT_JS__
 __PICKING_JS__
@@ -369,24 +371,26 @@ function shader(type, src) {
   if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
   return s;
 }
-const vs = shader(gl.VERTEX_SHADER, `
+const derivativesExt = gl.getExtension('OES_standard_derivatives');
+const vs = shader(gl.VERTEX_SHADER, SHADING_VERTEX_GLSL + `
 attribute vec3 a_pos; attribute vec4 a_col; attribute float a_vis; attribute float a_highlight;
 uniform mat4 u_mvp; uniform float u_opacity;
 varying vec4 v_col; varying vec3 v_pos; varying float v_highlight;
 void main() {
   gl_Position = u_mvp * vec4(a_pos, 1.0);
   v_col = vec4(a_col.rgb, a_col.a * u_opacity * a_vis);
-  v_pos = a_pos;
+  v_pos = a_pos; v_shade = shadePosition(a_pos);
   v_highlight = a_highlight;
 }`);
-const fs = shader(gl.FRAGMENT_SHADER, CLIP_FRAGMENT_PRECISION + `
+const fs = shader(gl.FRAGMENT_SHADER, SHADING_EXTENSION + CLIP_FRAGMENT_PRECISION + `
 varying vec4 v_col; varying vec3 v_pos; varying float v_highlight;
 uniform vec4 u_highlight_color;
-` + CLIP_GLSL + OIT_GLSL + `
+` + CLIP_GLSL + OIT_GLSL + SHADING_GLSL + `
 void main() {
+  float shade = shadeSurface();
   if (v_col.a < 0.01) discard;
   if (clipDiscard(v_pos)) discard;
-  vec3 tinted = mix(v_col.rgb, u_highlight_color.rgb, u_highlight_color.a * v_highlight);
+  vec3 tinted = mix(v_col.rgb, u_highlight_color.rgb, u_highlight_color.a * v_highlight) * shade;
   vec4 written;
   if (!oitOutput(v_pos, vec4(tinted, v_col.a), written)) discard;
   gl_FragColor = written;
@@ -428,6 +432,7 @@ const oit = createOit(gl);
 const uPass = gl.getUniformLocation(prog, 'u_pass');
 const uEye = gl.getUniformLocation(prog, 'u_eye');
 const uDir = gl.getUniformLocation(prog, 'u_dir');
+const uLight = gl.getUniformLocation(prog, 'u_light'), uTarget = gl.getUniformLocation(prog, 'u_target');
 const uOitScale = gl.getUniformLocation(prog, 'u_oit_scale');
 let lastFrameUsedOit = false; // for tests and curiosity
 if (!oit.supported) {
@@ -444,6 +449,12 @@ function setOitUniforms(pass) {
   gl.uniform3fv(uEye, eye);
   gl.uniform3f(uDir, direction[0]/length, direction[1]/length, direction[2]/length);
   gl.uniform1f(uOitScale, radius);
+  gl.uniform3fv(uTarget, target);
+  gl.uniform3fv(uLight, shadingOn() ? shadingLight(cameraMvp(), direction) : [0, 0, 0]);
+}
+// The comparison's status colours are a key, so they are drawn unshaded.
+function shadingOn() {
+  return Boolean(derivativesExt) && document.getElementById('shading').checked && !(colorOverride && colorOverride.others);
 }
 let wireBuffers = null;
 
@@ -661,7 +672,7 @@ function drawFrame() {
     drawSurfaces(0);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
-  gl.useProgram(prog); gl.uniform1f(uPass, 0); gl.uniformMatrix4fv(uMvp, false, mvp);
+  gl.useProgram(prog); gl.uniform1f(uPass, 0); gl.uniform3f(uLight, 0, 0, 0); gl.uniformMatrix4fv(uMvp, false, mvp);
   gl.uniform4fv(uHighlightColor, presentation.colors(captureStyleBackground).highlight);
   uploadClip(gl, clipLoc, clipData);
   if (document.getElementById('wireframe').checked) {
@@ -791,6 +802,11 @@ document.getElementById('wireframeMode').addEventListener('change', () => {
   if (wireBuffers) for (const key of ['posBuf','colBuf','visBuf','highlightBuf']) gl.deleteBuffer(wireBuffers[key]);
   wireBuffers=null; if (document.getElementById('wireframe').checked) buildWireBuffers();
 });
+if (!derivativesExt) {
+  const box = document.getElementById('shading');
+  box.checked = false; box.disabled = true;
+  box.parentElement.title = 'This browser lacks OES_standard_derivatives, which shading needs.';
+}
 document.getElementById('darkMode').addEventListener('change', e => {
   document.body.classList.toggle('dark', e.target.checked);
   updateWireColors();
@@ -980,6 +996,7 @@ function captureViewSections() {
       background: presentation.state(),
       fill: presentation.fill(), preset: presentation.preset(),
       oit: document.getElementById('oit').checked,
+      shading: input('shading').checked,
       opacity: +input('opacity').value,
       wireframe: input('wireframe').checked,
       wireframeMode: input('wireframeMode').value,
@@ -1008,6 +1025,7 @@ async function applyViewSections(state, report) {
     const d = state.display;
     if (d.fill !== undefined) presentation.setFill(d.fill);
     if (d.oit !== undefined) input('oit').checked = d.oit && oit.supported;
+    if (d.shading !== undefined) input('shading').checked = d.shading && Boolean(derivativesExt);
     if (d.opacity !== undefined) { input('opacity').value = d.opacity; fire('opacity', 'input'); }
     if (d.wireframe !== undefined) { input('wireframe').checked = d.wireframe; fire('wireframe', 'change'); }
     if (d.wireframeMode !== undefined) { input('wireframeMode').value = d.wireframeMode; fire('wireframeMode', 'change'); }
