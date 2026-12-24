@@ -181,10 +181,10 @@ function buildScreenshotPanel(root, hooks, stem) {
   const limit = screenshotLimit(hooks.gl);
   root.innerHTML = `
     <div class="row"><label>Size (px)</label>
-      <input id="shotWidth" type="number" min="16" max="${limit}" value="${Math.min(1920, limit)}" style="width:74px">
+      <input id="shotWidth" aria-label="Width (px)" type="number" min="16" max="${limit}" value="${Math.min(1920, limit)}" style="width:74px">
       <span>×</span>
-      <input id="shotHeight" type="number" min="16" max="${limit}" value="${Math.min(1080, limit)}" style="width:74px"></div>
-    <div class="row"><label>Background</label>
+      <input id="shotHeight" aria-label="Height (px)" type="number" min="16" max="${limit}" value="${Math.min(1080, limit)}" style="width:74px"></div>
+    <div class="row"><label for="shotBackground">Background</label>
       <select id="shotBackground"><option value="theme">Current view</option><option value="white">White</option><option value="black">Black</option><option value="transparent">Transparent</option></select></div>
     <div class="row"><label><input id="shotScale" type="checkbox" checked> Scale bar</label>
       <label><input id="shotAxes" type="checkbox"> Axes</label></div>

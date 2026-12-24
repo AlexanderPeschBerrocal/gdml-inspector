@@ -98,6 +98,7 @@ standalone data or asynchronously loaded lazy data.
 | Component | Responsibility |
 | --- | --- |
 | `camera.js` | Projection, camera matrices, camera-relative vertex positions, scale bar and framing |
+| `navigation.js` | Mouse, touch and keyboard control of the camera |
 | `tree.js`, `picking.js`, `inspector.js` | Hierarchy, depth-tested ID picking, selection and details |
 | `eta.js` | Lines of constant pseudorapidity and their labels |
 | `filters.js` | Shared metadata-based filtering and control panel |
@@ -107,7 +108,7 @@ standalone data or asynchronously loaded lazy data.
 | `shading.js` | Surface shading from screen-space face normals |
 | `screenshot.js` | Explicit-size capture and annotations using the viewer's drawing path |
 | `viewstate.js` | Saved-view schema validation, controls and restoration reporting |
-| `common.js` | Schema compatibility and digest helpers |
+| `common.js` | Schema compatibility and digest helpers, panel button |
 
 Picking has its own depth-tested object-ID pass. It shares visibility and clipping
 rules with rendering, but does not select through transparent surfaces. Selection

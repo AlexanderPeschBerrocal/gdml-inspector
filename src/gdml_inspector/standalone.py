@@ -48,6 +48,7 @@ def render_viewer(
         {
             "CLIPPING_JS": read_asset("clipping.js"),
             "CAMERA_JS": read_asset("camera.js"),
+            "NAVIGATION_JS": read_asset("navigation.js"),
             "ETA_JS": read_asset("eta.js"),
             "SHADING_JS": read_asset("shading.js"),
             "SCREENSHOT_JS": read_asset("screenshot.js"),

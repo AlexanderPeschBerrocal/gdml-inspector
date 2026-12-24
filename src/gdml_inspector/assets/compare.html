@@ -112,7 +112,7 @@ body:not(.overlay) .overlay-only, body.overlay .side-only { display: none !impor
     <h2>Changes</h2>
     <input type="search" id="changeSearch" placeholder="Search paths" aria-label="Search changes">
     <div class="filters" id="statusFilters"></div>
-    <ul id="changeList"></ul>
+    <ul id="changeList" aria-label="Changes"></ul>
     <div id="details"></div>
   </aside>
   <section class="pane side active" id="paneSectionA">
@@ -326,6 +326,9 @@ function visibleItems() {
 }
 function renderList() {
   const list = document.getElementById('changeList');
+  const focused = list.contains(document.activeElement);
+  // A list box needs options, so the messages below stay a plain list.
+  list.removeAttribute('role');
   if (!CHANGES.length) {
     list.innerHTML = `<li class="empty">${REPORT.complete
       ? 'No added, removed, changed, ambiguous or uncomparable placements.'
@@ -334,12 +337,17 @@ function renderList() {
   }
   const items = visibleItems();
   if (!items.length) { list.innerHTML = '<li class="empty">No changes match the search and filters.</li>'; return; }
+  list.setAttribute('role', 'listbox');
   list.innerHTML = items.slice(0, LIST_LIMIT).map(item => `
-    <li data-index="${CHANGES.indexOf(item)}" data-status="${item.status}" class="${item === selected ? 'selected' : ''}">
+    <li role="option" tabindex="-1" aria-selected="${item === selected}" data-index="${CHANGES.indexOf(item)}" data-status="${item.status}" class="${item === selected ? 'selected' : ''}">
       <span class="swatch" style="background:var(--${item.status})" title="${item.status}"></span>
       <span class="path">${escapeHtml(item.path)}</span>
       <span class="aspects">${escapeHtml(aspectsOf(item))}</span></li>`).join('')
-    + (items.length > LIST_LIMIT ? `<li class="more">${items.length - LIST_LIMIT} more; refine the search to see them.</li>` : '');
+    + (items.length > LIST_LIMIT ? `<li class="more" role="option" aria-disabled="true">${items.length - LIST_LIMIT} more; refine the search to see them.</li>` : '');
+  // One row is in the tab order: the selected one, or the first.
+  const row = list.querySelector('li.selected') || list.querySelector('li[data-index]');
+  row.tabIndex = 0;
+  if (focused) row.focus({preventScroll: true});
 }
 
 // --- Details -------------------------------------------------------------------
@@ -430,6 +438,25 @@ function selectItem(item, {frame = true, scroll = false} = {}) {
 document.getElementById('changeList').addEventListener('click', event => {
   const row = event.target.closest('li[data-index]');
   if (row) selectItem(CHANGES[+row.dataset.index]);
+});
+// Arrow keys move through the list; Enter or Space selects, as a click does.
+document.getElementById('changeList').addEventListener('keydown', event => {
+  const row = event.target.closest('li[data-index]');
+  if (!row) return;
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault();
+    selectItem(CHANGES[+row.dataset.index]);
+    return;
+  }
+  const next = {ArrowDown: row.nextElementSibling, ArrowUp: row.previousElementSibling,
+    Home: event.currentTarget.firstElementChild,
+    End: [...event.currentTarget.querySelectorAll('li[data-index]')].pop()}[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  if (!next || next.dataset.index === undefined) return;
+  row.tabIndex = -1;
+  next.tabIndex = 0;
+  next.focus();
 });
 document.getElementById('statusFilters').addEventListener('change', event => {
   filters[event.target.dataset.status] = event.target.checked;

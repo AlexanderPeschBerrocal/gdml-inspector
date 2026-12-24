@@ -221,6 +221,9 @@ def test_keyboard_navigation_moves_focus_and_toggles_visibility(opened):
     assert focused_path == "world/pixel_a"
     page.keyboard.press("Enter")
     pixel_a_id = page.evaluate("SCENE.objects.find(o => o.path === 'world/pixel_a').id")
+    assert page.evaluate("selectedPath") == "world/pixel_a"
+    assert page.evaluate(f"objectVisible[{pixel_a_id}]") == 1
+    page.keyboard.press("Space")
     assert page.evaluate(f"objectVisible[{pixel_a_id}]") == 0
 
 

@@ -106,6 +106,13 @@ process.
   A part of 0.3 mm at 14 m showed patches of what is behind it. Selection and
   translucent views also use a more precise depth buffer, which matters for thin
   gaps in large detectors (#172).
+- The viewers work without a mouse. On a touch screen, one finger rotates and two
+  fingers pan and zoom. With the 3D view focused, the arrow keys rotate, Shift and
+  arrow keys pan, and `+` and `-` zoom. The change list of a comparison can be used
+  with the keyboard, and all controls have names for screen readers (#132).
+- In the hierarchy, Enter now selects a row. Use Space to show or hide it (#132).
+- **Hide panel** gives the 3D view the whole window, and the panel is narrower in
+  small windows (#132).
 - Volumes, solids and materials may have names such as `constructor` or
   `__proto__`. The lazy viewer stayed empty for such a volume, and a material
   called `__proto__` was missing from the material list (#131).
