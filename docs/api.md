@@ -22,7 +22,8 @@ for diagnostic in geometry.diagnostics:
     print(diagnostic.code, diagnostic.message)
 ```
 
-`Geometry.load(gdml: Path, ...)` accepts these keyword arguments:
+`Geometry.load(gdml, ...)` takes the file as a string or path object and these
+keyword arguments:
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
@@ -30,8 +31,8 @@ for diagnostic in geometry.diagnostics:
 | `quality` | `"medium"` | `fast`, `medium`, `high` curve tessellation |
 | `include_containers` | `False` | Include container geometry |
 | `include_world` | `False` | Include the world volume. A world without any daughters is always included |
-| `max_objects` | `100_000` | Whole-placement cap |
-| `max_vertices` | `5_000_000` | Whole-object vertex cap |
+| `max_objects` | `100_000` | Whole-placement cap, 0 or more |
+| `max_vertices` | `5_000_000` | Whole-object vertex cap, 0 or more |
 
 `backend="pyg4ometry"` raises `ModuleNotFoundError` when it is not installed.
 
@@ -48,6 +49,10 @@ All lengths are normalized to **millimetres**, including local mesh vertices,
 placement translations, world triangles and bounds. `matrix` is a row-major 4×4
 world transform with translation at `matrix[row][3]`. `world_triangles()` applies
 it to the placement's shared local-space mesh. It does not mutate that mesh.
+
+Without any placement, for example when nothing could be meshed, `bounds` is a
+placeholder of -1 to 1 mm on each axis. Check that `geometry.placements` is not
+empty before using it.
 
 `path` identifies a physical placement; `semantic_path` strips regenerated
 Geant4 address suffixes. `volume` identifies a logical volume, `solid` a GDML
@@ -79,7 +84,8 @@ The API uses ordinary exceptions rather than a custom hierarchy:
 
 - `FileNotFoundError` / `OSError` for file access failures.
 - `xml.etree.ElementTree.ParseError` for malformed XML.
-- `ValueError` for invalid structures/references, cycles or excessive nesting.
+- `ValueError` for an unknown `backend` or `quality` or a negative limit, and for
+  invalid structures/references, cycles or excessive nesting.
 - `ModuleNotFoundError` for a missing explicitly requested pyg4ometry backend.
 
 Backend failures can also propagate; diagnostic fallback does not make every

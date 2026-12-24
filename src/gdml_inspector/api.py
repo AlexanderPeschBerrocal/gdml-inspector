@@ -41,7 +41,8 @@ result.
 
 Error behaviour
 -----------------
-:meth:`Geometry.load` raises ``ValueError`` for malformed GDML structure
+:meth:`Geometry.load` raises ``ValueError`` for an unknown ``backend`` or
+``quality``, a negative limit and malformed GDML structure
 (missing ``<solids>``/``<structure>``, a cyclic volume/assembly reference,
 or nesting beyond 256 levels -- unchanged from ``geometry.py``'s existing
 ``parse()``/``traverse()``/``place_physvols()``). A missing file raises the
@@ -59,6 +60,7 @@ documented in CHANGELOG.md along with migration guidance.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -98,14 +100,14 @@ class Geometry:
     placements: tuple[Placement, ...]
     solids: dict[str, Mesh]
     diagnostics: tuple[base.Diagnostic, ...]
-    bounds: Bounds
+    bounds: Bounds  # -1 to 1 mm on each axis if there are no placements
     source: Path
     backend: str
 
     @classmethod
     def load(
         cls,
-        gdml: Path,
+        gdml: str | os.PathLike[str],
         *,
         backend: str = "python",
         quality: str = "medium",
@@ -124,7 +126,26 @@ class Geometry:
         ``RuntimeError`` instead); ``backend="python"`` never imports
         pyg4ometry at all. Unlike the CLI modes, nothing is printed to
         stdout -- this is a library call.
+
+        ``ValueError`` is raised for an unknown backend or quality and for a
+        negative limit, before the file is opened.
         """
+        for name, value, choices in (
+            ("backend", backend, base.BACKENDS),
+            ("quality", quality, tuple(base.QUALITY_SEGMENTS)),
+        ):
+            if value not in choices:
+                raise ValueError(
+                    f"{name} must be one of {', '.join(map(repr, choices))}, "
+                    f"not {value!r}."
+                )
+        for name, limit in (
+            ("max_objects", max_objects),
+            ("max_vertices", max_vertices),
+        ):
+            if limit < 0:
+                raise ValueError(f"{name} must not be negative, got {limit}.")
+        path = Path(gdml)
         builder_cls: type[ApiGDMLSceneBuilder] | type[ApiPyg4ometrySceneBuilder] = (
             ApiGDMLSceneBuilder
         )
@@ -134,7 +155,7 @@ class Geometry:
             builder_cls = ApiPyg4ometrySceneBuilder
 
         builder = builder_cls(
-            gdml,
+            path,
             quality=quality,
             include_containers=include_containers,
             include_world=include_world,
@@ -163,7 +184,7 @@ class Geometry:
                 (bbox_min[0], bbox_min[1], bbox_min[2]),
                 (bbox_max[0], bbox_max[1], bbox_max[2]),
             ),
-            source=gdml,
+            source=path,
             backend=builder.backend_name,
         )
 
