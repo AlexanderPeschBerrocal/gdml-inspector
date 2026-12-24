@@ -19,14 +19,16 @@ jobs:
         run: |
           echo "::error::Start this workflow on a version tag, not on ${GITHUB_REF}."
           exit 1
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Install the project uv version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.6'
-          enable-cache: true
+          # Other runs can write to the cache; a release must not depend on it.
+          enable-cache: false
       - name: Install the locked development environment
         run: uv sync --locked
       - name: Re-validate the release independently of the workflow that pushed it
@@ -78,6 +80,6 @@ jobs:
             echo "NOTES_FLAG=--generate-notes" >> "$GITHUB_ENV"
           fi
       - name: Create the GitHub Release
-        run: gh release create "${GITHUB_REF_NAME}" --repo "${{ github.repository }}" --verify-tag --title "${GITHUB_REF_NAME}" ${{ env.NOTES_FLAG }} dist/*.whl dist/*.tar.gz
+        run: gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${GITHUB_REF_NAME}" "${NOTES_FLAG}" dist/*.whl dist/*.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}
