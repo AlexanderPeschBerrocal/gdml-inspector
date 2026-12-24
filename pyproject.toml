@@ -65,8 +65,9 @@ dev = [
 ]
 
 [tool.uv]
-# Match CI and the documented installation command; upgrades are deliberate.
-required-version = "==0.13.6"
+# A minimum, not an exact version: Dependabot runs its own, newer uv and fails
+# if that is not allowed. CI installs one exact version, set in the workflows.
+required-version = ">=0.13.6"
 # Editable/isolated uv builds use the same backend versions as the build group.
 # Ordinary pip users retain the compatibility ranges in [build-system].
 build-constraint-dependencies = ["setuptools==84.2.1", "wheel==0.48.0"]
