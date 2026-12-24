@@ -31,5 +31,7 @@ jobs:
         # generated on install); the installed distribution's own
         # metadata is the reliable source.
         run: uv run --no-sync python -c "from importlib.metadata import version as v; print('pyg4ometry', v('pyg4ometry'))"
-      - name: Test the pyg4ometry backend
-        run: uv run --no-sync pytest tests/test_pyg4ometry_backend.py -v
+      - name: Test the pyg4ometry backend and compare our solids with its meshes
+        # These tests are skipped without pyg4ometry. Here it is installed, so a
+        # skip means that something is not being tested.
+        run: uv run --no-sync pytest --fail-on-skip -v tests/test_pyg4ometry_backend.py tests/test_solid_orientation.py
