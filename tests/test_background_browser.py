@@ -117,6 +117,7 @@ def test_transparent_capture_keeps_the_same_highlight_in_both_alpha_passes(
 ):
     page = open_scene(watched_page.page, served, request, kind)
     background(page, "#001122")
+    page.uncheck("#shading")  # the highlight colour is checked exactly
     page.check("#materialOpacityOverride")
     set_range(page, "#materialOpacity", 40)
     page.evaluate("applyAppearance()")

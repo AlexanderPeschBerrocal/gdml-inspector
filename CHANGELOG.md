@@ -65,6 +65,12 @@ process.
   constants `e` and `gamma`. Before, such values gave wrong dimensions with an
   error or a warning (#118).
 
+### Viewers
+
+- Surfaces are shaded, so the faces of an opaque solid can be told apart. Untick
+  **Shaded surfaces** for flat material colours; saved views remember the choice.
+  The status colours of a comparison stay flat (#133).
+
 ## [2026.12.0] - 2026-12-23
 
 Since 0.3.0 the lazy viewer has caught up with the single-file viewer, many more

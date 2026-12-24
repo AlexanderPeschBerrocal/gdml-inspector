@@ -103,6 +103,7 @@ standalone data or asynchronously loaded lazy data.
 | `clipping.js` | State, controls, plane/wedge semantics and shader predicate |
 | `appearance.js`, `presentation.js` | Material/placement appearance, background and presets |
 | `oit.js` | Weighted blended transparency targets, passes and compositing |
+| `shading.js` | Surface shading from screen-space face normals |
 | `screenshot.js` | Explicit-size capture and annotations using the viewer's drawing path |
 | `viewstate.js` | Saved-view schema validation, controls and restoration reporting |
 | `common.js` | Schema compatibility and digest helpers |

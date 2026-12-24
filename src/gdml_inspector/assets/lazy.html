@@ -162,6 +162,9 @@ input[type=range] { width: 100%; }
     <label title="Lines of constant pseudorapidity from the origin, in the r-z plane facing the camera"><input id="etaLines" type="checkbox"> η lines</label>
   </div>
   <div class="row">
+    <label title="Darkens faces turned away from a light near the camera"><input id="shading" type="checkbox" checked> Shaded surfaces</label>
+  </div>
+  <div class="row">
     <label><input id="wireframe" type="checkbox"> Wireframe overlay</label>
   </div>
   <div class="row">
@@ -227,6 +230,7 @@ input[type=range] { width: 100%; }
 __CLIPPING_JS__
 __CAMERA_JS__
 __ETA_JS__
+__SHADING_JS__
 __SCREENSHOT_JS__
 __OIT_JS__
 __PICKING_JS__
@@ -692,11 +696,11 @@ function shader(type, source) {
   if (!gl.getShaderParameter(value,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(value));
   return value;
 }
-const vertexShader=shader(gl.VERTEX_SHADER, `
+const vertexShader=shader(gl.VERTEX_SHADER, SHADING_VERTEX_GLSL + `
 attribute vec3 a_pos; attribute vec4 a_color; attribute vec4 a_id; attribute float a_vis; attribute vec4 a_bary; attribute float a_feature;
 uniform mat4 u_mvp; uniform float u_selected; varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary; varying float v_feature;
 void main() {
-  v_bary=a_bary.xyz; v_feature=a_feature; v_vis=a_vis; v_world=a_pos; v_color=a_color; gl_Position=u_mvp*vec4(a_pos,1.0);
+  v_bary=a_bary.xyz; v_feature=a_feature; v_vis=a_vis; v_world=a_pos; v_shade=shadePosition(a_pos); v_color=a_color; gl_Position=u_mvp*vec4(a_pos,1.0);
   // a_id holds objectId+1 as little-endian bytes (0 = no object); u_selected uses the same encoding.
   float encoded=floor(a_id.r*255.0+0.5)+256.0*floor(a_id.g*255.0+0.5)+65536.0*floor(a_id.b*255.0+0.5);
   v_highlight=(u_selected>0.5 && abs(encoded-u_selected)<0.5) ? 1.0 : 0.0;
@@ -707,18 +711,15 @@ void main() {
 // It is part of the fill shader, so clipping, hiding and instancing apply to the
 // lines for free. Needs OES_standard_derivatives (nearly universal in WebGL1).
 const derivativesExt=gl.getExtension('OES_standard_derivatives');
-const fragmentShader=shader(gl.FRAGMENT_SHADER, `
-#ifdef GL_OES_standard_derivatives
-#extension GL_OES_standard_derivatives : enable
-#endif
-` + CLIP_FRAGMENT_PRECISION + `
+const fragmentShader=shader(gl.FRAGMENT_SHADER, SHADING_EXTENSION + CLIP_FRAGMENT_PRECISION + `
 varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary; varying float v_feature;
 uniform float u_opacity; uniform float u_fill; uniform float u_wire; uniform float u_edge_mode; uniform vec4 u_wire_color; uniform vec4 u_highlight_color;
-` + CLIP_GLSL + OIT_GLSL + `
+` + CLIP_GLSL + OIT_GLSL + SHADING_GLSL + `
 void main() {
+  float shade=shadeSurface();
   if (v_vis<0.5) discard;
   if (clipDiscard(v_world)) discard;
-  vec3 rgb=mix(v_color.rgb,u_highlight_color.rgb,u_highlight_color.a*v_highlight);
+  vec3 rgb=mix(v_color.rgb,u_highlight_color.rgb,u_highlight_color.a*v_highlight)*shade;
   float edge=0.0;
 #ifdef GL_OES_standard_derivatives
   if (u_wire>0.5) {
@@ -748,7 +749,7 @@ if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgr
 const locations={
   pos:gl.getAttribLocation(program,'a_pos'), color:gl.getAttribLocation(program,'a_color'), id:gl.getAttribLocation(program,'a_id'), vis:gl.getAttribLocation(program,'a_vis'), bary:gl.getAttribLocation(program,'a_bary'), edge:gl.getAttribLocation(program,'a_feature'),
   fill:gl.getUniformLocation(program,'u_fill'), wire:gl.getUniformLocation(program,'u_wire'), edgeMode:gl.getUniformLocation(program,'u_edge_mode'), wireColor:gl.getUniformLocation(program,'u_wire_color'), highlightColor:gl.getUniformLocation(program,'u_highlight_color'),
-  pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'),
+  pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'), light:gl.getUniformLocation(program,'u_light'), target:gl.getUniformLocation(program,'u_target'),
   selected:gl.getUniformLocation(program,'u_selected'),
   mvp:gl.getUniformLocation(program,'u_mvp'), opacity:gl.getUniformLocation(program,'u_opacity'),
 };
@@ -804,7 +805,7 @@ function setWireUniforms(L, on) {
 const instExt = gl.getExtension('ANGLE_instanced_arrays');
 let forceExpand = false;
 function canInstance() { return Boolean(instExt) && !forceExpand; }
-const instVertexShader = shader(gl.VERTEX_SHADER, `
+const instVertexShader = shader(gl.VERTEX_SHADER, SHADING_VERTEX_GLSL + `
 attribute vec3 a_pos; attribute vec4 a_m0; attribute vec4 a_m1; attribute vec4 a_m2;
 attribute vec4 a_color; attribute vec4 a_id; attribute float a_vis; attribute vec4 a_bary; attribute float a_feature;
 uniform mat4 u_mvp; uniform float u_selected;
@@ -813,7 +814,7 @@ void main() {
   v_bary=a_bary.xyz; v_feature=a_feature;
   vec4 p=vec4(a_pos,1.0);
   vec3 w=vec3(dot(a_m0,p),dot(a_m1,p),dot(a_m2,p));
-  v_vis=a_vis; v_world=w; v_color=a_color; gl_Position=u_mvp*vec4(w,1.0);
+  v_vis=a_vis; v_world=w; v_shade=shadePosition(w); v_color=a_color; gl_Position=u_mvp*vec4(w,1.0);
   float encoded=floor(a_id.r*255.0+0.5)+256.0*floor(a_id.g*255.0+0.5)+65536.0*floor(a_id.b*255.0+0.5);
   v_highlight=(u_selected>0.5 && abs(encoded-u_selected)<0.5) ? 1.0 : 0.0;
 }
@@ -825,7 +826,7 @@ const instLocations={
   m2:gl.getAttribLocation(programInst,'a_m2'), color:gl.getAttribLocation(programInst,'a_color'), id:gl.getAttribLocation(programInst,'a_id'),
   vis:gl.getAttribLocation(programInst,'a_vis'), bary:gl.getAttribLocation(programInst,'a_bary'), edge:gl.getAttribLocation(programInst,'a_feature'),
   fill:gl.getUniformLocation(programInst,'u_fill'), wire:gl.getUniformLocation(programInst,'u_wire'), edgeMode:gl.getUniformLocation(programInst,'u_edge_mode'), wireColor:gl.getUniformLocation(programInst,'u_wire_color'), highlightColor:gl.getUniformLocation(programInst,'u_highlight_color'),
-  pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'),
+  pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'), light:gl.getUniformLocation(programInst,'u_light'), target:gl.getUniformLocation(programInst,'u_target'),
   selected:gl.getUniformLocation(programInst,'u_selected'),
   mvp:gl.getUniformLocation(programInst,'u_mvp'), opacity:gl.getUniformLocation(programInst,'u_opacity'),
 };
@@ -960,7 +961,10 @@ function setOitUniforms(L,pass) {
   gl.uniform1f(L.pass,pass); gl.uniform3fv(L.eye,eye);
   gl.uniform3f(L.dir,direction[0]/length,direction[1]/length,direction[2]/length);
   gl.uniform1f(L.oitScale,radius);
+  gl.uniform3fv(L.target,target);
+  gl.uniform3fv(L.light,shadingOn() ? shadingLight(cameraMvp(),direction) : [0,0,0]);
 }
+function shadingOn() { return Boolean(derivativesExt) && document.getElementById('shading').checked; }
 // Draws every loaded, visible chunk (baked, then instanced) in one pass.
 function drawGeometry(pass,opacity,mvp,drawable) {
   gl.useProgram(program); gl.uniformMatrix4fv(locations.mvp,false,mvp); gl.uniform1f(locations.opacity,opacity);
@@ -1016,7 +1020,7 @@ function render() {
     drawGeometry(0,opacity,mvp,drawable);
   }
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-  gl.useProgram(program); gl.uniform1f(locations.pass,0);
+  gl.useProgram(program); gl.uniform1f(locations.pass,0); gl.uniform3f(locations.light,0,0,0);
   const axesEnabled=document.getElementById('coordinateAxes').checked;
   if (axesEnabled) {
     gl.disable(gl.DEPTH_TEST);
@@ -1078,10 +1082,14 @@ document.getElementById('etaLines').addEventListener('change',requestRender);
 document.getElementById('wireframe').addEventListener('change',requestRender);
 document.getElementById('wireframeMode').addEventListener('change',requestRender);
 document.getElementById('oit').addEventListener('change',requestRender);
+document.getElementById('shading').addEventListener('change',requestRender);
 document.getElementById('darkMode').addEventListener('change',e => { document.body.classList.toggle('light',!e.target.checked); requestRender(); });
 if (!derivativesExt) {
-  const box=document.getElementById('wireframe');
-  box.disabled=true; box.parentElement.title='This browser lacks OES_standard_derivatives, which the wireframe needs.';
+  for (const id of ['wireframe','shading']) {
+    const box=document.getElementById(id);
+    box.checked=false; box.disabled=true;
+    box.parentElement.title='This browser lacks OES_standard_derivatives, which this option needs.';
+  }
 }
 document.getElementById('opacity').addEventListener('input',requestRender);
 document.getElementById('loadAll').onclick=async()=>{ for(const check of document.querySelectorAll('input[data-layer-key]'))check.checked=true; await Promise.all(Object.keys(grouped).flatMap(s=>Object.keys(grouped[s]).map(l=>setLayer(`${s}\x1f${l}`,true)))); };
@@ -1555,6 +1563,7 @@ function captureViewSections() {
       background: presentation.state(),
       fill: presentation.fill(), preset: presentation.preset(),
       oit: document.getElementById('oit').checked,
+      shading: document.getElementById('shading').checked,
       opacity: +document.getElementById('opacity').value,
       axes: document.getElementById('coordinateAxes').checked,
       etaLines: document.getElementById('etaLines').checked,
@@ -1592,6 +1601,7 @@ async function applyViewSections(state, report) {
       if (unavailable) report.warnings.push('Wireframe-only drawing is unavailable; showing filled surfaces.');
     }
     if (d.oit !== undefined) input('oit').checked = d.oit && oit.supported;
+    if (d.shading !== undefined) { input('shading').checked = d.shading && Boolean(derivativesExt); fire('shading', 'change'); }
     if (d.opacity !== undefined) { input('opacity').value = d.opacity; fire('opacity', 'input'); }
     if (d.axes !== undefined) { input('coordinateAxes').checked = d.axes; fire('coordinateAxes', 'change'); }
     if (d.etaLines !== undefined) { input('etaLines').checked = d.etaLines; fire('etaLines', 'change'); }
