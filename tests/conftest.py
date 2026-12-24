@@ -21,6 +21,35 @@ collect_ignore_glob = (
 )
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--fail-on-skip",
+        action="store_true",
+        help="Fail the run when a test or module is skipped, for CI jobs that "
+        "install what those tests need.",
+    )
+
+
+def _unwanted_skips(config):
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+    if not config.getoption("--fail-on-skip") or reporter is None:
+        return []
+    return reporter.stats.get("skipped", [])
+
+
+def pytest_sessionfinish(session):
+    if _unwanted_skips(session.config):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter, config):
+    for report in _unwanted_skips(config):
+        reason = report.longrepr[2] if report.longrepr else ""
+        terminalreporter.write_line(
+            f"FAILED because of --fail-on-skip: {report.nodeid}: {reason}", red=True
+        )
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item, call):
     outcome = yield

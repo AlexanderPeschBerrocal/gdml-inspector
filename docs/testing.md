@@ -97,18 +97,17 @@ does not install the optional backend. Type checking is not full schema validati
 
 ```bash
 uv sync --locked --extra pyg4ometry
-uv run --no-sync pytest tests/test_pyg4ometry_backend.py
+uv run --no-sync pytest --fail-on-skip tests/test_pyg4ometry_backend.py tests/test_solid_orientation.py
 ```
 
-The dedicated CI job tests this file on Ubuntu using the development interpreter
-and records the installed backend version. It checks backend identity, box bounds,
-a Boolean subtraction whose volume agrees with the Python mesher's, the mesh
-resolution, Booleans with a transformed first operand, reader
-failures caused by dangling references, and both HTML CLI entry points. The
-comparison of primitive meshes with pyg4ometry's is in
-`tests/test_solid_orientation.py`, which no CI job runs with pyg4ometry installed
-([#134](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/134)); run
-it locally after changing a mesher. Base tests separately cover missing-backend errors and diagnostic
+The dedicated CI job runs these files on Ubuntu using the development
+interpreter and records the installed backend version. `--fail-on-skip` makes a
+skipped test an error, so missing coverage is noticed. The first file checks
+backend identity, box bounds, a Boolean subtraction whose volume agrees with the
+Python mesher's, the mesh resolution, Booleans with a transformed first operand,
+reader failures caused by dangling references, and both HTML CLI entry points.
+The second compares the volumes and bounds of our primitive meshes with
+pyg4ometry's. Base tests separately cover missing-backend errors and diagnostic
 shape without requiring pyg4ometry. No cross-platform/backend-wide certification
 is implied.
 
@@ -172,7 +171,7 @@ largely unexercised in that run. Generate a fresh report for today's code.
 | --- | --- | --- |
 | `ci.yml` | PR, push to `main`, manual | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and build jobs; the build job checks the wheel and runs the non-browser suite from the unpacked sdist |
 | `mypy.yml` | PR, push to `main`, manual | Package and script type checks |
-| `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests |
+| `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests, comparison of primitive meshes |
 | `release.yml` | Manual dispatch | Prepare and push an explicitly requested release commit/tag |
 | `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate, build, smoke-test and publish GitHub Release artifacts |
 
