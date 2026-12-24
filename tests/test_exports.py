@@ -5,7 +5,7 @@ import json
 import pytest
 
 from gdml_inspector import cli
-from gdml_inspector._assets import embed_json
+from gdml_inspector._assets import embed_json, embed_script
 
 
 def test_single_file_export_from_different_working_directory(
@@ -59,3 +59,12 @@ def test_embedded_json_has_no_markup_and_keeps_its_value():
     text = embed_json(value)
     assert "<" not in text and "\u2028" not in text
     assert json.loads(text) == value
+
+
+def test_embedded_script_keeps_proto_as_an_ordinary_key():
+    assert embed_script({"__proto__": {"__proto__": 1}, "a": "__proto__"}) == (
+        '{["__proto__"]:{["__proto__"]:1},"a":"__proto__"}'
+    )
+    # The same characters inside a string or a longer key stay as they are.
+    for value in ({'x"__proto__': 1}, ['"__proto__":'], ["</script>"]):
+        assert embed_script(value) == embed_json(value)

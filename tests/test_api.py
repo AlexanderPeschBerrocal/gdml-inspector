@@ -131,3 +131,53 @@ def test_importing_api_does_not_require_pyg4ometry_streamlit_or_plotly():
         "sys.exit(1 if bad else 0)"
     )
     assert subprocess.run([sys.executable, "-I", "-c", code]).returncode == 0
+
+
+@pytest.mark.parametrize("convert", [str, lambda path: path])
+def test_the_file_can_be_a_string_or_a_path(single_volume, convert):
+    path = single_volume()
+    geometry = api.Geometry.load(convert(path), backend="python")
+    assert geometry.source == path
+    assert isinstance(geometry.source, type(path))
+    assert len(geometry.placements) == 1
+
+
+def test_any_path_like_object_names_the_file(single_volume):
+    path = single_volume()
+
+    class Named:
+        def __fspath__(self):
+            return str(path)
+
+    assert api.Geometry.load(Named(), backend="python").source == path
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        (
+            {"backend": "foo"},
+            "backend must be one of 'python', 'pyg4ometry', 'auto', not 'foo'",
+        ),
+        ({"backend": None}, "backend must be one of .* not None"),
+        (
+            {"quality": "ultra"},
+            "quality must be one of 'fast', 'medium', 'high', not 'ultra'",
+        ),
+        ({"max_objects": -1}, "max_objects must not be negative, got -1"),
+        ({"max_vertices": -5}, "max_vertices must not be negative, got -5"),
+    ],
+)
+def test_wrong_options_are_rejected_before_the_file_is_read(tmp_path, options, message):
+    with pytest.raises(ValueError, match=message):
+        api.Geometry.load(tmp_path / "absent.gdml", **options)
+
+
+@pytest.mark.parametrize("option", ["max_objects", "max_vertices"])
+def test_a_limit_of_zero_gives_no_placements_and_placeholder_bounds(
+    single_volume, option
+):
+    geometry = api.Geometry.load(single_volume(), **{option: 0})
+    assert geometry.placements == ()
+    assert [d.code for d in geometry.diagnostics] == ["limit-reached"]
+    assert geometry.bounds == api.Bounds((-1, -1, -1), (1, 1, 1))

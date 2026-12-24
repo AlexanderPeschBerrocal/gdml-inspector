@@ -54,6 +54,21 @@ process.
 
 ## [Unreleased]
 
+### Check before upgrading
+
+- `Geometry.load()` raises `ValueError` for an unknown `quality`, which was a
+  `KeyError`, and for an unknown `backend` or a negative `max_objects` or
+  `max_vertices`, which it accepted before (#128):
+
+  ```python
+  Geometry.load(path, backend="foo")  # before: used the Python backend
+  Geometry.load(path, backend="python")  # now: name the backend you want
+  ```
+
+### Python API
+
+- `Geometry.load()` accepts the file name as a string (#128).
+
 ### GDML support
 
 - A file that holds only a world volume, such as a single part, is now drawn. It
@@ -76,6 +91,12 @@ process.
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only files in the
   input directory are opened (#119).
 
+### Comparing geometries
+
+- When the solid or material of repeated, same-named placements changes, `--diff`
+  and `--compare` report each copy that stayed in place as changed. They were
+  ambiguous before (#129).
+
 ### Viewers
 
 - Surfaces are shaded, so the faces of an opaque solid can be told apart. Untick
@@ -92,6 +113,9 @@ process.
 - In the hierarchy, Enter now selects a row. Use Space to show or hide it (#132).
 - **Hide panel** gives the 3D view the whole window, and the panel is narrower in
   small windows (#132).
+- Volumes, solids and materials may have names such as `constructor` or
+  `__proto__`. The lazy viewer stayed empty for such a volume, and a material
+  called `__proto__` was missing from the material list (#131).
 
 ## [2026.12.0] - 2026-12-23
 

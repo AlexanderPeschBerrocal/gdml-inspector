@@ -18,7 +18,7 @@ function overlaySplitPath(path) {
 }
 
 function overlaySum(x, y) {
-  const out = {...(x || {})};
+  const out = Object.assign(Object.create(null), x);
   for (const [key, value] of Object.entries(y || {})) out[key] = (out[key] || 0) + value;
   return out;
 }
@@ -96,7 +96,7 @@ function overlayMeta(a, b, labels) {
 // `a` and `b` are {scene, hierarchy, solids} as embedded for the panes;
 // `labels` are the page's display names. Returns the same shape.
 function buildOverlay(a, b, labels) {
-  const solids = {...a.solids};
+  const solids = Object.assign(Object.create(null), a.solids);
   const renames = new Map();
   for (const [name, info] of Object.entries(b.solids)) {
     if (!(name in solids)) solids[name] = info;

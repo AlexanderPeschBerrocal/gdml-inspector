@@ -88,7 +88,8 @@ function buildFilterPanel(root, {materials, solidTypes, onChange}) {
     <button id="resetFilters" type="button">Reset all filters</button>`;
   const $ = id => root.querySelector('#' + id);
   const materialNames = materials.map(m => m.name);
-  const enabled = Object.fromEntries(materialNames.map(name => [name, true]));
+  const enabled = Object.create(null); // no inherited names such as "constructor"
+  for (const name of materialNames) enabled[name] = true;
   $('solidType').innerHTML = `<option value="">All solid types</option>`
     + solidTypes.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
 

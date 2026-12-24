@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     pass
 
 from . import __version__
-from ._assets import embed_json, read_asset, render_template, write_page
+from ._assets import embed_script, read_asset, render_template, write_page
 from .geometry import (
     BACKEND_HELP,
     BACKENDS,
@@ -78,10 +78,10 @@ def render_html(
 ) -> str:
     return render_viewer(
         Path(scene["meta"]["source"]).name,
-        embed_json(scene),
-        embed_json(hierarchy),
-        embed_json(solids),
-        embed_json(view_state),
+        embed_script(scene),
+        embed_script(hierarchy),
+        embed_script(solids),
+        embed_script(view_state),
     )
 
 

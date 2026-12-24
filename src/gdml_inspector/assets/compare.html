@@ -229,7 +229,7 @@ function alignClipping() {
 // --- Status colours in the panes -----------------------------------------
 function paneColors(key) {
   if (!highlightChanges.checked) return null;
-  const colors = {};
+  const colors = Object.create(null);
   for (const item of CHANGES) {
     for (const path of key === 'a' ? item.pathsA : item.pathsB) colors[path] = STATUS_RGBA[item.status];
   }
@@ -248,7 +248,7 @@ function overlayColors() {
   if (!showB.checked) hidden = hidden.concat(PATHS_B.map(p => overlayPath('B', p)));
   else if (showA.checked) hidden = hidden.concat(UNCHANGED_B.map(p => overlayPath('B', p)));
   if (!highlightChanges.checked) return {colors: {}, others: null, hideOthers: false, hidden};
-  const colors = {};
+  const colors = Object.create(null);
   for (const item of CHANGES) {
     for (const path of item.pathsA) {
       colors[overlayPath('A', path)] = item.status === 'changed' ? CHANGED_BEFORE_RGBA : STATUS_RGBA[item.status];

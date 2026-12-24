@@ -24,6 +24,17 @@ def embed_json(value: object) -> str:
     return json.dumps(value, separators=(",", ":")).replace("<", "\\u003c")
 
 
+def embed_script(value: object) -> str:
+    """A JavaScript expression for a value, safe inside a <script> element.
+    JSON is one, except that ``"__proto__": x`` in an object literal sets the
+    prototype instead of a property; the computed key ``["__proto__"]`` does
+    not. A quote inside a JSON string is escaped, so only real keys match."""
+    text = embed_json(value)
+    if '"__proto__":' not in text:
+        return text
+    return re.sub(r'(?<!\\)"__proto__":', '["__proto__"]:', text)
+
+
 def render_template(name: str, tokens: dict[str, str]) -> str:
     """Fill ``__TOKEN__`` placeholders in a packaged HTML template in ONE pass,
     so text inserted for one token (GDML-derived JSON can contain anything,

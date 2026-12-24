@@ -22,9 +22,12 @@ function createHierarchyTree(root, options) {
     nodes, worldPath, selected, onSelect, actions = [], checkbox = null,
     labelExtra = () => '', searchExtra = () => '', decorateRow = () => {}, afterRefresh = () => {},
   } = options;
-  const nodeByPath = Object.fromEntries(nodes.map(n => [n.path, n]));
-  const childrenByPath = {};
+  // Keyed by names from the GDML: without a prototype, "constructor" or
+  // "__proto__" is an ordinary key.
+  const nodeByPath = Object.create(null);
+  const childrenByPath = Object.create(null);
   for (const node of nodes) {
+    nodeByPath[node.path] = node;
     if (node.parentPath !== null) (childrenByPath[node.parentPath] ||= []).push(node.path);
   }
   const rootPaths = Array.isArray(worldPath) ? worldPath : [worldPath];
