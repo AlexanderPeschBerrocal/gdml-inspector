@@ -85,7 +85,9 @@ Coordinate these pins when changing tools:
 
 - Explicit tool versions in `pyproject.toml` and the lockfile.
 - Setuptools/wheel in both the build group and build constraints.
-- uv in `tool.uv.required-version`, workflows and documented installation.
+- uv in the workflows and documented installation. `tool.uv.required-version` is
+  only the minimum: Dependabot uses its own, newer uv. Raise it when the lockfile or
+  the configuration needs a newer version.
 - Python in `.python-version`, the CI matrix and development instructions.
 
 Run checks appropriate to the affected tooling. Build with `--no-isolation` inside
