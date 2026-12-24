@@ -346,3 +346,29 @@ def test_picking_is_correct_at_high_device_pixel_ratio(viewer_path, browser):
     assert page.evaluate("selectedPath") == "world/front"
     assert errors == []
     context.close()
+
+
+def test_a_row_shows_the_volume_name_only_when_it_differs(opened):
+    page, _errors = opened
+    names = page.evaluate("Object.fromEntries(HIERARCHY.map(n => [n.path, n]))")
+    seen = set()
+    for row in page.query_selector_all("#hierarchyTree .tree-row"):
+        node = names[row.get_attribute("data-path")]
+        text = row.query_selector(".tree-label").text_content()
+        differs = node["semanticVolume"] != node["name"]
+        assert text.startswith(node["name"])
+        assert (f"({node['semanticVolume']})" in text) is differs
+        seen.add(differs)
+    assert seen == {True, False}
+
+
+def test_arrow_up_moves_to_the_row_above(opened):
+    page, _errors = opened
+    page.query_selector('[data-path="world"]').click()
+    visited = []
+    for key in ["ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp", "ArrowUp"]:
+        page.keyboard.press(key)
+        visited.append(page.evaluate("document.activeElement.dataset.path"))
+    first, second = visited[:2]
+    assert len({"world", first, second}) == 3
+    assert visited[2:] == [first, "world", "world"]  # and stays on the first row

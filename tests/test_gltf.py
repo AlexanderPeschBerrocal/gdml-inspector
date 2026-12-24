@@ -74,6 +74,8 @@ def assert_structurally_valid(document, binary_length):
         assert "min" in accessor and len(accessor["min"]) == 3
         assert "max" in accessor and len(accessor["max"]) == 3
         view = document["bufferViews"][accessor["bufferView"]]
+        # Three floats of four bytes each per vertex, and nothing left over.
+        assert accessor["count"] * 12 == view["byteLength"]
         assert view["byteOffset"] + view["byteLength"] <= binary_length
     for view in document["bufferViews"]:
         buffer = document["buffers"][view["buffer"]]
@@ -99,6 +101,9 @@ def test_glb_header_and_structure_are_valid(example_gdml, tmp_path):
     document, bin_bytes = decode_glb(path)
     assert document == gltf_json
     assert bin_bytes == binary_data
+    # The first buffer of a GLB is its BIN chunk only while it has no uri.
+    (buffer,) = document["buffers"]
+    assert set(buffer) == {"byteLength"}
     assert_structurally_valid(document, len(bin_bytes))
 
 

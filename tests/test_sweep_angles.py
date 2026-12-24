@@ -10,7 +10,7 @@ import pytest
 
 from gdml_inspector import geometry
 
-from .helpers import assert_closed_edges, scene_builder
+from .helpers import assert_closed_edges, bounds, scene_builder, vertices
 
 PLANES = '<zplane rmin="2" rmax="10" z="-10"/><zplane rmin="2" rmax="10" z="10"/>'
 SOLIDS = {
@@ -85,6 +85,8 @@ def test_a_negative_sweep_is_drawn_with_a_warning(build, kind):
     assert_closed(triangles)
     same, _ = build(SOLIDS[kind].format(phi(-60, 90)))
     assert volume(triangles) == pytest.approx(volume(same))
+    # Also in the same place: from -60 to 30 degrees.
+    assert bounds(vertices(triangles)) == pytest.approx(bounds(vertices(same)))
     ((code, severity, message),) = problems
     assert (code, severity) == ("invalid-solid", "warning")
     assert "Geant4 cannot load this solid" in message

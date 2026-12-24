@@ -295,3 +295,73 @@ def test_matrix_index_and_angle_quantity(write_gdml):
     meta = scene_builder(path).build()["meta"]
     assert meta["bbox"] == pytest.approx([-2, -1, -3, 2, 1, 3])
     assert [d["identifier"] for d in meta["diagnostics"]] == ["bad"]
+
+
+@pytest.mark.parametrize(
+    "division, reason",
+    [
+        ('axis="kXAxis" number="4" width="250"', None),
+        ('axis="kXAxis" number="3" width="250" offset="250"', None),
+        ('axis="kXAxis" number="5" width="250"', "division exceeds mother"),
+        (
+            'axis="kXAxis" number="4" width="250" offset="1"',
+            "division exceeds mother",
+        ),
+        (
+            'axis="kXAxis" number="3" width="250" offset="-1"',
+            "division exceeds mother",
+        ),
+        (
+            'axis="kXAxis" number="2" offset="1000"',
+            "expected positive width and mother extent",
+        ),
+        (
+            'axis="kXAxis" number="2" offset="1200"',
+            "expected positive width and mother extent",
+        ),
+    ],
+)
+def test_divisions_must_fit_into_the_mother(write_gdml, division, reason):
+    path = fixture(
+        write_gdml,
+        f'<divisionvol {division} unit="mm"><volumeref ref="layer"/></divisionvol>',
+    )
+    builder = scene_builder(path)
+    meta = builder.build()["meta"]
+    if reason is None:
+        assert meta["warnings"] == []
+        assert meta["objects"] in (3, 4)
+    else:
+        assert any(reason in warning for warning in meta["warnings"])
+        assert builder.completeness()["unexpandedConstructs"] == {"divisionvol": 1}
+
+
+@pytest.mark.parametrize("width, resized", [(250, False), (500, True)])
+def test_slices_of_a_resized_daughter_are_not_drawn_wrongly(write_gdml, width, resized):
+    """The daughter is itself divided, so its slices fit only its own size."""
+    if resized:
+        outer = (
+            f'<divisionvol axis="kXAxis" width="{width}" number="2" unit="mm">'
+            '<volumeref ref="layer"/></divisionvol>'
+        )
+    else:
+        outer = replica("x", width)
+    path = write_gdml(
+        solids=BOX + '<box name="thin" x="250" y="1000" z="250"/>',
+        structure=f"""
+<volume name="slab"><materialref ref="G4_Si"/><solidref ref="thin"/></volume>
+<volume name="layer"><materialref ref="G4_Si"/><solidref ref="slice"/>
+  {replica("z", 250).replace("layer", "slab")}</volume>
+<volume name="world"><solidref ref="world_box"/>{outer}</volume>""",
+    )
+    builder = scene_builder(path)
+    meta = builder.build()["meta"]
+    unexpanded = builder.completeness()["unexpandedConstructs"]
+    if resized:
+        assert unexpanded == {"divisionvol": 1}
+        assert any(
+            "nested division of a resized daughter" in w for w in meta["warnings"]
+        )
+    else:
+        assert unexpanded == {}
+        assert meta["objects"] == 16

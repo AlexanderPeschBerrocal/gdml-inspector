@@ -2,6 +2,8 @@
 
 import http.client
 import stat
+import threading
+import webbrowser
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -154,3 +156,47 @@ def test_every_file_of_a_lazy_export_is_reachable(example_gdml, served, tmp_path
     for path in files:
         url = "/" + quote(str(path.relative_to(tmp_path)))
         assert get(base, url) == (200, path.read_bytes())
+
+
+@pytest.mark.parametrize("browser", ["opens", "fails", "not wanted"])
+def test_serve_file_serves_until_it_is_stopped(export, monkeypatch, capsys, browser):
+    started, opened = [], []
+    ready = threading.Event()
+
+    def create(*args):
+        started.append(create_server(*args))
+        ready.set()
+        return started[0]
+
+    def open_browser(url):
+        opened.append(url)
+        if browser == "fails":
+            raise webbrowser.Error("no browser here")
+        return True
+
+    create_server = server.create_server
+    monkeypatch.setattr(server, "create_server", create)
+    monkeypatch.setattr(server.webbrowser, "open", open_browser)
+    thread = threading.Thread(
+        target=server.serve_file,
+        args=(export, 0),
+        kwargs={
+            "assets": ["my view.assets"],
+            "open_browser": browser != "not wanted",
+        },
+        daemon=True,
+    )
+    thread.start()
+    assert ready.wait(10)
+    base = f"http://127.0.0.1:{started[0].server_port}"
+    try:
+        assert get(base, "/my%20view.html") == (200, b"page")
+        assert get(base, "/my%20view.assets/a.bin") == (200, b"chunk")
+        assert get(base, "/secret.txt")[0] == 404
+    finally:
+        started[0].shutdown()
+        thread.join(10)
+    assert not thread.is_alive()
+    assert started[0].socket.fileno() == -1  # closed
+    assert capsys.readouterr().out == f"Serving {base}/my%20view.html\n"
+    assert opened == ([] if browser == "not wanted" else [f"{base}/my%20view.html"])

@@ -3,6 +3,7 @@
 import pytest
 
 from gdml_inspector import _assets, cli
+from gdml_inspector.geometry import MAX_NESTING_DEPTH
 
 from .helpers import lazy_builder, scene_builder
 
@@ -186,3 +187,65 @@ def test_page_too_large_for_a_browser_warns(
     err = capsys.readouterr().err
     assert "page.html is too large for a browser" in err
     assert ("--lazy" in err) == (mode == "standalone")
+
+
+def nested(kind, levels):
+    """The world and ``levels`` volumes or assemblies, each in the one before;
+    the last one holds a box."""
+    chain = [
+        '<volume name="v0"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>'
+    ]
+    for i in range(1, levels):
+        body = "" if kind == "assembly" else '<solidref ref="shape"/>'
+        chain.append(
+            f'<{kind} name="v{i}">{body}'
+            f'<physvol name="p"><volumeref ref="v{i - 1}"/></physvol></{kind}>'
+        )
+    return "".join(chain) + (
+        '<volume name="world"><solidref ref="world_box"/>'
+        f'<physvol name="p"><volumeref ref="v{levels - 1}"/></physvol></volume>'
+    )
+
+
+@pytest.mark.parametrize("kind", ["volume", "assembly"])
+def test_the_deepest_supported_nesting_is_drawn(write_gdml, kind):
+    solid = '<box name="shape" x="2" y="4" z="6"/>'
+    path = write_gdml(solids=solid, structure=nested(kind, MAX_NESTING_DEPTH - 1))
+    builder = scene_builder(path)
+    assert builder.build()["meta"]["objects"] == 1
+    assert builder.completeness()["complete"]
+    path = write_gdml(solids=solid, structure=nested(kind, MAX_NESTING_DEPTH))
+    with pytest.raises(ValueError, match="volume nesting exceeds the supported depth"):
+        scene_builder(path).build()
+
+
+def test_the_deepest_supported_boolean_is_meshed(write_gdml):
+    def build(unions):
+        solids = '<box name="b" x="1" y="1" z="1"/><box name="s0" x="1" y="1" z="1"/>'
+        for i in range(1, unions + 1):
+            solids += (
+                f'<union name="s{i}"><first ref="s{i - 1}"/><second ref="b"/></union>'
+            )
+        structure = (
+            f'<volume name="world"><materialref ref="G4_Si"/>'
+            f'<solidref ref="s{unions}"/></volume>'
+        )
+        return scene_builder(write_gdml(solids=solids, structure=structure)).build()
+
+    assert build(MAX_NESTING_DEPTH - 1)["meta"]["objects"] == 1
+    with pytest.raises(ValueError, match="solid nesting exceeds the supported depth"):
+        build(MAX_NESTING_DEPTH)
+
+
+def test_placements_below_the_depth_limit_are_reported_as_unknown(write_gdml):
+    # The budget stops before the depth does, so only the count sees it.
+    path = write_gdml(
+        solids='<box name="shape" x="2" y="4" z="6"/>',
+        structure=nested("volume", MAX_NESTING_DEPTH + 10),
+    )
+    builder = scene_builder(path, max_objects=0, include_containers=True)
+    builder.build()
+    completeness = builder.completeness()
+    assert completeness["knownPlacements"] == MAX_NESTING_DEPTH + 1
+    assert completeness["unexpandedConstructs"] == {"depth": 1}
+    assert not completeness["complete"]
