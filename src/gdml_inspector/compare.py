@@ -31,8 +31,14 @@ from typing import cast
 from . import __version__
 from . import geometry as base
 from ._assets import embed_json, embed_script, read_asset, render_template, write_page
-from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
-from .geometry import BACKEND_HELP, BACKENDS, QUALITY_SEGMENTS
+from ._options import (
+    HelpFormatter,
+    add_geometry_options,
+    add_serve_options,
+    explicit_options,
+    warn_without_partner,
+)
+from .diff import add_tolerance_options, build_report
 from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
 from .server import default_output, serve_file
@@ -152,56 +158,26 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         prog="gdml-inspector --compare",
         description="Show two GDML files side by side in one HTML page, with "
         "an optional camera link between the two viewers.",
+        formatter_class=HelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
-    parser.add_argument("gdml_a", type=Path, metavar="A.gdml")
-    parser.add_argument("gdml_b", type=Path, metavar="B.gdml")
+    parser.add_argument("gdml_a", type=Path, metavar="A.gdml", help="First GDML file")
+    parser.add_argument("gdml_b", type=Path, metavar="B.gdml", help="Second GDML file")
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
-    parser.add_argument(
-        "--backend", choices=BACKENDS, default="python", help=BACKEND_HELP
-    )
-    parser.add_argument("--quality", choices=sorted(QUALITY_SEGMENTS), default="medium")
-    parser.add_argument(
-        "--include-containers",
-        action="store_true",
-        help="Draw container volumes too, except the world",
-    )
-    parser.add_argument(
-        "--include-world", action="store_true", help="Draw the world volume"
-    )
-    parser.add_argument(
-        "--max-objects", type=int, default=100_000, help="Per file, as for a viewer"
-    )
-    parser.add_argument(
-        "--max-vertices", type=int, default=5_000_000, help="Per file, as for a viewer"
-    )
-    parser.add_argument(
-        "--tolerance",
-        type=float,
-        default=DEFAULT_TOLERANCE,
-        help="As for --diff: largest length difference (mm) treated as unchanged",
-    )
-    parser.add_argument("--angle-tolerance", type=float, default=None)
-    parser.add_argument(
-        "--relative-tolerance", type=float, default=DEFAULT_RELATIVE_TOLERANCE
-    )
+    add_geometry_options(parser, per_file=True)
+    add_tolerance_options(parser)
     parser.add_argument(
         "--redact-paths",
         action="store_true",
         help="Omit the absolute source paths from the HTML",
     )
-    parser.add_argument(
-        "--serve",
-        action="store_true",
-        help="Serve the page on localhost after writing it",
-    )
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument(
-        "--no-browser", action="store_true", help="Do not open a browser with --serve"
-    )
-    return parser.parse_args(argv)
+    add_serve_options(parser)
+    args = parser.parse_args(argv)
+    given = explicit_options(parser, argv, args)
+    warn_without_partner(given, [("port", "serve"), ("no_browser", "serve")])
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:

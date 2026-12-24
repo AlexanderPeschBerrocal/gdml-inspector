@@ -23,6 +23,16 @@ from urllib.parse import quote, unquote
 from . import __version__
 from . import geometry as base
 from ._assets import embed_script, read_asset, render_template, write_page
+from ._options import (
+    HelpFormatter,
+    add_geometry_options,
+    add_serve_options,
+    explicit_options,
+    warn,
+    warn_ignored_with,
+    warn_without_partner,
+    whole_number,
+)
 from .feature_edges import feature_edge_masks
 from .grouping import (
     GROUPING_STRATEGIES,
@@ -1051,33 +1061,21 @@ def build_parser() -> argparse.ArgumentParser:
         # is used here since argparse can only show one.
         prog="gdml-inspector-lazy",
         description="Build a lazy-loading, clipping-enabled HTML viewer for GDML geometry.",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        formatter_class=HelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
-    parser.add_argument(
-        "--backend", choices=base.BACKENDS, default="python", help=base.BACKEND_HELP
+    add_geometry_options(
+        parser, quality="fast", max_objects=500_000, max_vertices=500_000_000
     )
-    parser.add_argument(
-        "--quality", choices=sorted(base.QUALITY_SEGMENTS), default="fast"
-    )
-    parser.add_argument(
-        "--include-containers",
-        action="store_true",
-        help="Draw container volumes too, except the world",
-    )
-    parser.add_argument(
-        "--include-world", action="store_true", help="Draw the world volume"
-    )
-    parser.add_argument("--max-objects", type=int, default=500_000)
-    parser.add_argument("--max-vertices", type=int, default=500_000_000)
     parser.add_argument(
         "--chunk-vertices",
-        type=int,
+        type=whole_number(3),
         default=500_000,
+        metavar="N",
         help="Maximum vertices per binary chunk; large layers are split into parts",
     )
     parser.add_argument(
@@ -1122,7 +1120,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--memory-budget",
-        type=int,
+        type=whole_number(0),
         default=512,
         metavar="MIB",
         help="Export memory for chunk geometry still being filled. Past it, "
@@ -1196,42 +1194,54 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="ARCHIVE.zip",
         help="Also write the HTML and its chunks as a deterministic zip archive",
     )
-    parser.add_argument(
-        "--serve", action="store_true", help="Serve the viewer on localhost"
-    )
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument(
-        "--no-browser", action="store_true", help="Do not open a browser with --serve"
-    )
+    add_serve_options(parser)
     return parser
 
 
-def parse_args(argv: Sequence[str]) -> argparse.Namespace:
-    return build_parser().parse_args(argv)
+def parse_args(argv: Sequence[str]) -> tuple[argparse.Namespace, set[str]]:
+    """The options, and which of them were given on the command line."""
+    args = build_parser().parse_args(argv)
+    given = explicit_options(build_parser(), argv, args)
+    warn_without_partner(
+        given,
+        [
+            ("fail_on", "strict"),
+            ("report_format", "report"),
+            ("port", "serve"),
+            ("no_browser", "serve"),
+        ],
+    )
+    if args.reuse_assets:
+        # Nothing is built, so nothing is checked or reported either. The
+        # grouping options are compared with those of the existing export.
+        warn_ignored_with(given, "reuse_assets", ["validate_only", "strict", "report"])
+    else:
+        warn_ignored_with(given, "validate_only", ["serve", "bundle"])
+        for option, strategy in (
+            ("group_depth", "hierarchy"),
+            ("grid_cell", "spatial"),
+        ):
+            if option in given and args.grouping != strategy:
+                flag = "--" + option.replace("_", "-")
+                warn(f"{flag} has no effect without --grouping {strategy}")
+    return args, given
 
 
-class _Unset(list):
-    """Sentinel default. A list, so append-style options (--default-load)
-    can still extend it; empty means "never passed"."""
-
-
-def explicit_options(argv: Sequence[str]) -> set[str]:
-    """The options actually given on the command line (not defaulted), so
-    --reuse-assets can compare only what the user asked for. Parsed a second
-    time with every default replaced by a sentinel, since options carrying
-    their own default ignore argparse's `argument_default`."""
-    parser = build_parser()
-    parser.set_defaults(**dict.fromkeys(vars(parser.parse_args(argv)), _Unset()))
-    return {
-        dest
-        for dest, value in vars(parser.parse_args(argv)).items()
-        if not (isinstance(value, _Unset) and not value)
-    }
+def check_default_load(requested: list[str], manifest: dict) -> None:
+    """Warn about --default-load names that select nothing in this export."""
+    subsystems = sorted({chunk["subsystem"] for chunk in manifest["chunks"]})
+    known = {"all", *(name.lower() for name in subsystems)}
+    for name in requested:
+        if name.lower() not in known:
+            warn(
+                f"--default-load {name}: there is no such subsystem; this export "
+                f"has {', '.join(subsystems) or 'none'}"
+            )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
-    args = parse_args(arguments)
+    args, given = parse_args(arguments)
     if not args.gdml.is_file():
         print(f"GDML file not found: {args.gdml}", file=sys.stderr)
         return 2
@@ -1261,11 +1271,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 4
-        reason = check_reusable(manifest, output, args, explicit_options(arguments))
+        reason = check_reusable(manifest, output, args, given)
         if reason is not None:
             print(reason, file=sys.stderr)
             return 4
         if args.default_load:
+            check_default_load(args.default_load, manifest)
             manifest["defaultLoad"] = list(args.default_load)
         if args.redact_paths:
             redact_manifest(manifest)
@@ -1366,6 +1377,7 @@ def _finish_lazy_export(
         )
     else:
         manifest = write_assets(builder, output, args.default_load)
+        check_default_load(args.default_load, manifest)
         if view_state is not None:
             digest = str(manifest["provenance"]["input"]["sha256"])
             note = stale_warning(view_state, digest)
@@ -1436,10 +1448,12 @@ def _finish_lazy_export(
             return base.STRICT_EXIT_CODE
     if args.validate_only:
         return 0
-    print(
-        "Open through HTTP (use --serve); direct file:// loading cannot fetch chunks."
-    )
-    if args.serve:
+    if not args.serve:
+        print(
+            "Open through HTTP (use --serve); direct file:// loading cannot "
+            "fetch chunks."
+        )
+    else:
         serve_file(
             output,
             args.port,

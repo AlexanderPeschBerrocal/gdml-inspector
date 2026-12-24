@@ -74,6 +74,21 @@ process.
   Geometry.load(path)  # now: the same placements as before
   ```
 
+- Wrong option values stop the export with exit code 2: negative limits and
+  tolerances, `--chunk-vertices` below 3, a `--port` outside 0 to 65535, and a
+  `--gltf --out` name that does not end in `.glb` or `.gltf`, which got a GLB file
+  before (#114).
+- `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
+  it found differences (#114).
+
+### Command line
+
+- Options that have no effect give a warning, such as `--port` without `--serve`,
+  `--fail-on` without `--strict` or a `--default-load` name that does not exist
+  (#114).
+- Every option has a help text, and `--help` shows the defaults in all modes.
+  Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
+
 ### Python API
 
 - `Geometry.load()` accepts the file name as a string (#128).

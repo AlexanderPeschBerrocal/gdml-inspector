@@ -15,12 +15,17 @@ if TYPE_CHECKING:
 
 from . import __version__
 from ._assets import embed_script, read_asset, render_template, write_page
+from ._options import (
+    HelpFormatter,
+    add_geometry_options,
+    add_serve_options,
+    explicit_options,
+    warn_ignored_with,
+    warn_without_partner,
+)
 from .geometry import (
-    BACKEND_HELP,
-    BACKENDS,
     DIAGNOSTIC_CATEGORIES,
     DIAGNOSTIC_SEVERITIES,
-    QUALITY_SEGMENTS,
     STRICT_EXIT_CODE,
     SceneDict,
     SolidInfo,
@@ -123,6 +128,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="gdml-inspector",
         description="GDML Inspector: build a standalone HTML/WebGL geometry viewer.",
+        formatter_class=HelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
@@ -150,23 +156,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
     parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
-    parser.add_argument(
-        "--backend",
-        choices=BACKENDS,
-        default="python",
-        help=BACKEND_HELP,
-    )
-    parser.add_argument("--quality", choices=sorted(QUALITY_SEGMENTS), default="medium")
-    parser.add_argument(
-        "--include-containers",
-        action="store_true",
-        help="Draw container volumes too, except the world",
-    )
-    parser.add_argument(
-        "--include-world", action="store_true", help="Draw the world volume"
-    )
-    parser.add_argument("--max-objects", type=int, default=100_000)
-    parser.add_argument("--max-vertices", type=int, default=5_000_000)
+    add_geometry_options(parser)
     parser.add_argument(
         "--view-state",
         type=Path,
@@ -221,19 +211,24 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     parser.add_argument(
         "--debug-solid",
-        default="",
+        default=None,
         help="Solid name to inspect with --debug-pyg4ometry-mesh.",
     )
-    parser.add_argument(
-        "--serve",
-        action="store_true",
-        help="Serve the HTML on localhost after writing it",
+    add_serve_options(parser)
+    args = parser.parse_args(argv)
+    given = explicit_options(parser, argv, args)
+    warn_without_partner(
+        given,
+        [
+            ("fail_on", "strict"),
+            ("report_format", "report"),
+            ("debug_solid", "debug_pyg4ometry_mesh"),
+            ("port", "serve"),
+            ("no_browser", "serve"),
+        ],
     )
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument(
-        "--no-browser", action="store_true", help="Do not open a browser with --serve"
-    )
-    return parser.parse_args(argv)
+    warn_ignored_with(given, "validate_only", ["serve"])
+    return args
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -242,7 +237,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"GDML file not found: {args.gdml}", file=sys.stderr)
         return 2
     if args.debug_pyg4ometry_mesh:
-        return debug_pyg4ometry_mesh(args.gdml, args.debug_solid or None)
+        return debug_pyg4ometry_mesh(args.gdml, args.debug_solid)
 
     view_state = None
     if args.view_state is not None:

@@ -22,6 +22,7 @@ from typing import Protocol, TypedDict, TypeVar, cast
 
 from . import __version__
 from . import geometry as base
+from ._options import HelpFormatter, tolerance
 from .semantic import (
     Description,
     Placement,
@@ -536,6 +537,33 @@ def print_summary(report: dict[str, object]) -> None:
         print(f"Comparison incomplete: {'; '.join(reasons)} (see the report).")
 
 
+def add_tolerance_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--tolerance",
+        type=tolerance,
+        default=DEFAULT_TOLERANCE,
+        metavar="MM",
+        help="Largest length difference (mm) treated as unchanged; also the "
+        "angle tolerance unless --angle-tolerance is given",
+    )
+    parser.add_argument(
+        "--angle-tolerance",
+        type=tolerance,
+        default=None,
+        metavar="RAD",
+        help="Largest angle difference (rad) treated as unchanged, and the "
+        "largest change of a normalized orientation entry",
+    )
+    parser.add_argument(
+        "--relative-tolerance",
+        type=tolerance,
+        default=DEFAULT_RELATIVE_TOLERANCE,
+        metavar="X",
+        help="Largest relative difference of dimensionless and material "
+        "quantities and of scale treated as unchanged",
+    )
+
+
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="gdml-inspector --diff",
@@ -543,33 +571,14 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
             "Compare two GDML files by their parsed structure and report added, "
             "removed, changed, ambiguous and uncomparable placements."
         ),
+        formatter_class=HelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
-    parser.add_argument("gdml_a", type=Path, metavar="A.gdml")
-    parser.add_argument("gdml_b", type=Path, metavar="B.gdml")
-    parser.add_argument(
-        "--tolerance",
-        type=float,
-        default=DEFAULT_TOLERANCE,
-        help="Largest length difference (mm) treated as unchanged; also the "
-        "angle tolerance unless --angle-tolerance is given",
-    )
-    parser.add_argument(
-        "--angle-tolerance",
-        type=float,
-        default=None,
-        help="Largest angle difference (rad) treated as unchanged, and the "
-        "largest change of a normalized orientation entry",
-    )
-    parser.add_argument(
-        "--relative-tolerance",
-        type=float,
-        default=DEFAULT_RELATIVE_TOLERANCE,
-        help="Largest relative difference of dimensionless and material "
-        "quantities and of scale treated as unchanged",
-    )
+    parser.add_argument("gdml_a", type=Path, metavar="A.gdml", help="First GDML file")
+    parser.add_argument("gdml_b", type=Path, metavar="B.gdml", help="Second GDML file")
+    add_tolerance_options(parser)
     parser.add_argument(
         "--report",
         type=Path,
@@ -581,7 +590,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--backend",
         choices=base.BACKENDS,
-        default="python",
+        default=None,
         help="Ignored; the comparison does not mesh solids",
     )
     parser.add_argument("--max-objects", type=int, default=None, help="Ignored")
