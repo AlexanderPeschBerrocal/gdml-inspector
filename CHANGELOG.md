@@ -91,6 +91,12 @@ process.
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only files in the
   input directory are opened (#119).
 
+### Comparing geometries
+
+- When the solid or material of repeated, same-named placements changes, `--diff`
+  and `--compare` report each copy that stayed in place as changed. They were
+  ambiguous before (#129).
+
 ### Viewers
 
 - Surfaces are shaded, so the faces of an opaque solid can be told apart. Untick

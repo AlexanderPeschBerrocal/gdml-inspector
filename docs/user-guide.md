@@ -355,8 +355,10 @@ Named definitions are inlined and compared by content: renaming a solid, materia
 or position, reordering definitions or composition entries, or writing lengths in
 other units does not create a difference. Matching ignores regenerated Geant4
 address suffixes. Repeated same-named placements pair when their volume, content
-and transform are identical on both sides; others that cannot be told apart are
-reported as ambiguous rather than guessed.
+and transform are identical on both sides, and otherwise when exactly one
+remaining copy of the volume has the same transform on each side, so a changed
+solid or material is reported as a change. Others that cannot be told apart, such
+as several copies that moved, are reported as ambiguous rather than guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
 described, such as a dangling Boolean operand, a material component defined
