@@ -21,6 +21,7 @@ raise rather than silently using identity transforms.
 | `paramvol` | Consecutive `parameters` entries with `box_dimensions` under `parameterised_position_size` |
 | `loop` | Expanded in `solids`, `structure` and `volume`, as in Geant4; see [loops](#loops) |
 | `physvol/file` | Local relative paths, optional `volname`, nested files and named transforms |
+| `<!ENTITY ... SYSTEM "file">` | Local files; see [below](#repeated-placements-and-dependencies) |
 | Constants, variables and numeric expressions | Basic arithmetic, parentheses and Geant4's functions, units (`2*cm`) and constants are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
 | Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
@@ -70,6 +71,13 @@ dependencies appear in `provenance.input.dependencies` with SHA-256 digests.
 Rebuild multi-file exports when dependencies change. The optional backend
 uses the Python mesher for generated solids and falls back to the shared
 reader and mesher for external files.
+
+XML entities can also bring in files: after `<!ENTITY materials SYSTEM
+"materials.xml">`, `&materials;` stands for the contents of that file. The same
+rules apply: the file name is relative to the GDML file that declares it, the file
+must be inside the input directory, and it is listed as a dependency. A file that
+cannot be used gives an `external-file` error and its contents are left out. URLs
+are never opened. Entities declared in an external DTD are not known.
 
 A quantity becomes a scalar in Geant4's internal units, so lengths are in mm,
 angles in radians and energies in MeV. The same holds for units in expressions.

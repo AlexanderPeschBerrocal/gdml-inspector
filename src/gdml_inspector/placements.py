@@ -387,7 +387,13 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         if not path.is_file():
                             raise ValueError("missing file")
                         nested = g.GDMLSceneBuilder(
-                            path, builder.quality, False, False, 0, 0
+                            path,
+                            builder.quality,
+                            False,
+                            False,
+                            0,
+                            0,
+                            input_directory=root.parent,
                         )
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
@@ -395,6 +401,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         # Geant4 shares materials between files, in reading order.
                         materials.update(g.material_names(nested.root))
                         builder.dependencies[path] = g.source_digest(path).split(":")[1]
+                        builder.dependencies.update(nested.dependencies)
                         visit(nested, file_prefix, (*stack, path))
                     file_prefix, nested = loaded[path]
                     if not nested.has_setup and not file.get("volname"):
