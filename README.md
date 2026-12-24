@@ -1,11 +1,11 @@
 <h1 align="center">
-  <img src="docs/assets/logo-wordmark.svg" alt="GDML Inspector" width="480">
+  <img src="https://raw.githubusercontent.com/AlexanderPeschBerrocal/gdml-inspector/main/docs/assets/logo-wordmark.svg" alt="GDML Inspector" width="480">
 </h1>
 
 <p align="center">
   <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/actions/workflows/ci.yml"><img src="https://github.com/AlexanderPeschBerrocal/gdml-inspector/actions/workflows/ci.yml/badge.svg?branch=main" alt="Tests"></a>
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-green" alt="BSD-3-Clause license"></a>
+  <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-green" alt="BSD-3-Clause license"></a>
 </p>
 
 Interactive 3D viewer for Geant4 GDML detector geometries, running offline in
@@ -15,7 +15,7 @@ GDML Inspector turns a GDML file into a WebGL viewer you can explore and share.
 It needs only **Python 3.10+**, with **no runtime dependencies**: ROOT, Geant4
 and a JavaScript build toolchain are not required.
 
-![The bundled example detector with a cutaway and its physical-volume hierarchy](docs/assets/viewer-preview.png)
+![The bundled example detector with a cutaway and its physical-volume hierarchy](https://raw.githubusercontent.com/AlexanderPeschBerrocal/gdml-inspector/main/docs/assets/viewer-preview.png)
 
 *The bundled example, shown with a phi cutaway in the standalone viewer.*
 
@@ -81,24 +81,24 @@ print(len(geometry.placements), geometry.bounds, geometry.diagnostics)
 
 Every export reports what it drew, approximated or left out. The meshes are for
 visual inspection, not authoritative geometry validation; see
-[fidelity and limitations](docs/limitations.md) before relying on a result.
+[fidelity and limitations](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/limitations.md) before relying on a result.
 
 ## Documentation
 
-The [documentation index](docs/README.md) links all guides, including:
+The [documentation index](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/README.md) links all guides, including:
 
-- [User guide](docs/user-guide.md): viewer controls, export options, comparison and sharing.
-- [Fidelity and limitations](docs/limitations.md): supported GDML constructs and caveats.
-- [Python API](docs/api.md): placements, meshes, transforms and diagnostics.
-- [Changelog](CHANGELOG.md) and [roadmap](docs/roadmap/README.md).
+- [User guide](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/user-guide.md): viewer controls, export options, comparison and sharing.
+- [Fidelity and limitations](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/limitations.md): supported GDML constructs and caveats.
+- [Python API](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/api.md): placements, meshes, transforms and diagnostics.
+- [Changelog](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/CHANGELOG.md) and [roadmap](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/roadmap/README.md).
 
 ## Contributing
 
-Bug reports and pull requests are welcome. See [contributing](docs/contributing.md)
+Bug reports and pull requests are welcome. See [contributing](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/contributing.md)
 for the development setup and checks.
 
 ## License and acknowledgements
 
-GDML Inspector is released under the [BSD 3-Clause License](LICENSE).
+GDML Inspector is released under the [BSD 3-Clause License](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/LICENSE).
 
 It originated from COCOA's two GDML viewers and now runs as an independent package.
