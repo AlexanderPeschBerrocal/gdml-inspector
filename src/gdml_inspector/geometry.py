@@ -442,9 +442,60 @@ def orient_outward(tris: list[Triangle]) -> list[Triangle]:
     return tris
 
 
+FULL_TURN = 2 * math.pi
+PHI_SWEPT_SOLIDS = {
+    "tube",
+    "cutTube",
+    "cone",
+    "polycone",
+    "polyhedra",
+    "torus",
+    "sphere",
+}
+
+
 def _positive_sweep(start: float, delta: float) -> tuple[float, float]:
-    """Return an equivalent (start, delta) with delta >= 0."""
-    return (start + delta, -delta) if delta < 0 else (start, delta)
+    """Return an equivalent (start, delta) with 0 <= delta <= a full turn. A turn
+    that is only rounded down, such as 6.28318 rad, becomes a full one."""
+    if delta < 0:
+        start, delta = start + delta, -delta
+    return start, FULL_TURN if delta > FULL_TURN * (1 - 1e-5) else delta
+
+
+def _phi_sweep(attrs: dict[str, str], kind: str) -> tuple[float, float]:
+    start, delta = angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
+    if delta <= 0 and kind in {"polycone", "polyhedra"}:
+        delta = FULL_TURN  # as in Geant4
+    return _positive_sweep(start, delta)
+
+
+def angle_problem(el: ET.Element) -> str | None:
+    """What is unusual about a swept solid's angles and how it is drawn. Angles
+    that are only rounded, such as 6.2832 rad, are fine."""
+    kind, attrs = tag_name(el), el.attrib
+    if kind not in PHI_SWEPT_SOLIDS:
+        return None
+    rejected = "Geant4 cannot load this solid"
+    delta = angle(attrs, "deltaphi", 360)
+    written = f"deltaphi is {math.degrees(delta):g} degrees"
+    if delta > FULL_TURN * 1.001:
+        return f"{written}; drawn as a full turn, as in Geant4"
+    if delta <= 0 and kind in {"polycone", "polyhedra"}:
+        return f"{written}; drawn as a full turn, as in Geant4"
+    if delta < 0:
+        return f"{written}; drawn backwards from startphi, but {rejected}"
+    if kind != "sphere":
+        return None
+    start, delta = angle(attrs, "starttheta"), angle(attrs, "deltatheta", 180)
+    written = (
+        f"theta goes from {math.degrees(start):g} to "
+        f"{math.degrees(start + delta):g} degrees"
+    )
+    if delta < 0 or not 0 <= start <= math.pi * 1.001:
+        return f"{written}; the part between 0 and 180 is drawn, but {rejected}"
+    if start + delta > math.pi * 1.001:
+        return f"{written}; drawn up to 180, as in Geant4"
+    return None
 
 
 def mesh_tube_like(
@@ -462,9 +513,11 @@ def mesh_tube_like(
     if zlen <= 0 or max(rmax0, rmax1) <= 0:
         return []
     start, delta = _positive_sweep(start, delta)
-    frac = min(1.0, delta / (2 * math.pi))
+    if delta == 0:
+        return []
+    frac = delta / FULL_TURN
     n = max(3, int(math.ceil(segments * frac)))
-    full = delta >= 2 * math.pi * 0.999
+    full = delta == FULL_TURN
     phis = [start + delta * i / n for i in range(n + 1)]
     z0, z1 = -zlen / 2.0, zlen / 2.0
 
@@ -581,7 +634,7 @@ def _mesh_revolved_loop(
         ra, rb = loop[k], loop[(k + 1) % len(loop)]
         for i in range(n):
             add_quad(tris, ra[i], ra[i + 1], rb[i + 1], rb[i])
-    if delta < 2 * math.pi * 0.999:
+    if delta < FULL_TURN:
         o, m = outer_rings, inner_rings
         for k in range(len(outer) - 1):
             add_quad(tris, m[k][0], o[k][0], o[k + 1][0], m[k + 1][0])
@@ -604,7 +657,6 @@ def _mesh_sphere(
     theta_start, theta_delta = _positive_sweep(theta_start, theta_delta)
     t0 = max(0.0, theta_start)
     t1 = min(math.pi, theta_start + theta_delta)
-    delta = min(delta, 2 * math.pi)
     if rmax <= 0 or rmin < 0 or rmin >= rmax or delta <= 0 or t1 <= t0:
         return []
     n = max(3, int(math.ceil(segments * delta / (2 * math.pi))))
@@ -880,11 +932,7 @@ def _mesh_primitive(
         planes = [p for p in el if tag_name(p) == "zplane"]
         if len(planes) < 2:
             return []
-        start, delta = _positive_sweep(
-            angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
-        )
-        if delta <= 0:
-            return []
+        start, delta = _phi_sweep(attrs, kind)
         zs: list[float] = []
         rmins: list[float] = []
         rmaxs: list[float] = []
@@ -900,21 +948,19 @@ def _mesh_primitive(
             # Like G4Polyhedra, numsides counts the sides within deltaphi and
             # the radii are distances to the side faces, not to the corners.
             n = max(1, int(f(attrs, "numsides", 0)))
-            radius_scale = 1.0 / math.cos(min(delta, 2 * math.pi) / (2 * n))
+            radius_scale = 1.0 / math.cos(delta / (2 * n))
         else:
-            n = max(3, int(math.ceil(segments * min(1.0, delta / (2 * math.pi)))))
+            n = max(3, int(math.ceil(segments * delta / FULL_TURN)))
             radius_scale = 1.0
         return _mesh_revolved_profile(zs, rmins, rmaxs, start, delta, n, radius_scale)
     if kind == "torus":
         major = length(attrs, "rtor")
         rmin, rmax = length(attrs, "rmin"), length(attrs, "rmax")
-        start, delta = _positive_sweep(
-            angle(attrs, "startphi"), angle(attrs, "deltaphi", 360)
-        )
+        start, delta = _phi_sweep(attrs, kind)
         if rmax <= 0 or delta <= 0:
             return []
         nphi = max(8, segments)
-        ntheta = max(8, int(math.ceil(segments * min(1.0, delta / (2 * math.pi)))))
+        ntheta = max(8, int(math.ceil(segments * delta / FULL_TURN)))
         torus_tris: list[Triangle] = []
         swept: dict[float, list[list[Vec3]]] = {}
         # Outer and inner swept surfaces, with end caps for partial toruses.
@@ -945,7 +991,7 @@ def _mesh_primitive(
                         torus_grid[i + 1][j],
                     )
                     add_quad(torus_tris, *(quad[::-1] if reverse else quad))
-        if delta < 2 * math.pi * 0.999:
+        if delta < FULL_TURN:
             outer_grid = swept[rmax]
             inner_grid = swept.get(rmin) if rmin > 0 else None
             for end in (0, ntheta):
@@ -1842,6 +1888,15 @@ class GDMLSceneBuilder:
                     "geometry",
                     kind,
                     f"Cannot mesh {kind} solid {ref!r}. Check dimensions and vertices.",
+                    identifier=ref,
+                )
+            elif problem := angle_problem(el):
+                self.scene.diagnose(
+                    "invalid-solid",
+                    "warning",
+                    "geometry",
+                    kind,
+                    f"{kind} solid {ref!r}: {problem}.",
                     identifier=ref,
                 )
         elif kind in BOOLEAN_SOLIDS:
