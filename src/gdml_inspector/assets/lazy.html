@@ -338,9 +338,11 @@ let selectedObjectId = null, selectedPath = null;
 const selectedLayers = new Set();
 const layerChecks = new Map();
 const layerStatus = new Map();
-const grouped = {};
+// Keyed by names from the GDML: without a prototype, "constructor" or
+// "__proto__" is an ordinary key.
+const grouped = Object.create(null);
 for (const chunk of MANIFEST.chunks) {
-  grouped[chunk.subsystem] ??= {};
+  grouped[chunk.subsystem] ??= Object.create(null);
   grouped[chunk.subsystem][chunk.layer] ??= [];
   grouped[chunk.subsystem][chunk.layer].push(chunk);
 }
@@ -1245,9 +1247,10 @@ function ensurePlacements() {
       const doc = await fetchVerified(entry);
       const legacy = doc.format !== 2;
       const model = legacy ? {nodes: doc.nodes, objects: doc.objects, solids: doc.solids} : expandPlacementsIndex(doc);
+      const nodeByPath = Object.create(null);
+      for (const node of model.nodes) nodeByPath[node.path] = node;
       placements = {
-        ...model, legacy,
-        nodeByPath: Object.fromEntries(model.nodes.map(node => [node.path, node])),
+        ...model, legacy, nodeByPath,
         // Detail shards already fetched (true) or in flight (promise), by chunk index.
         shards: new Map(), containers: null,
       };
