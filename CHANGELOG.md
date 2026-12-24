@@ -64,6 +64,11 @@ process.
   in expressions are `min`, `max`, `sinh`, `cosh`, `tanh`, `log10` and the
   constants `e` and `gamma`. Before, such values gave wrong dimensions with an
   error or a warning (#118).
+- A `deltaphi` above 360 degrees is drawn as one full turn, as in Geant4, and no
+  longer as an overlapping mesh. A `polycone` or `polyhedra` with a zero or negative
+  `deltaphi` is also a full turn. Such angles, negative ones of other solids and
+  theta ranges outside 0 to 180 degrees give a warning. Sweeps just below 360
+  degrees now have end faces (#121).
 - A volume with an undefined material and a file without a world in `<setup>` give
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).

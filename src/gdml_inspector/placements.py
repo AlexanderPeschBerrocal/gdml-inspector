@@ -77,7 +77,7 @@ def _slices(
         raise ValueError(f"expected a {kind} daughter")
     attrs = mother.attrib
     if axis == "phi":
-        extent = g.angle(attrs, "deltaphi", 360)
+        extent = min(g.angle(attrs, "deltaphi", 360), g.FULL_TURN)
         start = g.angle(attrs, "startphi") if division else 0.0
     elif axis == "rho":
         start = g.length(attrs, "rmin")

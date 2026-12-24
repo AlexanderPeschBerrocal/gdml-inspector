@@ -113,7 +113,11 @@ support.
 Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths (`z`,
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side
 faces, with `numsides` counting the sides within `deltaphi`. `sphere` measures
-theta from +z and clips its theta range to [0, π]. `ellipsoid` takes semi-axes
+theta from +z and clips its theta range to [0, π]. A `deltaphi` above 360° is
+drawn as a full turn, and so is a zero or negative one of a `polycone` or
+`polyhedra`, as in Geant4. Geant4 rejects a negative `deltaphi` of other solids;
+they are drawn backwards from `startphi`. All of these give an `invalid-solid`
+warning, as does a theta range that is clipped. `ellipsoid` takes semi-axes
 `ax`, `by`, `cz`; `zcut1` and `zcut2` cut it below and above, both zero means
 uncut, but a single zero is a cut at z = 0. `tet` and `tessellated` vertices name
 `<define>` positions, which keep their own unit and are then scaled by the
