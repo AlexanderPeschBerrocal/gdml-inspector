@@ -1067,6 +1067,18 @@ def color_for_material(name: str) -> tuple[int, int, int, int]:
     return (80 + (h & 127), 80 + ((h >> 8) & 127), 80 + ((h >> 16) & 127), 195)
 
 
+def material_names(root: ET.Element) -> set[str]:
+    """The materials a document defines, without Geant4's address suffixes."""
+    section = child(root, "materials")
+    if section is None:
+        return set()
+    return {
+        semantic_name(el.get("name", ""))
+        for el in section.iter()
+        if tag_name(el) == "material"
+    }
+
+
 def semantic_name(name: str) -> str:
     return re.sub(r"0x[0-9a-fA-F]+$", "", name)
 
@@ -1478,6 +1490,7 @@ class GDMLSceneBuilder:
         self.generated_solids: set[str] = set()
         self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
+        self.has_setup = False  # whether <setup> names the world
         self.world_only = False
         self.mesh_cache: dict[str, tuple[list[Triangle], str]] = {}
         # "exact", "approximated" or "none" for every solid meshed so far; a
@@ -1600,9 +1613,39 @@ class GDMLSceneBuilder:
 
     def parse(self) -> None:
         self._parse_local()
+        if not self.has_setup:
+            self.diagnose_missing_setup(self.gdml.name, self.world)
         placements.resolve_files(self)
         placements.expand(self)
         self._inventory_cache = None
+
+    def diagnose_missing_setup(self, name: str, world: str) -> None:
+        self.scene.diagnose(
+            "missing-setup",
+            "warning",
+            "reference",
+            "setup",
+            f"{name} has no <setup> that names the world volume; using the last "
+            f"volume, {semantic_name(world)!r}. Geant4 finds no world in "
+            "this file.",
+            identifier=name,
+        )
+
+    def check_material(self, volume: ET.Element, known: set[str]) -> None:
+        """Report a volume's material if none of the files read so far defines it."""
+        ref = child(volume, "materialref")
+        name = ref.get("ref", "") if ref is not None else None
+        # Geant4 builds the materials of its own database when they are used.
+        if name is None or name.startswith("G4_") or semantic_name(name) in known:
+            return
+        self.scene.diagnose(
+            "undefined-material",
+            "warning",
+            "reference",
+            "materialref",
+            f"Material {name!r} is not defined; Geant4 cannot load this file.",
+            identifier=name,
+        )
 
     def _parse_local(self) -> None:
         solids_el = child(self.root, "solids")
@@ -1735,6 +1778,7 @@ class GDMLSceneBuilder:
             )
         setup = child(self.root, "setup")
         world = child(setup, "world") if setup is not None else None
+        self.has_setup = world is not None
         self.world = (
             world.attrib.get("ref", "")
             if world is not None
