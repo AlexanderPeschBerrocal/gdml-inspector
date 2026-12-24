@@ -29,8 +29,8 @@ keyword arguments:
 | --- | --- | --- |
 | `backend` | `"python"` | `python` or `pyg4ometry`; `auto` means `python` |
 | `quality` | `"medium"` | `fast`, `medium`, `high` curve tessellation |
-| `include_containers` | `False` | Include container geometry |
-| `include_world` | `False` | Include the world volume. A world without any daughters is always included |
+| `include_containers` | `False` | Include container volumes, except the world |
+| `include_world` | `False` | Include the world volume, with or without `include_containers`. A world without any daughters is always included |
 | `max_objects` | `100_000` | Whole-placement cap, 0 or more |
 | `max_vertices` | `5_000_000` | Whole-object vertex cap, 0 or more |
 

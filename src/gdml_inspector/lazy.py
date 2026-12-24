@@ -1064,8 +1064,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--quality", choices=sorted(base.QUALITY_SEGMENTS), default="fast"
     )
-    parser.add_argument("--include-containers", action="store_true")
-    parser.add_argument("--include-world", action="store_true")
+    parser.add_argument(
+        "--include-containers",
+        action="store_true",
+        help="Draw container volumes too, except the world",
+    )
+    parser.add_argument(
+        "--include-world", action="store_true", help="Draw the world volume"
+    )
     parser.add_argument("--max-objects", type=int, default=500_000)
     parser.add_argument("--max-vertices", type=int, default=500_000_000)
     parser.add_argument(

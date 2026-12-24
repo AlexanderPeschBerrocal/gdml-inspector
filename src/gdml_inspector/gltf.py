@@ -352,7 +352,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument(
         "--include-containers",
         action="store_true",
-        help="Give container/logical volumes a node too, with a mesh",
+        help="Give container volumes a mesh too, except the world",
     )
     parser.add_argument(
         "--include-world", action="store_true", help="Give the world volume a mesh"

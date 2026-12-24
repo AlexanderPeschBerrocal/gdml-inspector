@@ -65,6 +65,15 @@ process.
   Geometry.load(path, backend="python")  # now: name the backend you want
   ```
 
+- `--include-world` and `Geometry.load(include_world=True)` draw the world on their
+  own. Before, they had no effect without `--include-containers` if the world had
+  daughters. Leave the option out to get the previous result (#113):
+
+  ```python
+  Geometry.load(path, include_world=True)  # before: without the world
+  Geometry.load(path)  # now: the same placements as before
+  ```
+
 ### Python API
 
 - `Geometry.load()` accepts the file name as a string (#128).

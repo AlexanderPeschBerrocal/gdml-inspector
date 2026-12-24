@@ -34,6 +34,11 @@ volume; choose layers or use **Load all**.
 `--default-load Tracker` loads a named subsystem initially; `--default-load all`
 loads everything. A supplied `--view-state FILE` takes precedence.
 
+Volumes that contain other volumes are not drawn, because they would hide their
+contents. Neither are volumes of `Galactic` material. `--include-containers` draws
+both, except the world, and `--include-world` draws the world. To see inside, lower
+their [opacity](#materials-and-opacity) or [cut them away](#cut-away-surfaces).
+
 Both modes offer the controls below. Older exports can lack newer controls or
 metadata; see [export compatibility](limitations.md#export-compatibility).
 
