@@ -21,30 +21,12 @@ from typing import TypedDict, cast
 
 from . import __version__, csg, loops, placements
 from .feature_edges import feature_edge_masks
+from .units import ANGLE_UNITS, LEN_UNITS, PREDEFINED, QUANTITY_UNITS
 
 Vec3 = tuple[float, float, float]
 Mat4 = list[list[float]]
 Triangle = tuple[Vec3, Vec3, Vec3]
 
-LEN_UNITS = {
-    None: 1.0,
-    "": 1.0,
-    "mm": 1.0,
-    "millimeter": 1.0,
-    "cm": 10.0,
-    "m": 1000.0,
-    "um": 0.001,
-    "nm": 1e-6,
-}
-# Like Geant4's GDML reader, angles without a unit are in radians.
-ANGLE_UNITS = {
-    None: 1.0,
-    "": 1.0,
-    "deg": math.pi / 180.0,
-    "degree": math.pi / 180.0,
-    "rad": 1.0,
-    "radian": 1.0,
-}
 BACKENDS = ("python", "pyg4ometry", "auto")
 BACKEND_HELP = (
     "Solid mesher: 'python' (default) is built in, 'pyg4ometry' needs that "
@@ -160,10 +142,16 @@ _EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
     "atan": math.atan,
     "atan2": math.atan2,
     "sqrt": math.sqrt,
+    "sinh": math.sinh,
+    "cosh": math.cosh,
+    "tanh": math.tanh,
     "abs": abs,
+    "min": lambda a, b: min(a, b),  # exactly two arguments, as in Geant4
+    "max": lambda a, b: max(a, b),
     "pow": pow,
     "exp": math.exp,
-    "log": math.log,
+    "log": lambda a: math.log(a),
+    "log10": math.log10,
 }
 
 
@@ -176,8 +164,9 @@ def evaluate_expression(
     """Safely evaluate a GDML numeric expression without Python's ``eval``.
 
     Supports named constants/variables, ``+ - * / % **`` (and GDML's ``^`` as
-    an alias for ``**``), parentheses, unary +/-, and a small set of math
-    functions. Returns ``None`` for anything outside that subset -- a
+    an alias for ``**``), parentheses, unary +/-, and the math functions, units
+    and constants Geant4 predefines. A name in ``constants`` wins over a
+    predefined one. Returns ``None`` for anything outside that subset -- a
     disallowed node, an unknown name, or invalid syntax -- so callers fall
     back to their existing default rather than guessing at an unsupported or
     malformed expression.
@@ -212,9 +201,11 @@ def evaluate_expression(
                 raise ValueError
             return values[(int(row) - 1) * columns + int(col) - 1]
         if isinstance(node, ast.Name):
-            if node.id not in constants:
-                raise ValueError(f"Unknown GDML constant or variable: {node.id}")
-            return constants[node.id]
+            if node.id in constants:
+                return constants[node.id]
+            if node.id in PREDEFINED:
+                return PREDEFINED[node.id]
+            raise ValueError(f"Unknown GDML constant or variable: {node.id}")
         if isinstance(node, ast.BinOp) and type(node.op) in _EXPRESSION_BINARY_OPS:
             op = _EXPRESSION_BINARY_OPS[type(node.op)]
             return op(visit(node.left), visit(node.right))
@@ -1479,7 +1470,7 @@ class GDMLSceneBuilder:
         self.positions: dict[str, ET.Element] = {}
         self.rotations: dict[str, ET.Element] = {}
         self.scales: dict[str, ET.Element] = {}
-        self.constants: dict[str, float] = {"pi": math.pi}
+        self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
         self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = {}
@@ -1672,7 +1663,7 @@ class GDMLSceneBuilder:
                 value = evaluate_expression(value_text, self.constants, self.matrices)
                 if tag == "quantity" and value is not None:
                     unit = el.get("unit")
-                    factor = (LEN_UNITS | ANGLE_UNITS).get(unit)
+                    factor = QUANTITY_UNITS.get(unit)
                     if factor is None:
                         self.scene.diagnose(
                             "unknown-unit",
@@ -1698,6 +1689,17 @@ class GDMLSceneBuilder:
                 if name in self.constants:
                     self._diagnose_duplicate(
                         tag, name, "using the last; Geant4 rejects the file"
+                    )
+                elif name in PREDEFINED:
+                    self.scene.diagnose(
+                        "duplicate-definition",
+                        "warning",
+                        "reference",
+                        tag,
+                        f"GDML {tag} {name!r} has the name of a unit or constant "
+                        "that Geant4 predefines; using the file's value. Geant4 "
+                        "rejects the file.",
+                        identifier=name,
                     )
                 self.constants[name] = value
                 if tag == "variable":

@@ -59,6 +59,11 @@ process.
 - A file that holds only a world volume, such as a single part, is now drawn. It
   gave an empty page before. This applies to every export and to `Geometry.load()`
   (#145).
+- Geant4's units, such as `mrad`, `km` and `Ang`, are all supported, also inside
+  expressions (`x="2*cm"`) and for quantities such as energies and densities. New
+  in expressions are `min`, `max`, `sinh`, `cosh`, `tanh`, `log10` and the
+  constants `e` and `gamma`. Before, such values gave wrong dimensions with an
+  error or a warning (#118).
 
 ## [2026.12.0] - 2026-12-23
 

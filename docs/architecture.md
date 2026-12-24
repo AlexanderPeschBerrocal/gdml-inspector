@@ -37,6 +37,7 @@ complete semantic parser.
 | --- | --- |
 | `geometry.py` | Definitions, numeric expressions, units, transforms, primitive meshing, cached meshes, shared traversal, diagnostics and scene records |
 | `loops.py` | Expands `<loop>` elements while evaluating expression attributes in document order |
+| `units.py` | Geant4's units and the names its expressions predefine |
 | `pyg4ometry_backend.py` | Optional solid tessellation and fallback diagnostics; retains local traversal |
 | `hierarchy.py` | Placement-tree metadata, compact records and declared solid parameters |
 | `grouping.py` | Maps objects to subsystem/layer using a strategy and optional rules |

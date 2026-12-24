@@ -21,9 +21,9 @@ raise rather than silently using identity transforms.
 | `paramvol` | Consecutive `parameters` entries with `box_dimensions` under `parameterised_position_size` |
 | `loop` | Expanded in `solids`, `structure` and `volume`, as in Geant4; see [loops](#loops) |
 | `physvol/file` | Local relative paths, optional `volname`, nested files and named transforms |
-| Constants, variables and numeric expressions | Basic arithmetic, parentheses and selected math functions are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
-| `quantity`, `matrix`, `expression` | Length and angle quantities, numeric matrices and scalar expressions in definition order |
-| Unknown length/angle units | `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
+| Constants, variables and numeric expressions | Basic arithmetic, parentheses and Geant4's functions, units (`2*cm`) and constants are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
+| `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
+| Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
@@ -68,11 +68,15 @@ Rebuild multi-file exports when dependencies change. The optional backend
 uses the Python mesher for generated solids and falls back to the shared
 reader and mesher for external files.
 
-A quantity becomes a scalar in mm or radians. A consuming attribute applies
-its own unit multiplier, so use base units on that attribute to avoid scaling
-twice. Matrices use whitespace-separated expressions in row-major order,
+A quantity becomes a scalar in Geant4's internal units, so lengths are in mm,
+angles in radians and energies in MeV. The same holds for units in expressions.
+A consuming attribute applies its own unit multiplier, so use base units on that
+attribute to avoid scaling twice. Matrices use whitespace-separated expressions in row-major order,
 with one-based `M[row,column]` indexing and `M[row]` for one column.
 No dimensional analysis is performed. Unknown quantity units are errors.
+A definition with the name of a predefined unit or constant, such as `m` or `e`,
+replaces it with a warning; Geant4 rejects such files. Repeated powers without
+parentheses differ: `2^3^2` is 2^9 here and 8^2 in Geant4.
 Invalid matrices and unresolved expressions warn.
 
 ### Loops

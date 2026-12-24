@@ -197,6 +197,13 @@ class _StructureWalker(base.GDMLSceneBuilder):
         self.traverse(world, base.identity(), self.world)
 
 
+# Never numbers, although some values are also names of units in expressions:
+# formula "K" is potassium, not one kelvin.
+_TEXT_ATTRIBUTES = frozenset(
+    {"formula", "state", "ref", "unit", "lunit", "aunit", "axis", "volname"}
+)
+
+
 def _number(text: str, constants: dict[str, float]) -> float | None:
     try:
         return float(text)
@@ -403,7 +410,7 @@ class _Describer:
         for key, text in el.attrib.items():
             if key == "name":
                 continue
-            value = _number(text, self.constants)
+            value = None if key in _TEXT_ATTRIBUTES else _number(text, self.constants)
             out.values[f"{prefix}{key}"] = (
                 ("text", text) if value is None else ("number", value)
             )
@@ -479,11 +486,11 @@ def _raw_into(
     for key, text in el.attrib.items():
         if key == "name":
             continue
-        value = _number(text, constants)
+        value = None if key in _TEXT_ATTRIBUTES else _number(text, constants)
         if key == "ref":
             text = base.semantic_name(text)
         out.values[f"{prefix}{key}"] = (
-            ("text", text) if value is None or key == "ref" else ("number", value)
+            ("text", text) if value is None else ("number", value)
         )
     counts: dict[str, int] = {}
     for child_el in el:
