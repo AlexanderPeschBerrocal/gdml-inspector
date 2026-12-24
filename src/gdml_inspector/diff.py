@@ -102,7 +102,7 @@ def group_by_semantic_path(objects: list[_P]) -> dict[str, list[_P]]:
 def match_objects(
     objects_a: list[_P],
     objects_b: list[_P],
-    fingerprint: Callable[[_P], Hashable] | None = None,
+    fingerprints: Sequence[Callable[[_P], Hashable]] = (),
 ) -> tuple[list[tuple[_P, _P]], list[_P], list[_P], list[AmbiguousDict]]:
     """Match objects by address-suffix-insensitive placement path.
 
@@ -119,11 +119,12 @@ def match_objects(
     left over is reported ambiguous rather than guessed, per #9's acceptance
     criteria.
 
-    Before that last step, leftovers can pair by ``fingerprint`` (the
-    report uses volume and world transform): a fingerprint held by exactly
-    one leftover on each side identifies the same placement by content.
-    This pairs repeated same-named placements whose address suffixes were
-    regenerated, without pairing any that moved or changed.
+    Before that last step, leftovers can pair by each of ``fingerprints`` in
+    turn: one held by exactly one leftover on each side identifies the same
+    placement. The report first uses volume, content and world transform,
+    which pairs repeated same-named placements whose address suffixes were
+    regenerated. Then it leaves out the content, which pairs copies whose
+    solid or material changed in place. Copies that moved stay unpaired.
     """
     groups_a = group_by_semantic_path(objects_a)
     groups_b = group_by_semantic_path(objects_b)
@@ -156,7 +157,9 @@ def match_objects(
             else:
                 leftover_a.extend(a_group)
                 leftover_b.extend(b_group)
-        if fingerprint is not None and (len(leftover_a) > 1 or len(leftover_b) > 1):
+        for fingerprint in fingerprints:
+            if len(leftover_a) <= 1 and len(leftover_b) <= 1:
+                break
             leftover_a, leftover_b = _pair_by_fingerprint(
                 leftover_a, leftover_b, fingerprint, matched
             )
@@ -199,15 +202,16 @@ def _pair_by_fingerprint(
     )
 
 
+def _position_fingerprint(obj: Placement) -> Hashable:
+    """Volume name and world transform (rounded well below any tolerance a
+    detector comparison would use)."""
+    return base.semantic_name(obj.volume), tuple(round(v, 6) for v in obj.matrix)
+
+
 def _placement_fingerprint(obj: Placement) -> Hashable:
-    """Volume name, solid and material content and world transform (rounded
-    well below any tolerance a detector comparison would use), so that
-    identical placements agree exactly."""
-    return (
-        base.semantic_name(obj.volume),
-        obj.content,
-        tuple(round(v, 6) for v in obj.matrix),
-    )
+    """Also the solid's and material's content, so that identical placements
+    agree exactly."""
+    return _position_fingerprint(obj), obj.content
 
 
 class _Comparator:
@@ -354,7 +358,7 @@ def build_report(
     }
     objects_a, objects_b = model_a.placements, model_b.placements
     matched, added, removed, ambiguous = match_objects(
-        objects_a, objects_b, _placement_fingerprint
+        objects_a, objects_b, (_placement_fingerprint, _position_fingerprint)
     )
     comparator = _Comparator(model_a, model_b, tolerances)
 

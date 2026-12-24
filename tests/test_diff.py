@@ -362,6 +362,79 @@ def test_repeated_identically_named_placements_are_ambiguous_not_guessed(write_g
     assert len(entry["pathsB"]) == 2
 
 
+def _repeated(write_gdml, positions, *, size=2, density=1.0, volumes=None):
+    """Placements of "leaf", all named "p", at x positions in mm."""
+    volumes = volumes or ["leaf"] * len(positions)
+    placements = "".join(
+        f'<physvol name="p"><volumeref ref="{volume}"/>'
+        f'<position x="{x}" unit="mm"/></physvol>'
+        for x, volume in zip(positions, volumes, strict=True)
+    )
+    return write_gdml(
+        solids=f'<box name="shape" x="{size}" y="4" z="6" lunit="mm"/>'
+        '<box name="fixed" x="1" y="1" z="1" lunit="mm"/>',
+        materials=MIXTURE.format(density=density, h=0.112, o=0.888),
+        structure=f"""
+<volume name="leaf"><materialref ref="Water"/><solidref ref="shape"/></volume>
+<volume name="other"><materialref ref="G4_Si"/><solidref ref="fixed"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+{placements}</volume>""",
+    )
+
+
+@pytest.mark.parametrize(
+    "change, aspect", [({"density": 1.1}, "material"), ({"size": 3}, "dimensions")]
+)
+def test_repeated_placements_changed_in_place_are_changes(write_gdml, change, aspect):
+    path_a = _repeated(write_gdml, [0, 10, 20])
+    path_b = _repeated(write_gdml, [20, 0, 10], **change)
+    report = _report(path_a, path_b)
+    assert report["summary"]["ambiguous"] == 0
+    assert report["complete"] is True
+    assert [_only_changed_aspects(entry) for entry in report["changed"]] == [
+        {aspect}
+    ] * 3
+
+
+def test_changed_copies_that_also_moved_stay_ambiguous(write_gdml):
+    path_a = _repeated(write_gdml, [0, 10, 20, 30])
+    path_b = _repeated(write_gdml, [0, 10, 25, 35], density=1.1)
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 2
+    (entry,) = report["ambiguous"]
+    assert (len(entry["pathsA"]), len(entry["pathsB"])) == (2, 2)
+    assert report["complete"] is False
+
+
+def test_copies_at_the_same_position_stay_ambiguous(write_gdml):
+    path_a = _repeated(write_gdml, [0, 0, 10])
+    path_b = _repeated(write_gdml, [0, 0, 10], density=1.1)
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 1
+    (entry,) = report["ambiguous"]
+    assert (len(entry["pathsA"]), len(entry["pathsB"])) == (2, 2)
+
+
+def test_a_different_volume_at_the_same_position_is_not_the_same_copy(write_gdml):
+    path_a = _repeated(write_gdml, [0, 10])
+    path_b = _repeated(write_gdml, [0, 10], volumes=["other", "other"])
+    report = _report(path_a, path_b)
+    assert report["summary"]["changed"] == 0
+    assert report["summary"]["ambiguous"] == 1
+
+
+def test_identical_copies_pair_before_changed_ones(write_gdml):
+    """Two volumes with one name suffix-stripped at one position: the unchanged
+    one keeps its partner, so only the other is reported."""
+    volumes = ["leaf", "other", "leaf"]
+    path_a = _repeated(write_gdml, [0, 0, 10], volumes=volumes)
+    path_b = _repeated(write_gdml, [0, 0, 10], volumes=volumes, density=1.1)
+    report = _report(path_a, path_b)
+    assert report["summary"]["ambiguous"] == 0
+    assert report["summary"]["changed"] == 2
+    assert report["summary"]["unchanged"] == 2
+
+
 def test_unchanged_boolean_is_compared_completely(write_gdml):
     solids = """
 <box name="a" x="2" y="4" z="6" lunit="mm"/>
