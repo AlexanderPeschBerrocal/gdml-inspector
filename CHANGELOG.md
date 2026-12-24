@@ -106,6 +106,9 @@ process.
   A part of 0.3 mm at 14 m showed patches of what is behind it. Selection and
   translucent views also use a more precise depth buffer, which matters for thin
   gaps in large detectors (#172).
+- Volumes, solids and materials may have names such as `constructor` or
+  `__proto__`. The lazy viewer stayed empty for such a volume, and a material
+  called `__proto__` was missing from the material list (#131).
 
 ## [2026.12.0] - 2026-12-23
 

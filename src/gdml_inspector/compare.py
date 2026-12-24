@@ -30,7 +30,7 @@ from typing import cast
 
 from . import __version__
 from . import geometry as base
-from ._assets import embed_json, read_asset, render_template, write_page
+from ._assets import embed_json, embed_script, read_asset, render_template, write_page
 from .diff import DEFAULT_RELATIVE_TOLERANCE, DEFAULT_TOLERANCE, build_report
 from .geometry import BACKEND_HELP, BACKENDS, QUALITY_SEGMENTS
 from .hierarchy import HierarchyNodeDict
@@ -128,7 +128,7 @@ def render_compare_page(
             "TITLE": html.escape(f"{label_a} vs {label_b}"),
             "LABEL_A": html.escape(label_a),
             "LABEL_B": html.escape(label_b),
-            "PANE_HTML": embed_json(
+            "PANE_HTML": embed_script(
                 render_viewer(
                     "comparison pane",
                     f"{PANE_INPUT}.scene",
@@ -137,12 +137,12 @@ def render_compare_page(
                     "null",
                 )
             ),
-            "LABELS": embed_json({"a": label_a, "b": label_b}),
+            "LABELS": embed_script({"a": label_a, "b": label_b}),
             "INPUT_A": embed_json(input_a),
             "INPUT_B": embed_json(input_b),
             "OVERLAY_JS": read_asset("overlay.js"),
-            "REPORT": embed_json(summary),
-            "CHANGES": embed_json(items),
+            "REPORT": embed_script(summary),
+            "CHANGES": embed_script(items),
         },
     )
 

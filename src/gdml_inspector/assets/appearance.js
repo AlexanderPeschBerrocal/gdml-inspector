@@ -18,6 +18,7 @@ function validateAppearance(raw) {
 
 function buildAppearancePanel(root, {materials, onChange, supported = true}) {
   const names = Object.keys(materials).sort();
+  const colourOf = name => (Object.hasOwn(materials, name) ? materials[name] : undefined);
   const indices = new Map(names.map((name, index) => [name, index]));
   let palette = 'backend', overrides = new Map(), placements = new Map(), selectedPath = null;
   root.innerHTML = `
@@ -37,7 +38,7 @@ function buildAppearancePanel(root, {materials, onChange, supported = true}) {
   for (const name of names) $('appearanceMaterial').add(new Option(name, name));
 
   function rgba(material, base, path = null) {
-    const result = [...(base || materials[material] || [128, 128, 128, 255])];
+    const result = [...(base || colourOf(material) || [128, 128, 128, 255])];
     const entry = overrides.get(material);
     const index = indices.get(material) ?? -1;
     const hex = entry?.color || (palette === 'accessible' && index >= 0 ? APPEARANCE_PALETTE[index % APPEARANCE_PALETTE.length] : null);
@@ -55,7 +56,7 @@ function buildAppearancePanel(root, {materials, onChange, supported = true}) {
     const name = $('appearanceMaterial').value, entry = overrides.get(name), c = rgba(name);
     $('materialColour').value = '#' + c.slice(0, 3).map(v => v.toString(16).padStart(2, '0')).join('');
     $('materialOpacityOverride').checked = entry?.opacity !== undefined;
-    $('materialOpacity').value = Math.round((entry?.opacity ?? (materials[name]?.[3] ?? 255) / 255) * 100);
+    $('materialOpacity').value = Math.round((entry?.opacity ?? (colourOf(name)?.[3] ?? 255) / 255) * 100);
     $('materialOpacity').disabled = entry?.opacity === undefined;
     $('placementOpacityOverride').disabled = selectedPath === null;
     $('placementOpacityOverride').checked = placements.has(selectedPath);

@@ -132,7 +132,8 @@ function inspectorInfo(nodeByPath, node, object, solids, approximatedSolids, not
     note,
   };
   if (node.rendered && object) {
-    const solidInfo = solids[object.solid] || {type: object.solidType, params: {}};
+    const solidInfo = Object.hasOwn(solids, object.solid)
+      ? solids[object.solid] : {type: object.solidType, params: {}};
     info.material = object.material;
     info.solidType = object.solidType;
     info.params = inspectorParams(solidInfo.params);

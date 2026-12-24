@@ -22,7 +22,7 @@ from urllib.parse import quote, unquote
 
 from . import __version__
 from . import geometry as base
-from ._assets import embed_json, read_asset, render_template, write_page
+from ._assets import embed_script, read_asset, render_template, write_page
 from .feature_edges import feature_edge_masks
 from .grouping import (
     GROUPING_STRATEGIES,
@@ -840,7 +840,7 @@ def write_html(manifest: dict, output: Path) -> None:
                 "COMMON_JS": read_asset("common.js"),
                 "VIEWSTATE_JS": read_asset("viewstate.js"),
                 "TITLE": html.escape(str(manifest["sourceFile"])),
-                "MANIFEST": embed_json(manifest),
+                "MANIFEST": embed_script(manifest),
             },
         ),
         output,
