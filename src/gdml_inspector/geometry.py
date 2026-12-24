@@ -1202,6 +1202,9 @@ class CompletenessDict(TypedDict):
     knownPlacements: int
     knownPlacementsIsLowerBound: bool
     unexpandedConstructs: dict[str, int]
+    # The file holds nothing but the world, which is therefore included
+    # although the export options leave it out.
+    worldOnly: bool
     complete: bool
 
 
@@ -1371,6 +1374,8 @@ def format_completeness(completeness: CompletenessDict) -> list[str]:
     for key, label in details:
         if counts[key]:
             lines.append(f"  {counts[key]:,} {label}")
+    if completeness["worldOnly"]:
+        lines.append("  the world is the only volume, so it is included")
     for tag, count in completeness["unexpandedConstructs"].items():
         lines.append(f"  {count:,} unexpanded <{tag}> daughter(s): contents unknown")
     return lines
@@ -1482,6 +1487,7 @@ class GDMLSceneBuilder:
         self.generated_solids: set[str] = set()
         self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
+        self.world_only = False
         self.mesh_cache: dict[str, tuple[list[Triangle], str]] = {}
         # "exact", "approximated" or "none" for every solid meshed so far; a
         # Boolean is approximated when it or any operand fell back.
@@ -2147,6 +2153,9 @@ class GDMLSceneBuilder:
         render = (self.include_containers or not container) and (
             self.include_world or volume.name != self.world
         )
+        if not render and depth == 0 and not phys and not any(unsupported.values()):
+            # A file for a single part: without its world it would be empty.
+            render = self.world_only = True
         self._on_volume(path, volume, render)
         if render:
             already_stopped = self.budget_stop is not None
@@ -2232,6 +2241,7 @@ class GDMLSceneBuilder:
             "knownPlacements": max(known, reached),
             "knownPlacementsIsLowerBound": bool(unexpanded),
             "unexpandedConstructs": unexpanded,
+            "worldOnly": self.world_only,
             "complete": not unexpanded
             and counts["approximated"] == 0
             and counts["notMeshed"] == 0

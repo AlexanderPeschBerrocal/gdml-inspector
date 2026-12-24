@@ -29,7 +29,7 @@ for diagnostic in geometry.diagnostics:
 | `backend` | `"python"` | `python` or `pyg4ometry`; `auto` means `python` |
 | `quality` | `"medium"` | `fast`, `medium`, `high` curve tessellation |
 | `include_containers` | `False` | Include container geometry |
-| `include_world` | `False` | Include the world volume |
+| `include_world` | `False` | Include the world volume. A world without any daughters is always included |
 | `max_objects` | `100_000` | Whole-placement cap |
 | `max_vertices` | `5_000_000` | Whole-object vertex cap |
 

@@ -161,7 +161,7 @@ counted once, as:
 | `represented` | Drawn with an exactly meshed solid (curved solids are still tessellated) |
 | `approximated` | Drawn with an approximated solid, such as a Boolean missing an operand |
 | `notMeshed` | Not drawn: unsupported solid, missing solid or empty Boolean result |
-| `excluded` | Not drawn by choice: containers and the world, per `--include-containers` and `--include-world` |
+| `excluded` | Not drawn by choice: containers and the world, per `--include-containers` and `--include-world`. A world without any daughters is always included |
 | `truncated` | Not drawn because the object or vertex budget was reached |
 
 Placements that traversal never reached after a budget stop count as

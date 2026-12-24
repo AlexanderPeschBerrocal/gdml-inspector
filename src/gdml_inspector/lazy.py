@@ -223,6 +223,7 @@ class LazyBuilderMixin:
     provenance: Callable[..., dict[str, object]]
     source_label: Callable[[], str]
     completeness: Callable[[], base.CompletenessDict]
+    world_only: bool
     solids_table: Callable[[], dict[str, base.SolidInfo]]
     hierarchy: HierarchyColumns
     hierarchy_nodes: Callable[[], list[HierarchyNodeDict]]
@@ -814,7 +815,8 @@ def write_assets(
         "diagnostics": base.diagnostics_list(builder.scene.diagnostics),
         "diagnosticSummary": base.diagnostics_summary(builder.scene.diagnostics),
         "completeness": builder.completeness(),
-        "defaultLoad": list(default_load),
+        # A single volume is loaded at once, so that the page does not open empty.
+        "defaultLoad": list(default_load) or (["all"] if builder.world_only else []),
     }
 
 

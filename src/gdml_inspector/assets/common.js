@@ -80,6 +80,13 @@ function renderCompleteness(box, completeness) {
   for (const [key, label] of COMPLETENESS_LABELS) {
     if (counts[key]) row(counts[key], label, key);
   }
+  if (completeness.worldOnly) {
+    const note = document.createElement('div');
+    note.className = 'completeness-row';
+    note.dataset.status = 'worldOnly';
+    note.textContent = 'The world is the only volume, so it is included.';
+    box.appendChild(note);
+  }
   for (const [tag, count] of Object.entries(completeness.unexpandedConstructs || {})) {
     row(count, `unexpanded <${tag}> daughter(s): contents unknown`, 'unexpanded');
   }
