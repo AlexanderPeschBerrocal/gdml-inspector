@@ -100,6 +100,9 @@ not configured here; see issue #22 and the `Docker distribution` issue
 
 ## If something goes wrong
 
+- **`release.py` stops with an error**: the message contains the output of the
+  command that failed, for example `uv lock` without a network connection. The
+  script has undone its changes, so fix the cause and run it again.
 - **`check_release.py` reports a problem locally**: fix the underlying
   issue (e.g. re-run with a clean tree, or on `main`) and start over —
   nothing has been pushed yet.

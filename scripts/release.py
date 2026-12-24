@@ -10,7 +10,8 @@ a counter that restarts at 0 each month (2026.12.0, 2026.12.1, 2027.1.0).
 The script checks the branch and working tree, checks that CHANGELOG.md
 already has a section for the new version, bumps pyproject.toml's version
 via bump-my-version, regenerates uv.lock, and commits exactly those two
-files as "Release: {version}" with an annotated "v{version}" tag. Review
+files as "Release: {version}" with an annotated "v{version}" tag. If a step
+fails, it prints why and undoes the steps before it. Review
 the result (and run check_release.py) before pushing; see
 docs/releasing.md for the full process.
 """
@@ -32,20 +33,32 @@ ROOT = Path(__file__).resolve().parents[1]
 CALVER_PATTERN = re.compile(r"[1-9][0-9]{3}\.(?:1[0-2]|[1-9])\.(?:0|[1-9][0-9]*)")
 
 
-def git(*args: str) -> str:
-    result = subprocess.run(
-        ["git", *args], cwd=ROOT, capture_output=True, text=True, check=True
-    )
+class StepFailed(Exception):
+    """A command the release needs did not work; the message says why."""
+
+
+def run(*args: str) -> str:
+    """The command's output, or StepFailed with what it printed."""
+    command = " ".join(args)
+    try:
+        result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+    except OSError as error:
+        raise StepFailed(f"cannot run `{command}`: {error}") from error
+    if result.returncode != 0:
+        reason = result.stderr.strip() or result.stdout.strip() or "no output"
+        raise StepFailed(
+            f"`{command}` failed with exit code {result.returncode}: {reason}"
+        )
     return result.stdout.strip()
+
+
+def git(*args: str) -> str:
+    return run("git", *args)
 
 
 def git_or_none(*args: str) -> str | None:
     result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else None
-
-
-def run(*args: str) -> None:
-    subprocess.run(args, cwd=ROOT, check=True)
 
 
 def project_version() -> str:
@@ -60,14 +73,13 @@ def project_version() -> str:
 
 def next_version() -> str:
     """The version bump-my-version would write now, without writing it."""
-    result = subprocess.run(
-        ["bump-my-version", "show", "--increment", "patch", "new_version"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return result.stdout.strip()
+    return run("bump-my-version", "show", "--increment", "patch", "new_version")
+
+
+def undo(start: str) -> None:
+    """Put the branch and the two release files back to the commit `start`."""
+    git("reset", "--quiet", "--soft", start)
+    git("checkout", "--quiet", start, "--", "pyproject.toml", "uv.lock")
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -80,7 +92,7 @@ def changelog_has_section(version: str) -> bool:
     return any(line.startswith(heading) for line in text.splitlines())
 
 
-def main(argv: list[str] | None = None) -> int:
+def prepare(argv: list[str] | None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -118,27 +130,35 @@ def main(argv: list[str] | None = None) -> int:
             "already prepared, or check why this version is already used"
         )
 
-    run("bump-my-version", "bump", "patch")
-    new_version = project_version()
-
-    # Everything from here on must leave a clean working tree (no commit, no
-    # tag) on any failure: bump-my-version already wrote pyproject.toml.
-    if new_version != predicted:
-        # Only possible if the month changed between the two calls.
-        git("checkout", "--", "pyproject.toml")
-        parser.error(
-            f"bump-my-version wrote {new_version}, not the expected {predicted}; "
-            "run the script again"
-        )
-
-    run("uv", "lock")
-    git("add", "pyproject.toml", "uv.lock")
-    git("commit", "-m", f"Release: {new_version}")
-    git("tag", "-a", tag, "-m", f"gdml-inspector {new_version}")
+    start = git("rev-parse", "HEAD")
+    try:
+        run("bump-my-version", "bump", "patch")
+        new_version = project_version()
+        if new_version != predicted:
+            # Only possible if the month changed between the two calls.
+            raise StepFailed(
+                f"bump-my-version wrote {new_version}, not the expected "
+                f"{predicted}; run the script again"
+            )
+        run("uv", "lock")
+        git("add", "pyproject.toml", "uv.lock")
+        git("commit", "-m", f"Release: {new_version}")
+        git("tag", "-a", tag, "-m", f"gdml-inspector {new_version}")
+    except BaseException:  # also Ctrl+C
+        undo(start)
+        raise
 
     print(f"Prepared release {new_version} locally. Review it, then run:")
     print(f"  git push --atomic origin HEAD:refs/heads/main refs/tags/{tag}")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        return prepare(argv)
+    except StepFailed as error:
+        print(f"release.py: error: {error}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
