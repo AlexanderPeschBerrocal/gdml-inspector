@@ -189,9 +189,9 @@ copies coincide.
 It compares the parsed structure, so unsupported or unmeshable solids, world and
 containers are all included and no budget applies. Remaining limits:
 
-- Replica, division, parameterised and file daughters are not expanded: their
-  declared parameters are compared as written (numbers evaluated, units kept as
-  text), and the placements they would create are not. Affected pairs are
+- Daughters that cannot be expanded, such as an unsupported replica or division,
+  are compared by their declared parameters as written (numbers evaluated, units
+  kept as text), and the placements they would create are not. Affected pairs are
   uncomparable unless a parameter changed.
 - Materials not defined in the file are compared by name only. A material
   defined in one file and external in the other is uncomparable.
@@ -275,7 +275,8 @@ Metadata can describe unloaded layers, but cannot recover unexpanded GDML daught
 ## Rendering and size limits
 
 `--max-objects` and `--max-vertices` (API: `max_objects`, `max_vertices`) are hard
-geometry caps in standalone, lazy, diff, glTF and API builds:
+geometry caps in standalone, lazy, glTF and API builds (`--diff` builds no meshes
+and ignores them):
 
 1. An object is admitted only if it fits whole; objects are never truncated.
 2. The first object that does not fit ends depth-first placement traversal.

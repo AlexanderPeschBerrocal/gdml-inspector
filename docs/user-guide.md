@@ -289,9 +289,9 @@ aggregate diagnostics, not detector completeness. See
 Every export also prints a completeness summary, which the viewers show too: how many placements
 it drew, drew with an approximated solid, could not mesh, left out by choice
 (containers and the world) or cut at the object/vertex budget, out of the known
-total. For example, `cms2018.gdml` with the default budget prints
-`Completeness: drew 87,146 of 2,104,795 placements`, with the rest truncated or
-excluded. Use a lazy export to draw more, or raise `--max-objects`/`--max-vertices`
+total. For example, `gdml-inspector examples/detector.gdml --max-objects 2` prints
+`Completeness: drew 2 of 6 placements`, followed by one placement left out by
+choice (the world) and three cut at the budget. Use a lazy export to draw more, or raise `--max-objects`/`--max-vertices`
 if the file stays [small enough for a browser](#control-large-exports). See
 [completeness](limitations.md#completeness) for what the counts mean.
 
