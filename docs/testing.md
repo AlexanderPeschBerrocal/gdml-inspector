@@ -42,6 +42,10 @@ Run one at a time, the suite takes 30–40 minutes on software WebGL. While work
 on one feature, run just the modules you touched, and `--lf` to rerun only the
 last failures.
 
+CI splits the suite over two jobs with `--part 1/2` and `--part 2/2`. To repeat
+one of them, add the same option to the command above. It works for every test
+selection: each test is in exactly one part.
+
 Linux may also need browser system libraries. CI installs them with
 `playwright install --with-deps chromium`; that option can require system package
 installation privileges. The browser suite uses headless Chromium and loopback
@@ -56,8 +60,9 @@ recovery. Pixel assertions check selected properties, not universal screenshot
 identity across graphics drivers.
 
 Failure screenshots/traces/logs are under `test-results/`; review screenshots are
-under `test-results/screenshots/`. CI uploads `browser-failure-artifacts` on failure
-or cancellation and `viewer-screenshots` when available, retained for 14 days.
+under `test-results/screenshots/`. Each CI browser job uploads
+`browser-failure-artifacts-N` on failure or cancellation and
+`viewer-screenshots-N` when available (`N` is 0 or 1), retained for 14 days.
 
 ## Choose checks by responsibility
 

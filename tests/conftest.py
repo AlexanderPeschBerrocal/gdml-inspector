@@ -1,6 +1,8 @@
 """Original, small GDML fixtures; no external detector files or native tools."""
 
+import argparse
 import importlib.util
+import re
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -28,6 +30,34 @@ def pytest_addoption(parser):
         help="Fail the run when a test or module is skipped, for CI jobs that "
         "install what those tests need.",
     )
+    parser.addoption(
+        "--part",
+        type=_part,
+        metavar="N/M",
+        help="Run only part N of M. Every selected test is in exactly one part, "
+        "so CI can spread a slow suite over several jobs.",
+    )
+
+
+def _part(text):
+    match = re.fullmatch(r"([0-9]+)/([0-9]+)", text)
+    if match is None or not 1 <= int(match[1]) <= int(match[2]):
+        raise argparse.ArgumentTypeError(f"{text!r} is not N/M with 1 <= N <= M")
+    return int(match[1]), int(match[2])
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_modifyitems(config, items):
+    if config.getoption("--part") is None:
+        return
+    # Every M-th test rather than one block: neighbours take similar time, so
+    # the parts do too, and new tests need no list to be kept up to date.
+    number, count = config.getoption("--part")
+    selected = items[number - 1 :: count]
+    config.hook.pytest_deselected(
+        items=[item for i, item in enumerate(items) if i % count != number - 1]
+    )
+    items[:] = selected
 
 
 def _unwanted_skips(config):
