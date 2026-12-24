@@ -54,6 +54,21 @@ process.
 
 ## [Unreleased]
 
+### Check before upgrading
+
+- `Geometry.load()` raises `ValueError` for an unknown `quality`, which was a
+  `KeyError`, and for an unknown `backend` or a negative `max_objects` or
+  `max_vertices`, which it accepted before (#128):
+
+  ```python
+  Geometry.load(path, backend="foo")  # before: used the Python backend
+  Geometry.load(path, backend="python")  # now: name the backend you want
+  ```
+
+### Python API
+
+- `Geometry.load()` accepts the file name as a string (#128).
+
 ### GDML support
 
 - A file that holds only a world volume, such as a single part, is now drawn. It
