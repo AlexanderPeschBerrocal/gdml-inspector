@@ -18,7 +18,8 @@ flowchart TD
     Mesh --> Outputs
     Outputs --> Single[Standalone HTML]
     Outputs --> Lazy[Lazy HTML, chunks and metadata]
-    Outputs --> Diff[Semantic comparison report]
+    Walk --> Semantic[Semantic model of every placement]
+    Semantic --> Diff[Comparison report]
     Outputs --> GLTF[glTF / GLB hierarchy]
     Outputs --> API[Public Geometry API]
     Single --> Browser[Shared browser controls and rendering]
@@ -27,9 +28,9 @@ flowchart TD
 
 The traversal requests meshes as it visits placements. Definitions and meshes
 are reusable; placement transforms and identities are distinct. Diagnostics
-travel with the build into exports and API results. Diff currently operates on
-built scenes, so it inherits mesh omissions and budgets; it is not a separate,
-complete semantic parser.
+travel with the build into exports and API results. The comparison uses the same
+parser and traversal but no meshes: `semantic.py` records every placement with its
+declared solid and material, so mesh omissions and budgets don't affect it.
 
 ## Python responsibilities
 
@@ -37,6 +38,8 @@ complete semantic parser.
 | --- | --- |
 | `geometry.py` | Definitions, numeric expressions, units, transforms, primitive meshing, cached meshes, shared traversal, diagnostics and scene records |
 | `loops.py` | Expands `<loop>` elements while evaluating expression attributes in document order |
+| `placements.py` | Expands replicas, divisions, parameterised volumes and external files into ordinary placements before traversal |
+| `csg.py` | Union, subtraction and intersection of closed meshes for the Python mesher |
 | `units.py` | Geant4's units and the names its expressions predefine |
 | `pyg4ometry_backend.py` | Optional solid tessellation and fallback diagnostics; retains local traversal |
 | `hierarchy.py` | Placement-tree metadata, compact records and declared solid parameters |
@@ -64,7 +67,7 @@ Builders adapt the traversal through a few hooks:
 
 | Hook | Use |
 | --- | --- |
-| `add_volume()` | Accumulate admitted geometry; specialized for chunks, semantic-diff placement records and API mesh/placement records |
+| `add_volume()` | Accumulate admitted geometry; specialized for chunks and API mesh/placement records; the semantic model records the placement here without meshing it |
 | `_budget_exceeded()` / `_record_budget_exceeded()` | Check the relevant accumulator and report whole-object truncation |
 | `_on_object_added()` | Associate admitted lazy objects with hierarchy metadata |
 | `_on_placement()` | Record each placement's local transform and position in the tree |
@@ -75,10 +78,10 @@ hooks. glTF needs local transforms to preserve nesting; the HTML viewers also
 need composed world transforms for inspection and rendering. Lazy hierarchy
 metadata is shared through `hierarchy.py`.
 
-Diff and API builders specialize accumulation without changing traversal. The
-API caches one local-space `Mesh` per used solid reference and records each
-placement's world matrix. Consumers should use that [public API](api.md), not
-internal `ObjectDict`/`SceneDict` shapes.
+The semantic model and the API builder specialize accumulation without changing
+traversal. The API caches one local-space `Mesh` per used solid reference and
+records each placement's world matrix. Consumers should use that
+[public API](api.md), not internal `ObjectDict`/`SceneDict` shapes.
 
 For exporter changes, preserve the common whole-object budget semantics. Lazy
 parts spill when full or when the open-array budget is exceeded; XML and placement
@@ -95,6 +98,7 @@ standalone data or asynchronously loaded lazy data.
 | --- | --- |
 | `camera.js` | Projection, camera matrices, scale bar and framing |
 | `tree.js`, `picking.js`, `inspector.js` | Hierarchy, depth-tested ID picking, selection and details |
+| `eta.js` | Lines of constant pseudorapidity and their labels |
 | `filters.js` | Shared metadata-based filtering and control panel |
 | `clipping.js` | State, controls, plane/wedge semantics and shader predicate |
 | `appearance.js`, `presentation.js` | Material/placement appearance, background and presets |
@@ -133,8 +137,8 @@ Transparent capture uses black/white renders with identical foreground ink.
 `importlib.resources` loads assets from installed wheels. Template substitution
 runs in one pass so inserted GDML text cannot become another template token.
 Embedded JSON escapes script-ending sequences, and browser labels escape markup.
-The server binds to `127.0.0.1`, serves an explicit directory without changing the
-working directory, and closes its socket on shutdown.
+The server binds to `127.0.0.1`, serves only the exported page and its assets
+without changing the working directory, and closes its socket on shutdown.
 
 ## Contracts and extension points
 

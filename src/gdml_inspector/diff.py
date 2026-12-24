@@ -6,8 +6,8 @@ whatever its solid, plus name-independent descriptions of solids (nested
 sections, Boolean operands and their transforms) and materials (density and
 composition). Placements are matched by address-suffix-insensitive path and
 each pair is classified as unchanged, changed or uncomparable; repeated
-placements that cannot be told apart are reported as ambiguous. Synchronised
-side-by-side viewing is #9's UI half and is not implemented here.
+placements that cannot be told apart are reported as ambiguous. ``compare.py``
+shows the result in the browser, side by side or as an overlay.
 """
 
 from __future__ import annotations

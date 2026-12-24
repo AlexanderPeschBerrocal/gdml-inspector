@@ -104,9 +104,11 @@ The dedicated CI job tests this file on Ubuntu using the development interpreter
 and records the installed backend version. It checks backend identity, box bounds,
 a Boolean subtraction whose volume agrees with the Python mesher's, the mesh
 resolution, Booleans with a transformed first operand, reader
-failures caused by dangling references, primitive meshes against pyg4ometry's,
-and both HTML CLI
-entry points. Base tests separately cover missing-backend errors and diagnostic
+failures caused by dangling references, and both HTML CLI entry points. The
+comparison of primitive meshes with pyg4ometry's is in
+`tests/test_solid_orientation.py`, which no CI job runs with pyg4ometry installed
+([#134](https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues/134)); run
+it locally after changing a mesher. Base tests separately cover missing-backend errors and diagnostic
 shape without requiring pyg4ometry. No cross-platform/backend-wide certification
 is implied.
 
@@ -172,7 +174,7 @@ largely unexercised in that run. Generate a fresh report for today's code.
 | `mypy.yml` | PR, push to `main`, manual | Package and script type checks |
 | `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests |
 | `release.yml` | Manual dispatch | Prepare and push an explicitly requested release commit/tag |
-| `publish-release.yml` | `v*` tag push | Validate, build, smoke-test and publish GitHub Release artifacts |
+| `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate, build, smoke-test and publish GitHub Release artifacts |
 
 Branch pushes run only through their pull request, so each commit is tested
 once; a newer push to the same pull request cancels the run it replaces. Runs on
