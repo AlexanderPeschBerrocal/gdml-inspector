@@ -8,7 +8,12 @@ import sys
 import pytest
 
 from gdml_inspector import cli, lazy
-from gdml_inspector.grouping import Grouping, GroupingError, load_rules
+from gdml_inspector.grouping import (
+    Grouping,
+    GroupingError,
+    classify_chunk,
+    load_rules,
+)
 
 SCENE = """
 <volume name="ecal1_vol"><materialref ref="G4_Fe"/><solidref ref="shape"/></volume>
@@ -472,3 +477,65 @@ def test_grouping_unit_behaviour_without_an_export():
     )
     with pytest.raises(GroupingError):
         Grouping("sideways")
+
+
+def cocoa(name, z=(0, 1), r=(0, 1), material="G4_Fe"):
+    volume = lazy.base.VolumeDef(name, material, "s", None, 0)  # type: ignore[arg-type]
+    return classify_chunk(volume, "world/p", [0, 0, z[0]], [1, 1, z[1]], *r)
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("ECAL2", ("ECAL", "Barrel layer 2")),
+        ("ECAL2_3", ("ECAL", "Barrel layer 2.3")),
+        ("HCAL12_1", ("HCAL", "Barrel layer 12.1")),
+        ("HCAL", ("HCAL", "Barrel layer ?")),
+        ("ECAL1_endcap", ("ECAL", "Endcap layer 1")),
+        ("ECAL1_endcap_forward", ("ECAL", "Endcap +z layer 1")),
+        ("ECAL1_endcap_backward", ("ECAL", "Endcap -z layer 1")),
+        ("ironGap", ("Calo support", "Barrel iron gap")),
+        ("iron_gap", ("Calo support", "Barrel iron gap")),
+        ("ironGap_endcap_forward", ("Calo support", "Endcap +z iron gap")),
+        ("ironGap_endcap_back", ("Calo support", "Endcap -z iron gap")),
+        ("magnet", ("Other", "magnet")),
+    ],
+)
+def test_cocoa_names(name, expected):
+    assert cocoa(name) == expected
+
+
+@pytest.mark.parametrize(
+    "z, r, layer",
+    [
+        ((-200, 200), (30, 32), "Barrel r≈31 mm"),
+        ((100, 300), (30, 32), "Barrel r≈31 mm"),  # long, although off centre
+        ((-1, 3), (30, 90), "Barrel r≈60 mm"),  # thin, but at the centre
+        ((400, 402), (30, 90), "Endcap +z |z|≈401 mm"),
+        ((-402, -400), (30, 90), "Endcap -z |z|≈401 mm"),
+        # An endcap is shorter than four times its radial size.
+        ((400, 439), (30, 40), "Endcap +z |z|≈420 mm"),
+        ((400, 441), (30, 40), "Barrel r≈35 mm"),
+    ],
+)
+def test_cocoa_tracker_layers_follow_the_shape(z, r, layer):
+    assert cocoa("pixel_1", z, r) == ("Tracker", layer)
+
+
+@pytest.mark.parametrize(
+    "name, material",
+    [
+        ("inner", "G4_Fe"),
+        ("trk", "G4_Fe"),
+        ("pix", "G4_Fe"),
+        ("strip", "G4_Fe"),
+        ("sensor", "Silicon"),
+        ("sensor", "G4_Si"),
+    ],
+)
+def test_cocoa_recognises_tracker_parts(name, material):
+    assert cocoa(name, material=material)[0] == "Tracker"
+    assert cocoa(f"{name}_endcap", (-1, 1), (30, 32), material) == (
+        "Tracker",
+        "Endcap +z |z|≈0 mm",
+    )

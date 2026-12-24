@@ -7,7 +7,7 @@ import math
 import pytest
 
 from gdml_inspector import diff, geometry
-from gdml_inspector.semantic import build_model
+from gdml_inspector.semantic import build_model, compare_values
 
 
 def _placed_leaf_gdml(
@@ -775,3 +775,178 @@ def test_backend_and_budget_options_do_not_change_the_result(write_gdml, tmp_pat
         report = json.loads(out.read_text())
         reports.append({k: report[k] for k in ("summary", "changed", "coverage")})
     assert reports[0] == reports[1]
+
+
+# --- Nothing is left out of the result without a word ------------------------
+
+
+def test_an_undefined_part_of_a_nested_material_is_incomplete(write_gdml):
+    """The gap is two levels down, inside a mixture's own mixture."""
+    materials = """
+<material name="inner"><D value="1" unit="g/cm3"/><fraction n="1" ref="{}"/></material>
+<material name="outer"><D value="2" unit="g/cm3"/><fraction n="1" ref="inner"/></material>
+"""
+    paths = {
+        ref: write_gdml(
+            solids='<box name="shape" x="2" y="4" z="6"/>',
+            materials=materials.format(ref),
+            structure="""
+<volume name="leaf"><materialref ref="outer"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+        )
+        for ref in ("G4_Si", "nowhere")
+    }
+    assert _report(paths["G4_Si"], paths["G4_Si"])["complete"]
+    report = _report(paths["nowhere"], paths["nowhere"])
+    assert not report["complete"]
+    (entry,) = report["uncomparable"]
+    assert any("'nowhere' is not defined" in reason for reason in entry["reasons"])
+
+
+def _unexpanded(write_gdml, daughters):
+    """The reported differences of two worlds with daughters that no part of
+    the program expands."""
+    paths = [
+        write_gdml(
+            solids='<box name="shape" x="2" y="4" z="6"/>',
+            structure=f"""
+<volume name="7"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="7.0"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  {text}</volume>""",
+        )
+        for text in daughters
+    ]
+    report = _report(*paths)
+    assert not report["complete"]
+    return [entry["unexpandedDaughters"] for entry in report["changed"]]
+
+
+def _replica(width, ref="7"):
+    return (
+        f'<replicavol number="4"><volumeref ref="{ref}"/><replicate_along_axis>'
+        f'<direction x="1"/><width value="{width}" unit="mm"/>'
+        '<offset value="0" unit="mm"/></replicate_along_axis></replicavol>'
+    )
+
+
+@pytest.mark.parametrize("changed", [0, 1])
+def test_each_of_two_unexpanded_daughters_is_compared(write_gdml, changed):
+    widths = [3, 3]
+    widths[changed] = 5
+    before = _replica(3) * 2
+    after = "".join(_replica(w) for w in widths)
+    (difference,) = _unexpanded(write_gdml, [before, after])
+    key = f"replicavol[{changed}].replicate_along_axis[0].width[0].value"
+    assert difference == {key: {"from": 3.0, "to": 5.0, "unit": ""}}
+
+
+@pytest.mark.parametrize("changed", [0, 1])
+def test_repeated_children_of_an_unexpanded_daughter_are_compared(write_gdml, changed):
+    def parameterised(xs):
+        entries = "".join(
+            f'<parameters number="{i}"><position x="{x}"/></parameters>'
+            for i, x in enumerate(xs, 1)
+        )
+        return (
+            '<paramvol ncopies="2"><volumeref ref="7"/><parameterised_position_size>'
+            f"{entries}</parameterised_position_size></paramvol>"
+        )
+
+    xs = [1, 2]
+    xs[changed] = 9
+    (difference,) = _unexpanded(write_gdml, [parameterised([1, 2]), parameterised(xs)])
+    key = f"paramvol[0].parameterised_position_size[0].parameters[{changed}]"
+    assert list(difference) == [f"{key}.position[0].x"]
+
+
+def test_references_are_names_even_when_they_look_like_numbers(write_gdml):
+    (difference,) = _unexpanded(write_gdml, [_replica(3, "7"), _replica(3, "7.0")])
+    assert difference == {
+        "replicavol[0].volumeref[0].ref": {"from": "7", "to": "7.0", "unit": ""}
+    }
+
+
+def test_values_are_compared_by_kind():
+    tolerances = {"length": 0.5, "angle": 0.1, "relative": 0.01}
+
+    def differs(a, b):
+        return "k" in compare_values(
+            {} if a is None else {"k": a}, {} if b is None else {"k": b}, tolerances
+        )
+
+    # Lengths and angles by absolute difference, up to and including the limit.
+    assert not differs(("length", 1.0), ("length", 1.5))
+    assert differs(("length", 1.0), ("length", 1.75))
+    assert not differs(("length", 1000.0), ("length", 1000.5))
+    assert differs(("angle", 1.0), ("angle", 1.5))
+    # Numbers by relative difference.
+    assert not differs(("number", 1000.0), ("number", 1009.0))
+    assert differs(("number", 0.001), ("number", 0.002))
+    # Text exactly, and never like a number.
+    assert differs(("text", "1"), ("text", "1.0"))
+    assert differs(("text", "1"), ("number", 1.0))
+    # Values of different kinds are never the same.
+    assert differs(("length", 1.0), ("number", 1.0))
+    # A value that only one side has.
+    assert differs(None, ("length", 0.0))
+    assert differs(("length", 0.0), None)
+
+
+def test_a_value_on_only_one_side_changes_the_structure(write_gdml):
+    third = '<zplane rmin="0" rmax="4" z="9"/>'
+    solid = (
+        '<polycone name="shape" deltaphi="6.283185307179586">'
+        '<zplane rmin="0" rmax="4" z="-5"/><zplane rmin="0" rmax="4" z="5"/>'
+        "{}</polycone>"
+    )
+    path_a = _placed_leaf_gdml(write_gdml, solid=solid.format(""))
+    path_b = _placed_leaf_gdml(write_gdml, solid=solid.format(third))
+    (entry,) = _report(path_a, path_b)["changed"]
+    assert "dimensions" not in entry
+    assert entry["solidStructure"]["zplane[2].z"]["from"] is None
+    assert entry["solidStructure"]["zplane[2].z"]["to"] == 9.0
+
+
+@pytest.mark.parametrize("missing", ["A", "B"])
+def test_a_material_defined_in_only_one_file_is_uncomparable(write_gdml, missing):
+    def write(defined):
+        return write_gdml(
+            materials='<material name="G4_PbWO4" Z="50"><D value="8.28"/>'
+            '<atom value="100"/></material>'
+            if defined
+            else "",
+            solids='<box name="shape" x="2" y="4" z="6"/>',
+            structure="""
+<volume name="leaf"><materialref ref="G4_PbWO4"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+        )
+
+    report = _report(write(missing != "A"), write(missing != "B"))
+    assert not report["complete"]
+    assert report["changed"] == []
+    (entry,) = report["uncomparable"]
+    assert entry["reasons"] == [
+        f"material 'G4_PbWO4' is defined in only one file (not in {missing}); "
+        "its content was not compared"
+    ]
+
+
+@pytest.mark.parametrize(
+    "bucket", [None, "added", "removed", "changed", "ambiguous", "uncomparable"]
+)
+def test_the_summary_claims_no_differences_only_without_any(
+    example_gdml, capsys, bucket
+):
+    report = _report(example_gdml, example_gdml)
+    if bucket:
+        report["summary"][bucket] = 1
+        report["complete"] = bucket not in {"ambiguous", "uncomparable"}
+    diff.print_summary(report)
+    out = capsys.readouterr().out
+    assert ("No differences" in out) is (bucket in {None, "uncomparable"})
+    assert ("Comparison incomplete" in out) is (bucket in {"ambiguous", "uncomparable"})
+    assert ("group(s) were not paired" in out) is (bucket == "ambiguous")
+    assert ("some fields could not be compared" in out) is (bucket == "uncomparable")

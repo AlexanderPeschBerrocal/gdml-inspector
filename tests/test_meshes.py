@@ -201,3 +201,62 @@ def test_partial_torus_closes_its_sector_faces():
     )
     assert_valid_triangles(triangles)
     assert_closed_edges(triangles)
+
+
+@pytest.mark.parametrize(
+    "zcut1, zcut2, drawn",
+    [
+        (-4, 4, (-4, 4)),
+        (-9, 9, (-4, 4)),  # cuts beyond the ellipsoid
+        (3.9, 9, (3.9, 4)),
+        (-9, -3.9, (-4, -3.9)),
+        (4, 9, None),
+        (4.2, 9, None),
+        (-9, -4.2, None),
+        (5, 9, None),
+        (-9, -4, None),
+        (-9, -5, None),
+        (1, 1, None),
+        (2, 1, None),
+    ],
+)
+def test_ellipsoid_cuts_at_their_limits(zcut1, zcut2, drawn):
+    triangles = mesh(
+        f'<ellipsoid ax="2" by="3" cz="4" zcut1="{zcut1}" zcut2="{zcut2}" lunit="mm"/>'
+    )
+    if drawn is None:
+        assert triangles == []
+    else:
+        assert_closed_edges(triangles)
+        box = bounds(vertices(triangles))
+        assert (box[2], box[5]) == pytest.approx(drawn)
+
+
+@pytest.mark.parametrize("axis", ["ax", "by", "cz"])
+def test_an_ellipsoid_without_extent_is_not_drawn(axis):
+    axes = {"ax": 2, "by": 3, "cz": 4, axis: 0}
+    attributes = " ".join(f'{k}="{v}"' for k, v in axes.items())
+    assert mesh(f'<ellipsoid {attributes} lunit="mm"/>') == []
+
+
+@pytest.mark.parametrize(
+    "corners, z, scale, drawn",
+    [
+        (3, 1, 0.5, True),
+        (2, 1, 0.5, False),
+        (3, 1, 0, False),
+        (3, 1, -1, False),
+        (3, -1, 1, False),  # both sections at one z
+        (3, -2, 1, False),
+    ],
+)
+def test_extrusions_need_three_corners_and_rising_sections(corners, z, scale, drawn):
+    points = [(0, 0), (0, 2), (3, 0)][:corners]
+    polygon = "".join(f'<twoDimVertex x="{x}" y="{y}"/>' for x, y in points)
+    triangles = mesh(
+        f"""<xtru lunit="mm">{polygon}
+        <section zOrder="0" zPosition="-1" xOffset="0" yOffset="0" scalingFactor="1"/>
+        <section zOrder="1" zPosition="{z}" xOffset="0" yOffset="0" scalingFactor="{scale}"/>
+        </xtru>"""
+    )
+    assert bool(triangles) is drawn
