@@ -8,6 +8,7 @@ working tree, no stray tag."""
 import datetime
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -88,8 +89,6 @@ def bare_release_repo(tmp_path) -> Path:
     """A copy of the working tree as a fresh repo, as if the last release was
     0.3.0 and the CHANGELOG had no section for the next version. The tests must
     not depend on what this repository itself has released this month."""
-    import shutil
-
     if shutil.which("bump-my-version", path=_env()["PATH"]) is None:
         pytest.fail(
             "bump-my-version is not installed: run `uv sync --locked` (it is in "
@@ -130,11 +129,13 @@ def release_repo(bare_release_repo) -> Path:
     return bare_release_repo
 
 
-def release(repo: Path) -> subprocess.CompletedProcess:
+def release(
+    repo: Path, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(repo / "scripts" / "release.py")],
+        [sys.executable, str(repo / "scripts" / "release.py"), *args],
         cwd=repo,
-        env=_env(),
+        env=env or _env(),
         capture_output=True,
         text=True,
     )
@@ -326,6 +327,80 @@ def test_release_rejects_a_missing_changelog_section_with_zero_trace(
     assert head(bare_release_repo) == start
     assert is_clean(bare_release_repo)
     assert tags(bare_release_repo) == []
+
+
+def env_with_failing(folder: Path, tool: str, when: str) -> dict[str, str]:
+    """_env(), but `tool` fails if its first argument is `when`. A failing
+    `uv lock` has already changed uv.lock."""
+    env = _env()
+    real = shutil.which(tool, path=env["PATH"])
+    assert real is not None
+    folder.mkdir()
+    fake = folder / tool
+    fake.write_text(
+        "#!/bin/sh\n"
+        f'if [ "$1" = {when} ]; then\n'
+        '  [ "$1" = lock ] && echo "# half-written" >> uv.lock\n'
+        '  echo "the reason" >&2\n'
+        "  exit 2\n"
+        "fi\n"
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    env["PATH"] = os.pathsep.join([str(folder), env["PATH"]])
+    return env
+
+
+@pytest.mark.parametrize(
+    ("tool", "when"),
+    [
+        ("bump-my-version", "show"),
+        ("bump-my-version", "bump"),
+        ("uv", "lock"),
+        ("git", "add"),
+        ("git", "commit"),
+        ("git", "tag"),
+    ],
+)
+def test_a_failed_step_says_why_and_is_undone(release_repo, tmp_path, tool, when):
+    start = head(release_repo)
+
+    result = release(release_repo, env=env_with_failing(tmp_path / "bin", tool, when))
+
+    assert result.returncode == 1
+    assert f"release.py: error: `{tool} {when}" in result.stderr
+    assert "failed with exit code 2: the reason" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert head(release_repo) == start
+    assert is_clean(release_repo)
+    assert tags(release_repo) == []
+
+    # Nothing is left behind that stops the next attempt.
+    again = release(release_repo)
+    assert again.returncode == 0, again.stderr
+
+
+def test_next_says_why_it_failed(bare_release_repo, tmp_path):
+    env = env_with_failing(tmp_path / "bin", "bump-my-version", "show")
+
+    result = release(bare_release_repo, "--next", env=env)
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "failed with exit code 2: the reason" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_a_missing_tool_is_named(bare_release_repo, tmp_path):
+    env = _env()
+    env["PATH"] = str(tmp_path)
+
+    result = release(bare_release_repo, "--next", env=env)
+
+    assert result.returncode == 1
+    assert "cannot run `bump-my-version show" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_workflows_started_by_others_can_be_started():
