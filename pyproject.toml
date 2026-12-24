@@ -40,9 +40,9 @@ browser = [
     # over workers is what keeps the suite's wall time manageable.
     "pytest-xdist>=3.6,<4",
 ]
-lint = ["ruff==0.16.5"]
+lint = ["ruff==0.17.7"]
 typing = [
-    "mypy==1.19.1",
+    "mypy==2.5.0",
     "typing-extensions>=4.12",
     # scripts/release.py and check_release.py's own 3.10-compat tomllib
     # fallback: mypy's python_version=3.10 setting (pyproject.toml below)
@@ -51,7 +51,7 @@ typing = [
     # one is NOT conditioned on the running interpreter's version.
     "tomli>=2",
 ]
-release = ["bump-my-version==1.6.1"]
+release = ["bump-my-version==1.8.8"]
 hooks = [{ include-group = "lint" }, "pre-commit>=4,<5"]
 build = ["build>=1.2", "setuptools==84.2.1", "wheel==0.48.0"]
 dev = [
