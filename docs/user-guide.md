@@ -340,7 +340,8 @@ Keep all bundled files together and serve the extracted lazy export over HTTP.
 `--reuse-assets` refreshes a lazy viewer's HTML around existing assets. It rejects
 changed input digests, changed explicit build options, incompatible schemas or
 missing/corrupt assets with exit code 4. Options not explicitly supplied retain
-the recorded build settings. It does not rerun parsing or strict diagnostics.
+the recorded build settings. It does not rerun parsing or strict diagnostics,
+so `--strict`, `--report` and `--validate-only` have no effect with it.
 Pass `--out` with the printed path to reuse an export made by `--serve` without `--out`.
 [Export formats](export-formats.md) describes provenance and compatibility.
 
@@ -384,7 +385,7 @@ entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
 quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
-file.
+or unreadable file or a wrong option.
 
 ### View two geometries side by side
 
@@ -464,7 +465,8 @@ to. Linked cameras and clipping include the overlay.
 gdml-inspector --gltf examples/detector.gdml --backend python --out exports/detector.glb
 ```
 
-GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`.
+GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`. Other
+extensions are refused.
 Placements retain hierarchy and repeated volumes share meshes. Standard backend,
 quality, container/world and object/vertex options apply; `--report FILE` exports
 diagnostics. Coordinates convert from mm to metres without an axis remap.

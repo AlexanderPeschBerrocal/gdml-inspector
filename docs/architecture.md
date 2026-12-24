@@ -57,6 +57,7 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `_assets.py` | Loads packaged HTML/JS and substitutes template tokens once |
 | `server.py` | Local HTTP server for one exported page and its assets; default output paths |
 | `cli.py` | Mode dispatch and concise exception/exit handling |
+| `_options.py` | Options shared by the export modes, value checks and warnings about options without effect |
 
 ## Shared traversal and builder hooks
 

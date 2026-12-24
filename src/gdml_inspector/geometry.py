@@ -29,7 +29,7 @@ Triangle = tuple[Vec3, Vec3, Vec3]
 
 BACKENDS = ("python", "pyg4ometry", "auto")
 BACKEND_HELP = (
-    "Solid mesher: 'python' (default) is built in, 'pyg4ometry' needs that "
+    "Solid mesher: 'python' is built in, 'pyg4ometry' needs that "
     "package; 'auto' is the same as 'python'"
 )
 QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}

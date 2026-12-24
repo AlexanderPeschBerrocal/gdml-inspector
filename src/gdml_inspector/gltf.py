@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 from . import __version__
 from . import geometry as base
+from ._options import HelpFormatter, add_geometry_options
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 _COMPONENT_TYPE_FLOAT = 5126
@@ -331,34 +332,30 @@ def write_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
 
 
+def output_path(text: str) -> Path:
+    path = Path(text)
+    if path.suffix.lower() not in (".glb", ".gltf"):
+        raise argparse.ArgumentTypeError(f"{text!r} does not end in .glb or .gltf")
+    return path
+
+
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="gdml-inspector --gltf",
         description="Export GDML geometry to glTF 2.0 (.gltf + .bin) or GLB (.glb).",
+        formatter_class=HelpFormatter,
     )
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
     parser.add_argument(
-        "--out", type=Path, default=None, help="Output .glb or .gltf path"
+        "--out",
+        type=output_path,
+        default=None,
+        help="Output path; .glb is one file, .gltf writes a .bin file beside it",
     )
-    parser.add_argument(
-        "--backend", choices=base.BACKENDS, default="python", help=base.BACKEND_HELP
-    )
-    parser.add_argument(
-        "--quality", choices=sorted(base.QUALITY_SEGMENTS), default="medium"
-    )
-    parser.add_argument(
-        "--include-containers",
-        action="store_true",
-        help="Give container volumes a mesh too, except the world",
-    )
-    parser.add_argument(
-        "--include-world", action="store_true", help="Give the world volume a mesh"
-    )
-    parser.add_argument("--max-objects", type=int, default=100_000)
-    parser.add_argument("--max-vertices", type=int, default=5_000_000)
+    add_geometry_options(parser)
     parser.add_argument(
         "--report",
         type=Path,
