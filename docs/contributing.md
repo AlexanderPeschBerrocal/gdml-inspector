@@ -149,6 +149,8 @@ package without development groups, or use `.[pyg4ometry]` for optional meshing.
 ## Documentation changes
 
 Use [the documentation index](README.md) to choose the right home for a topic.
+The top-level `README.md` is also the package's page on PyPI, so it needs full URLs
+for links and images; a test checks this.
 Keep current behaviour separate from planned work and dated measurements. Update
 links when moving sections, check example commands against the CLI/API, and retain
 fidelity caveats when shortening prose. GitHub issues own feature proposals;
