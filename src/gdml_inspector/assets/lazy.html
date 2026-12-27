@@ -955,7 +955,7 @@ function updateAxisLabels(mvp,enabled) {
 let projection='perspective'; // or 'orthographic' (see assets/camera.js)
 function cameraState() { return {yaw,pitch,dist,panX,panY,viewCenter,up:cameraUp,projection}; }
 // For world positions (labels) and, with its origin, for the shaders (see assets/camera.js).
-function cameraMvp(origin) { return cameraMatrix(cameraState(),canvas.width/canvas.height,radius/1000,radius*30,origin); }
+function cameraMvp(origin) { return sceneCameraMatrix(cameraState(), canvas.width/canvas.height, center, radius, radius/1000, origin); }
 function cameraView() { const origin=cameraOrigin(cameraState()); return {mvp:cameraMvp(origin),origin}; }
 function updateScaleBar() {
   const bar=scaleBarFor(cameraState(),canvas.clientHeight);
@@ -1074,9 +1074,9 @@ function render() {
 }
 
 attachNavigation(canvas,{
-  orbit:(dx,dy)=>{ yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); cameraUp=[0,1,0]; requestRender(); },
+  orbit:(dx,dy)=>{ [yaw, pitch] = orbitAngles(cameraState(), dx, dy, 1.45); requestRender(); },
   pan:(dx,dy)=>{ panX-=dx*dist/900; panY+=dy*dist/900; requestRender(); },
-  zoom:factor=>{ dist=Math.max(radius*0.01,Math.min(radius*50,dist*factor)); requestRender(); },
+  zoom:factor=>{ dist=zoomDistance(dist,factor,radius); requestRender(); },
 });
 buildPanelToggle(requestRender);
 window.addEventListener('resize',requestRender);
@@ -1490,7 +1490,7 @@ async function focusOnPathNow(path) {
 function frameBox(box) {
   if (!box) { viewCenter = center.slice(); dist = radius * 1.35; }
   else {
-    const fit = fitBox(box, radius * 0.02);
+    const fit = fitBox(box, radius * 0.02, Math.max(1, canvas.clientWidth) / Math.max(1, canvas.clientHeight));
     viewCenter = fit.centre; dist = fit.dist;
   }
   panX = 0; panY = 0;

@@ -1,7 +1,7 @@
 """The --compare page's linked cameras (#85) and clipping (#86), driven in
 headless Chromium.
 
-Two small fixtures differ by one known placement change (pixel_b moved by
+Two small fixtures differ by one known placement change (pixel_b usually moves
 40 mm), so the panes start with different bounds and so different default
 cameras. Navigation goes through the real mouse handlers of each pane.
 """
@@ -25,10 +25,12 @@ STRUCTURE = """
 
 
 @pytest.fixture
-def compare_page(page, tmp_path, write_gdml):
+def compare_page(page, tmp_path, write_gdml, request):
     solids = '<box name="shape" x="20" y="40" z="60" lunit="mm"/>'
     path_a = write_gdml(solids=solids, structure=STRUCTURE.format(x=50))
-    path_b = write_gdml(solids=solids, structure=STRUCTURE.format(x=90))
+    path_b = write_gdml(
+        solids=solids, structure=STRUCTURE.format(x=getattr(request, "param", 90))
+    )
     output = tmp_path / "compare.html"
     assert (
         compare.main(
@@ -93,6 +95,37 @@ def test_panes_start_aligned_to_pane_a(compare_page):
     # Pane B's own default view would differ: its bounds are wider.
     centre_b = pane(page, "b").evaluate("center")
     assert json.loads(camera(page, "b"))["viewCenter"] != centre_b
+
+
+@pytest.mark.parametrize("compare_page", [2200], indirect=True)
+def test_fitting_a_distant_part_in_b_does_not_clip_a(compare_page):
+    page = compare_page
+    page.set_viewport_size({"width": 1400, "height": 900})
+    page.check("#showControls")
+    settle(page)
+    pane(page, "b").click("#viewXYPos")
+    pane(page, "b").click("#fitAll")
+    settle(page)
+    assert camera(page, "a") == camera(page, "b")
+    # Pick the centre of pixel_a at (-50, 0, 0) in the smaller scene.
+    picked = pane(page, "a").evaluate(
+        """() => {
+          const m = cameraMvp();
+          const x = (m[12] - 50 * m[0]) / (m[15] - 50 * m[3]);
+          const id = pickAt(Math.floor((1 + x) * canvas.width / 2), Math.floor(canvas.height / 2));
+          return SCENE.objects[id]?.path;
+        }"""
+    )
+    assert picked == "world/pixel_a"
+    # The linked fit can be farther than A's own zoom limit. A wheel
+    # event to zoom out must not jump back in to that limit.
+    before = json.loads(camera(page, "a"))["dist"]
+    limit = pane(page, "a").evaluate("50 * radius")
+    assert before > limit
+    wheel(page, "a", 100)
+    assert json.loads(camera(page, "a"))["dist"] == before
+    wheel(page, "a", -10)
+    assert limit < json.loads(camera(page, "a"))["dist"] < before
 
 
 @pytest.mark.parametrize("source,target", [("a", "b"), ("b", "a")])

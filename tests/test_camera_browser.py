@@ -206,6 +206,49 @@ def test_fit_selection_centres_the_selected_placement(viewer):
     assert box == pytest.approx(viewer.centre("world/hcal_b"), abs=1e-6)
 
 
+def test_fit_all_in_a_narrow_window(viewer):
+    page = viewer.page
+    page.set_viewport_size({"width": 420, "height": 800})
+    page.click("#viewXYPos")
+    for projection in ("perspective", "orthographic"):
+        viewer.projection(projection)
+        page.click("#fitAll")
+        viewer.wait_idle()
+        next_frames(page)
+        box = page.evaluate("canvas.getBoundingClientRect().toJSON()")
+        for path in ("world/ecal_c", "world/hcal_b"):
+            x, _ = viewer.project(viewer.centre(path))
+            assert box["x"] < x < box["x"] + box["width"], (projection, path)
+
+
+@pytest.mark.parametrize(
+    ("projection", "zoom"), [("perspective", 50), ("orthographic", 0.01)]
+)
+def test_zoom_keeps_the_front_box_in_view(viewer, projection, zoom):
+    viewer.page.click("#viewXYPos")
+    viewer.projection(projection)
+    viewer.move_camera(f"viewCenter = [0, 0, 0]; dist = radius * {zoom}")
+    viewer.click_object("world/front")
+    assert viewer.selected() == "world/front"
+
+
+def test_one_pixel_drag_after_a_side_view_keeps_z_pointing_up(viewer):
+    page = viewer.page
+    box = page.evaluate("canvas.getBoundingClientRect().toJSON()")
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    for view in VIEWS[2:]:
+        page.click(f"#{view}")
+        next_frames(page)
+        before = viewer.project([0, 0, 30])
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 1, y + 1)
+        page.mouse.up()
+        next_frames(page)
+        after = viewer.project([0, 0, 30])
+        assert 0 < math.dist(before, after) < 2, view
+
+
 def test_fit_all_frames_only_what_is_shown_and_never_an_empty_view(viewer):
     viewer.hide_all_but(["world/hcal_b"])
     viewer.page.click("#fitAll")

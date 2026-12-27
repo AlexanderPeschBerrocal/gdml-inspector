@@ -34,14 +34,36 @@ function lookAt(eye, target, up) {
 function cameraTarget(camera) {
   return [camera.viewCenter[0] + camera.panX, camera.viewCenter[1] + camera.panY, camera.viewCenter[2]];
 }
-function cameraEye(camera) {
-  const [cx, cy, cz] = cameraTarget(camera);
-  return [
-    cx + camera.dist * Math.cos(camera.pitch) * Math.sin(camera.yaw),
-    cy + camera.dist * Math.sin(camera.pitch),
-    cz + camera.dist * Math.cos(camera.pitch) * Math.cos(camera.yaw),
-  ];
+// Unit vector from the target to the eye, in the saved view's coordinates.
+function cameraBackward({yaw, pitch}) {
+  return [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
 }
+function cameraEye(camera) {
+  const back = cameraBackward(camera);
+  return cameraTarget(camera).map((v, i) => v + camera.dist * back[i]);
+}
+
+// Orbit around the view's up axis. XZ and YZ use Z up, including at the
+// poles of the usual Y-up coordinates. Keep the saved yaw/pitch convention.
+function orbitAngles(camera, dx, dy, limit) {
+  const turn = dx * 0.006;
+  const tilt = a => Math.max(-limit, Math.min(limit, a + dy * 0.006));
+  if (camera.up[2] !== 1) return [camera.yaw + turn, tilt(camera.pitch)];
+  const [x, y, z] = cameraBackward(camera);
+  const azimuth = Math.atan2(y, x) + turn;
+  const elevation = tilt(Math.atan2(z, Math.hypot(x, y)));
+  const a = Math.cos(elevation) * Math.cos(azimuth), b = Math.cos(elevation) * Math.sin(azimuth);
+  const c = Math.sin(elevation);
+  return [Math.atan2(a, c), Math.atan2(b, Math.hypot(a, c))];
+}
+
+// A fit or a linked camera can start outside this scene's zoom limits.
+// Allow a move back towards the normal range without jumping to its edge.
+function zoomDistance(dist, factor, radius) {
+  const low = Math.min(dist, radius * 0.01), high = Math.max(dist, radius * 50);
+  return Math.max(low, Math.min(high, dist * factor));
+}
+
 // The vertex shaders work with 32-bit floats. Far from the origin, a world position
 // times a matrix that holds the large camera distance rounds the depth by more than
 // the size of a small part. So positions are first taken relative to an origin near
@@ -65,6 +87,19 @@ function cameraMatrix(camera, aspect, near, far, origin = [0, 0, 0]) {
   return mat4mul(projection, lookAt(relative(cameraEye(camera)), relative(cameraTarget(camera)), camera.up));
 }
 
+// The eye may be far outside this scene, especially in a linked view.
+// Bracket its centre in camera depth with a full diagonal on each side.
+// An orthographic zoom changes the scale only, so even parts behind the
+// nominal eye must stay in the drawing range.
+function sceneCameraMatrix(camera, aspect, centre, diagonal, minNear, origin) {
+  const back = cameraBackward(camera);
+  const depth = cameraTarget(camera).reduce((d, v, i) => d + (v - centre[i]) * back[i], camera.dist);
+  const start = depth - diagonal;
+  const near = camera.projection === 'orthographic' ? start : Math.max(minNear, start);
+  const far = Math.max(near + diagonal, depth + diagonal);
+  return cameraMatrix(camera, aspect, near, far, origin);
+}
+
 // Millimetres per CSS pixel on the plane through the target (the only plane
 // where a perspective view has a single scale; an orthographic view has it everywhere).
 function millimetresPerPixel(camera, heightPx) {
@@ -86,11 +121,12 @@ function formatLength(mm) {
 }
 
 // The camera target and distance that frame a box [x0, y0, z0, x1, y1, z1]:
-// 1.6 times its diagonal (the sphere around it fits with margin), never closer
-// than `minimum`. Used by fit-all, fit-selection and the hierarchy's Focus.
-function fitBox(box, minimum) {
+// 1.6 times its diagonal, allowing for the smaller horizontal field of view
+// on a tall canvas. Used by fit-all, fit-selection and the hierarchy's Focus.
+function fitBox(box, minimum, aspect = 1) {
   const centre = [(box[0] + box[3]) / 2, (box[1] + box[4]) / 2, (box[2] + box[5]) / 2];
   const diagonal = Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]);
   // A single point (no extent) gets a small fixed window rather than zero.
-  return {centre, dist: Math.max(1.6 * (diagonal || minimum * 2.5), minimum)};
+  const distance = 1.6 * (diagonal || minimum * 2.5) / Math.min(1, aspect);
+  return {centre, dist: Math.max(distance, minimum)};
 }
