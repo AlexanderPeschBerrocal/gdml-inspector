@@ -343,7 +343,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
     materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        for volume in g.children(_required(builder.root, "structure"), "volume"):
+        for volume in builder.section_items("structure", "volume"):
             builder.check_material(volume, materials)
         return
     root = builder.gdml.resolve()
@@ -354,8 +354,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
         document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
     ) -> None:
         names.read_solids(document, prefix)
-        structure = _required(document.root, "structure")
-        for parent in structure:
+        for parent in document.section_items("structure"):
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
                 names.read_volume(document, prefix, parent)
@@ -504,7 +503,7 @@ def _merge_document(
         for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
             if key in node.attrib:
                 node.set(key, prefix + node.attrib[key])
-    solids = list(_required(nested.root, "solids"))
+    solids = list(nested.section_items("solids"))
     for solid in solids:
         if g.tag_name(solid) == "loop":
             solids.extend(solid)  # its solids, once per nesting level

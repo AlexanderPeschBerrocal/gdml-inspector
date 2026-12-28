@@ -12,7 +12,7 @@ import sys
 import xml.etree.ElementTree as ET
 from array import array
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
@@ -1620,13 +1620,22 @@ class GDMLSceneBuilder:
                 continue
             element.attrib[key] = str(resolved)
 
-    def _diagnose_units(self, solids: ET.Element) -> None:
+    def section_items(
+        self, section: str, tag: str | None = None
+    ) -> Iterator[ET.Element]:
+        """Read direct children of every matching section in document order."""
+        for block in children(self.root, section):
+            for item in block:
+                if tag is None or tag_name(item) == tag:
+                    yield item
+
+    def _diagnose_units(self, solids: Sequence[ET.Element]) -> None:
         """Report geometry-unit fallbacks, excluding material density units.
 
         Preserve inspection exports while making strict validation reject
         dimensions and transforms whose units cannot be trusted.
         """
-        solid_elements = set(solids.iter())
+        solid_elements = {el for block in solids for el in block.iter()}
         for element in self.root.iter():
             construct = tag_name(element)
             checks: list[tuple[str, dict[str | None, float], str]] = []
@@ -1703,9 +1712,8 @@ class GDMLSceneBuilder:
             f"{reason}"
             for name, reason in self.entity_problems.items()
         ]
-        solids_el = child(self.root, "solids")
-        structure = child(self.root, "structure")
-        if solids_el is None or structure is None:
+        solids = children(self.root, "solids")
+        if not solids or child(self.root, "structure") is None:
             raise ValueError(
                 " ".join(
                     ["GDML must contain <solids> and <structure> sections.", *problems]
@@ -1720,11 +1728,10 @@ class GDMLSceneBuilder:
                 message,
                 identifier=f"{self.gdml.name}/{file}",
             )
-        self._diagnose_units(solids_el)
-        define = child(self.root, "define")
-        if define is not None:
+        self._diagnose_units(solids)
+        for define in children(self.root, "define"):
             # Evaluated in document order: a constant/variable's value may
-            # reference any name already defined earlier in the same block.
+            # reference a name defined in this block or an earlier one.
             for el in list(define):
                 tag = tag_name(el)
                 if tag not in {
@@ -1822,13 +1829,13 @@ class GDMLSceneBuilder:
             for el in children(define, "scale"):
                 self._register(self.scales, "scale", el)
         loops.resolve(self)
-        for el in list(solids_el):
+        for el in self.section_items("solids"):
             self._register(self.solids, "solid", el)
         self._check_boolean_references()
-        for el in children(structure, "assembly"):
+        for el in self.section_items("structure", "assembly"):
             self._register(self.assemblies, "assembly", el)
         counts: dict[str, int] = {}
-        for el in children(structure, "volume"):
+        for el in self.section_items("structure", "volume"):
             name = el.attrib.get("name", f"volume_{len(counts)}")
             seq = counts.get(name, 0)
             counts[name] = seq + 1

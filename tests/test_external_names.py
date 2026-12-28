@@ -73,6 +73,18 @@ def test_an_external_file_uses_a_solid_of_the_main_file(load):
     assert diagnostics == [duplicate("solid", "s", "part", "main")]
 
 
+def test_external_file_and_its_solids_in_later_sections(load):
+    main = (
+        volume("unused", "world_box")
+        + "</structure><structure>"
+        + volume("main", "world_box", place_file("f", "part"))
+    )
+    part = ("</solids><solids>" + box("s", 10), volume("part", "s"), "part")
+    sizes, diagnostics = load(("", main, "main"), part=part)
+    assert sizes == {"main": 1000, "main/f": 10}
+    assert diagnostics == []
+
+
 def test_an_external_file_uses_a_volume_of_the_main_file(load):
     main = volume("leaf", "q") + volume("main", "world_box", place_file("f", "part"))
     sizes, diagnostics = load((box("q", 50), main, "main"), part=PART)
