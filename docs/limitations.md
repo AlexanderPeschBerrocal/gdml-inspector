@@ -29,6 +29,7 @@ raise rather than silently using identity transforms.
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
 | Undefined material | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
+| Several `<setup>` elements | The reader prefers the setup named `Default` and otherwise uses the first. A warning names the selected setup |
 | No `<setup>` with a world | Warning; the last volume is used as the world. Geant4 finds no world in such a file. An external file only needs one if it is placed without `volname` |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
 
