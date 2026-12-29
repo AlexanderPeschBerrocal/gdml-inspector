@@ -297,3 +297,31 @@ def test_a_missing_file_on_both_sides_is_not_shown_as_equal(page, tmp_path, writ
     assert warning.count("nowhere.gdml") == 2
     assert page.query_selector("#noDifferences") is None
     assert "comparison is incomplete" in page.inner_text("#changeList")
+
+
+def test_a_changed_property_table_is_summarised(page, tmp_path, write_gdml):
+    def write(factor):
+        values = " ".join(f"{row} {row * factor}" for row in range(1, 101))
+        return write_gdml(
+            define=f'<matrix name="table" coldim="2" values="{values}"/>',
+            materials='<material name="Glass" Z="14"><property name="RINDEX" '
+            'ref="table"/><D value="2"/><atom value="28"/></material>',
+            solids='<box name="shape" x="20" y="20" z="20"/>',
+            structure="""
+<volume name="leaf"><materialref ref="Glass"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="cell"><volumeref ref="leaf"/></physvol></volume>""",
+        )
+
+    errors = open_compare(page, tmp_path, write(1), write(2))
+    select(page, "world/cell")
+    table = page.query_selector_all("#details table")[1]
+    rows = [row.inner_text().split("\t") for row in table.query_selector_all("tr")]
+    assert [cell.strip() for cell in rows[1]][:3] == [
+        "property[RINDEX]",
+        "100 × 2 values",
+        "100 × 2 values",
+    ]
+    assert [cell.strip() for cell in rows[2]][:3] == ["row 1, column 2", "1", "2"]
+    assert rows[-1] == ["97 more values differ"]
+    assert errors == []

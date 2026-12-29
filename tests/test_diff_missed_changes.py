@@ -747,20 +747,59 @@ def test_a_changed_property_table_is_reported(geometry):
     before = with_property(geometry, "2*eV 1.33 3*eV 1.34")
     assert properties(
         compare(before, with_property(geometry, "2*eV 1.33 3*eV 1.5"))
-    ) == {"property[RINDEX].values[2,2]": {"from": 1.34, "to": 1.5, "unit": ""}}
+    ) == {
+        "property[RINDEX]": {
+            "from": [2, 2],
+            "to": [2, 2],
+            "unit": "",
+            "changedValues": 1,
+            "firstChanges": [{"row": 2, "column": 2, "from": 1.34, "to": 1.5}],
+        }
+    }
     # A row more, and the same numbers in another shape.
     longer = with_property(geometry, "2*eV 1.33 3*eV 1.34 4*eV 1.35")
-    assert set(properties(compare(before, longer))) == {
-        "property[RINDEX].values[3,1]",
-        "property[RINDEX].values[3,2]",
+    entry = properties(compare(before, longer))["property[RINDEX]"]
+    assert (entry["from"], entry["to"], entry["changedValues"]) == ([2, 2], [3, 2], 2)
+    assert entry["firstChanges"][1] == {
+        "row": 3,
+        "column": 2,
+        "from": None,
+        "to": 1.35,
     }
     column = with_property(geometry, "2*eV 1.33 3*eV 1.34", coldim=1)
-    assert "property[RINDEX].coldim" in properties(compare(before, column))
+    entry = properties(compare(before, column))["property[RINDEX]"]
+    assert (entry["from"], entry["to"]) == ([2, 2], [4, 1])
     renamed = with_property(geometry, "2*eV 1.33 3*eV 1.34", prop="GROUPVEL")
-    assert {key.split(".")[0] for key in properties(compare(before, renamed))} == {
-        "property[RINDEX]",
-        "property[GROUPVEL]",
+    entries = properties(compare(before, renamed))
+    assert {key: (e["from"], e["to"]) for key, e in entries.items()} == {
+        "property[RINDEX]": ([2, 2], None),
+        "property[GROUPVEL]": (None, [2, 2]),
     }
+
+
+def test_a_large_changed_table_gives_a_small_entry(geometry):
+    """The entry is repeated for every placement of the material (#247)."""
+
+    def write(factor):
+        values = " ".join(f"{i} {i * factor}" for i in range(1, 501))
+        return with_property(geometry, values)
+
+    report = compare(write(1), write(2))
+    entry = properties(report)["property[RINDEX]"]
+    assert entry["changedValues"] == 500
+    assert [(c["row"], c["column"]) for c in entry["firstChanges"]] == [
+        (1, 2),
+        (2, 2),
+        (3, 2),
+    ]
+    assert len(json.dumps(report["changed"])) < 1000
+
+
+def test_the_tolerance_applies_to_each_value_of_a_table(geometry):
+    paths = [with_property(geometry, f"1 1.33 2 {v}") for v in (1.34, 1.34000001)]
+    assert properties(compare(*paths))["property[RINDEX]"]["changedValues"] == 1
+    models = [build_model(path) for path in paths]
+    assert_same(diff.build_report(*models, relative_tolerance=1e-6))
 
 
 def test_the_same_property_table_written_differently_is_no_difference(geometry):

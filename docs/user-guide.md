@@ -372,7 +372,8 @@ prints and writes a summary of additions and removals and of changes to:
   `second.x` or `position.x`;
 - the material: density, state, Z/atom, composition through elements and
   isotopes, and the numbers in its property tables (`properties`), and its name when
-  the content also differs;
+  the content also differs. Of a changed table, the report has the size, the number of
+  changed values and the first three of them;
 - translation and orientation;
 - the copy number (`copynumber`, 0 if the file gives none) and the auxiliary entries
   of the volume, such as `SensDet` (`auxiliary`);

@@ -357,8 +357,17 @@ function formatValue(value) {
   return escapeHtml(value);
 }
 function valueTable(changes) {
+  const cells = (key, c) => `<tr><td>${escapeHtml(key)}</td><td>${formatValue(c.from)}</td><td>${formatValue(c.to)}</td><td>${escapeHtml(c.unit || '')}</td></tr>`;
   return `<table><tr><th>Field</th><th>A</th><th>B</th><th>Unit</th></tr>${Object.entries(changes).map(([key, c]) =>
-    `<tr><td>${escapeHtml(key)}</td><td>${formatValue(c.from)}</td><td>${formatValue(c.to)}</td><td>${escapeHtml(c.unit || '')}</td></tr>`).join('')}</table>`;
+    c.firstChanges ? tableRows(key, c, cells) : cells(key, c)).join('')}</table>`;
+}
+// A property table: its size, and the first of the values that differ.
+function tableRows(key, c, cells) {
+  const size = value => Array.isArray(value) ? `${value[0]} × ${value[1]} values` : value;
+  const rest = c.changedValues - c.firstChanges.length;
+  return cells(key, {from: size(c.from), to: size(c.to)})
+    + c.firstChanges.map(v => cells(`row ${v.row}, column ${v.column}`, v)).join('')
+    + (rest > 0 ? `<tr><td colspan="4">${rest} more values differ</td></tr>` : '');
 }
 function pairTable(from, to, unit = '') {
   return `<table><tr><th>A</th><td>${formatValue(from)}${unit}</td></tr><tr><th>B</th><td>${formatValue(to)}${unit}</td></tr></table>`;

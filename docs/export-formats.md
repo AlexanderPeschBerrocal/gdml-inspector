@@ -148,5 +148,20 @@ Added later without a new schema number, because no existing field changed its f
 `incompleteReasons`, and in a changed placement `copynumber` (`from`, `to`) and
 `auxiliary` (changed values by the path of their types, such as `Region.gamcut`).
 Readers should accept further fields of a change.
+
+A changed property table is one entry of the material's `properties`, however many
+values it has. `from` and `to` are its numbers of rows and columns (`null` if the
+material has no such table), `changedValues` counts the values that differ or that only
+one table has, and `firstChanges` has the first three of them:
+
+```json
+"property[RINDEX]": {
+  "from": [200, 2], "to": [200, 2], "unit": "", "changedValues": 1,
+  "firstChanges": [{"row": 4, "column": 2, "from": 1.33, "to": 1.34}]
+}
+```
+
+Everything else that changed is listed completely, once for every placement.
+
 Changes to report fields or exit semantics require compatibility documentation
 and fixture checks in [the comparison tests](../tests/test_diff.py).

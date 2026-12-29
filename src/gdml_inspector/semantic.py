@@ -12,8 +12,8 @@ referenced solid and material by content (issue #88):
   positions and rotations, tessellated vertices -- are inlined, so renaming a
   definition or moving it in the file changes nothing.
 - Values carry a kind: ``length`` (mm), ``angle`` (rad), ``number``
-  (dimensionless, or a quantity in its own fixed unit) or ``text``. Each kind
-  has its own tolerance.
+  (dimensionless, or a quantity in its own fixed unit), ``text`` or ``table`` (many
+  numbers). Each kind has its own tolerance.
 - A material is described by density, state, Z/atom and its composition,
   recursing through elements and isotopes. Components are sorted by their
   own description, so declaration order and names do not matter. A property
@@ -35,11 +35,14 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import zip_longest
 from pathlib import Path
+from typing import cast
 
 from . import geometry as base
 from . import materials
 
-Value = tuple[str, float | str]
+# A matrix: the number of columns and the values, row by row.
+Table = tuple[int, tuple[float, ...]]
+Value = tuple[str, float | str | Table]
 # One <auxiliary>: type, value, unit and the sorted entries inside it.
 Auxiliary = tuple[str, str, str, tuple["Auxiliary", ...]]
 Changes = dict[str, dict[str, float | str | None]]
@@ -643,10 +646,7 @@ class _Describer:
             out.issues.append(f"matrix {name!r} is not defined")
             return
         columns, entries = matrix
-        out.values[f"{key}.coldim"] = ("number", columns)
-        for i, value in enumerate(entries):
-            row, column = divmod(i, columns)
-            out.values[f"{key}.values[{row + 1},{column + 1}]"] = ("number", value)
+        out.values[key] = ("table", (columns, tuple(entries)))
 
 
 def _external(ref: str) -> Description:
@@ -712,21 +712,83 @@ def build_model(path: Path) -> SemanticModel:
     )
 
 
+# A table can have thousands of values, and its change is in the report for every
+# placement of the material.
+MAX_TABLE_CHANGES = 3
+
+
+def _compare_tables(
+    a: Table | None, b: Table | None, relative: float
+) -> tuple[int, list[dict[str, object]]]:
+    """How many values differ, and the first of them. A value that only one table has
+    differs."""
+
+    def shape(table: Table | None) -> tuple[int, int]:
+        return _table_shape(table) if table else (0, 0)
+
+    def cell(table: Table | None, row: int, column: int) -> float | None:
+        if table is None or column >= table[0]:
+            return None
+        index = row * table[0] + column
+        return table[1][index] if index < len(table[1]) else None
+
+    count = 0
+    first: list[dict[str, object]] = []
+    (rows_a, columns_a), (rows_b, columns_b) = shape(a), shape(b)
+    for row in range(max(rows_a, rows_b)):
+        for column in range(max(columns_a, columns_b)):
+            x, y = cell(a, row, column), cell(b, row, column)
+            if x == y or (
+                x is not None
+                and y is not None
+                and math.isclose(x, y, rel_tol=relative, abs_tol=0.0)
+            ):
+                continue
+            count += 1
+            if len(first) < MAX_TABLE_CHANGES:
+                place = {"row": row + 1, "column": column + 1}
+                first.append({**place, "from": x, "to": y})
+    return count, first
+
+
+def _table(value: Value | None) -> Table | None:
+    return value[1] if value is not None and isinstance(value[1], tuple) else None
+
+
+def _table_shape(table: Table) -> tuple[int, int]:
+    columns, values = table
+    return math.ceil(len(values) / columns), columns
+
+
+def _reported(value: Value | None) -> object:
+    if value is None:
+        return None
+    # Of a table, only the number of rows and columns.
+    return list(_table_shape(value[1])) if isinstance(value[1], tuple) else value[1]
+
+
 def compare_values(
     a: dict[str, Value],
     b: dict[str, Value],
     tolerances: dict[str, float],
-) -> dict[str, dict[str, float | str | None]]:
+) -> dict[str, dict[str, object]]:
     """The keys whose values differ beyond their kind's tolerance. Lengths
     and angles use absolute tolerances; numbers a relative one. Each change carries
     the unit of its values (mm, rad, g/cm3, g/mole or "")."""
-    changes: dict[str, dict[str, float | str | None]] = {}
+    changes: dict[str, dict[str, object]] = {}
     for key in sorted(set(a) | set(b)):
         va, vb = a.get(key), b.get(key)
         if va == vb:
             continue
-        if va is not None and vb is not None and va[0] == vb[0] != "text":
-            x, y = float(va[1]), float(vb[1])
+        table_a, table_b = _table(va), _table(vb)
+        table_change: dict[str, object] = {}
+        if table_a or table_b:
+            count, first = _compare_tables(table_a, table_b, tolerances["relative"])
+            if not count and table_a and table_b:
+                continue
+            table_change = {"changedValues": count, "firstChanges": first}
+        elif va is not None and vb is not None and va[0] == vb[0] != "text":
+            x, y = float(cast(float, va[1])), float(cast(float, vb[1]))
             if va[0] == "number":
                 if math.isclose(x, y, rel_tol=tolerances["relative"], abs_tol=0.0):
                     continue
@@ -734,9 +796,10 @@ def compare_values(
                 continue
         kind = (va or vb or ("text", ""))[0]
         changes[key] = {
-            "from": None if va is None else va[1],
-            "to": None if vb is None else vb[1],
+            "from": _reported(va),
+            "to": _reported(vb),
             "unit": _unit(key, kind),
+            **table_change,
         }
     return changes
 
