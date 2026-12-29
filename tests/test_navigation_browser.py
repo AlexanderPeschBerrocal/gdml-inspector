@@ -40,6 +40,45 @@ def drag(viewer, *points, button="left"):
     next_frames(viewer.page)
 
 
+def touch_input(page):
+    session = page.context.new_cdp_session(page)
+
+    def touch(kind, *points):
+        points = [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]
+        session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+
+    return touch
+
+
+def press_and_click(viewer, pointer_type, *offsets):
+    """A press at EMPTY that moves through `offsets` (CSS pixels) and the click
+    after it. Synthetic, for what the browser's own input cannot produce here."""
+    viewer.page.evaluate(
+        """([x, y, pointerType, offsets]) => {
+          canvas.setPointerCapture = () => {}; // this pointer does not exist
+          const at = dx => ({pointerId: 21, pointerType, clientX: x + dx, clientY: y, bubbles: true});
+          canvas.dispatchEvent(new PointerEvent('pointerdown', at(0)));
+          for (const dx of offsets) canvas.dispatchEvent(new PointerEvent('pointermove', at(dx)));
+          const end = at(offsets[offsets.length - 1]);
+          canvas.dispatchEvent(new PointerEvent('pointerup', end));
+          canvas.dispatchEvent(new PointerEvent('click', {...end, detail: 1}));
+          delete canvas.setPointerCapture;
+        }""",
+        [*EMPTY, pointer_type, list(offsets)],
+    )
+    next_frames(viewer.page)
+
+
+def lone_click(viewer, detail):
+    """A click on the background without a press."""
+    viewer.page.evaluate(
+        """([x, y, detail]) => canvas.dispatchEvent(
+          new MouseEvent('click', {clientX: x, clientY: y, detail, bubbles: true}))""",
+        [*EMPTY, detail],
+    )
+    next_frames(viewer.page)
+
+
 def test_dragging_does_not_pick(viewer):
     x, y = position(viewer, SELECTED)
     drag(viewer, (x, y), (x + 40, y + 10))
@@ -100,11 +139,7 @@ def test_other_buttons_do_not_pick(viewer, button):
 
 def test_touch_gestures_do_not_pick_and_a_tap_does(viewer):
     page = viewer.page
-    session = page.context.new_cdp_session(page)
-
-    def touch(kind, *points):
-        points = [{"x": x, "y": y, "id": i} for i, (x, y) in enumerate(points)]
-        session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+    touch = touch_input(page)
 
     def tap(x, y):
         touch("touchStart", (x, y))
@@ -148,11 +183,92 @@ def test_two_fingers_do_not_pick_even_if_they_stay_in_place(viewer):
           send('pointerdown', 12, 80);
           send('pointerup', 12, 80);
           send('pointerup', 11, 0);
-          canvas.dispatchEvent(new MouseEvent('click', {clientX: x, clientY: y, bubbles: true}));
+          canvas.dispatchEvent(new MouseEvent('click', {clientX: x, clientY: y, bubbles: true, detail: 1}));
           delete canvas.setPointerCapture;
         }""",
         list(EMPTY),
     )
     assert viewer.selected() == SELECTED
+    viewer.click_object(OTHER)
+    assert viewer.selected() == OTHER
+
+
+@pytest.mark.parametrize(
+    "pointer_type, slide, picks",
+    [
+        ("touch", 11, True),
+        ("touch", 13, False),
+        ("mouse", 3, True),
+        ("mouse", 5, False),
+        ("pen", 3, True),
+        ("pen", 5, False),
+    ],
+)
+def test_a_finger_may_slide_further_in_a_click(viewer, pointer_type, slide, picks):
+    viewer.click_object(SELECTED)
+    press_and_click(viewer, pointer_type, slide)
+    assert viewer.selected() == (None if picks else SELECTED)
+
+
+def test_a_sliding_tap_selects(viewer):
+    page = viewer.page
+    touch = touch_input(page)
+    x, y = position(viewer, "world/front")
+    touch("touchStart", (x, y))
+    touch("touchMove", (x + 5, y))
+    touch("touchMove", (x + 10, y))
+    touch("touchEnd")
+    page.wait_for_function("selectedPath === 'world/front'")
+
+
+@pytest.mark.parametrize("detail", [0, 1])
+@pytest.mark.parametrize("gesture", ["right", "middle", "cancelled touch"])
+def test_a_click_without_a_press_picks_after_a_gesture(viewer, gesture, detail):
+    """A script or assistive technology can send a click on its own."""
+    page = viewer.page
+    viewer.click_object(SELECTED)
+    x, y = EMPTY
+    if gesture == "cancelled touch":
+        touch = touch_input(page)
+        touch("touchStart", (x, y))
+        touch("touchMove", (x + 40, y))
+        touch("touchCancel")
+        next_frames(page)
+    else:
+        drag(viewer, (x, y), (x + 60, y), button=gesture)
+    assert viewer.selected() == SELECTED
+    lone_click(viewer, detail)
+    assert viewer.selected() is None
+
+
+@pytest.mark.parametrize("fingers", [1, 2])
+def test_a_scripted_click_picks_after_a_touch_drag(viewer, fingers):
+    """The browser sends no click after a long touch drag or a pinch."""
+    viewer.click_object(SELECTED)
+    touch = touch_input(viewer.page)
+    x, y = EMPTY
+    touch("touchStart", *[(x + 80 * i, y) for i in range(fingers)])
+    touch("touchMove", *[(x + 80 * i + 40, y) for i in range(fingers)])
+    touch("touchEnd")
+    next_frames(viewer.page)
+    assert viewer.selected() == SELECTED
+    lone_click(viewer, 0)
+    assert viewer.selected() is None
+
+
+def test_the_main_button_does_not_pick_while_another_one_drags(viewer):
+    viewer.click_object(SELECTED)
+    mouse = viewer.page.mouse
+    x, y = EMPTY
+    mouse.move(x, y)
+    mouse.down(button="right")
+    mouse.move(x + 40, y, steps=4)
+    for step in (1, 2):
+        mouse.down()
+        mouse.move(x + 40 + 20 * step, y, steps=4)
+        mouse.up()
+        next_frames(viewer.page)
+        assert viewer.selected() == SELECTED
+    mouse.up(button="right")
     viewer.click_object(OTHER)
     assert viewer.selected() == OTHER
