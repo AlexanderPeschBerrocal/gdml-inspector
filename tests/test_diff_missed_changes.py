@@ -659,6 +659,76 @@ def test_a_quantity_named_by_a_material_is_compared_by_value(geometry):
     assert change["D"]["to"] == pytest.approx(3)
 
 
+# --- Variables that a loop changes --------------------------------------------
+
+LATER_LOOP = '<loop for="i" from="1" to="3" step="1"><orb name="o[i]" r="i"/></loop>'
+
+
+def before_loop(geometry, value, *, content="", solid=BOX, materials="", files=None):
+    """A geometry that uses ``i``, which a loop changes after that."""
+    return geometry(
+        files,
+        define=f'<variable name="i" value="{value}"/>',
+        solids=solid + LATER_LOOP,
+        materials=materials,
+        structure=leaf_and_world(content, ref="Mix" if materials else "G4_Si"),
+    )
+
+
+MIX = (
+    '<element name="E" Z="6"><atom value="{atom}"/></element>'
+    '<material name="Mix"><T value="{t}"/><D value="{d}"/>'
+    '<fraction n="{n}" ref="E"/></material>'
+)
+MIX_VALUES = {"atom": "12", "t": "300", "d": "1", "n": "1"}
+
+
+@pytest.mark.parametrize("key", MIX_VALUES)
+def test_a_material_has_the_values_from_before_a_loop(geometry, key):
+    def write(text, value):
+        materials = MIX.format(**MIX_VALUES | {key: text})
+        return before_loop(geometry, value, materials=materials)
+
+    assert_same(compare(write("i", 5), write("5", 7)))
+    assert list(changes(compare(write("i", 1), write("i", 5)))) == ["world/placed"]
+
+
+def test_a_solid_has_the_values_from_before_a_loop(geometry):
+    def write(text, value, after=False):
+        solid = f'<twistedbox name="shape" x="5" y="5" z="5" PhiTwist="{text}"/>'
+        solids = LATER_LOOP + solid if after else solid + LATER_LOOP
+        define = f'<variable name="i" value="{value}"/>'
+        return geometry(define=define, solids=solids)
+
+    assert_same(compare(write("i/10", 2), write("0.2", 7)))
+    assert changes(compare(write("i/10", 1), write("i/10", 2)))
+    # After the loop, the variable has the value of its last step.
+    assert_same(compare(write("i/10", 1, after=True), write("0.3", 1)))
+
+
+def test_the_texts_of_a_material_are_not_expressions(geometry):
+    """``K`` is also the unit kelvin, and ``i`` a variable here."""
+    text = MIX.format(**MIX_VALUES).replace("<element", '<element formula="{}"')
+    k, i = (
+        before_loop(geometry, 1, materials=text.format(formula))
+        for formula in ("K", "i")
+    )
+    component = build_model(k).materials["Mix"].values
+    assert component["fraction[0].formula"] == ("text", "K")
+    assert "world/placed" in changes(compare(k, i))
+
+
+def test_a_loop_in_an_external_file_has_its_own_variable(geometry):
+    def write(value):
+        define = f'<variable name="i" value="{value}"/>'
+        spec = part("part", material("Mix", "i"), define=define)
+        return with_parts(
+            geometry, {"part": spec | {"solids": spec["solids"] + LATER_LOOP}}
+        )
+
+    assert list(changes(compare(write(1), write(5)))) == ["world/part"]
+
+
 # --- Copy numbers and auxiliary information ------------------------------------
 
 
