@@ -854,6 +854,30 @@ def test_a_property_without_a_matrix_is_incomplete(geometry):
     assert "matrix 'nowhere' is not defined" in entry["reasons"][0]
 
 
+@pytest.mark.parametrize(
+    "tag, unit, wrong", [("T", "kelvin", "eV"), ("P", "atm", "K"), ("MEE", "eV", "J/m")]
+)
+def test_the_unit_of_a_material_quantity_must_be_known(geometry, tag, unit, wrong):
+    def write(unit):
+        text = material("Mix", 1, f'<{tag} value="300" unit="{unit}"/>')
+        return geometry(materials=text, structure=leaf_and_world(ref="Mix"))
+
+    assert_same(compare(write(unit), write(unit)))
+    # Geant4 aborts for a unit of another quantity too.
+    report = compare(write(wrong), write(wrong))
+    assert incomplete(report, f"{tag} of material 'Mix' has the unknown unit '{wrong}'")
+
+
+def test_the_text_about_incomplete_materials_names_no_cause(geometry):
+    """It can be a component, but also a unit, an expression or a matrix."""
+    path = unknown_density_unit(geometry)
+    text = (
+        "1 material(s) could not be fully described (e.g. 'Mix'); see uncomparable "
+        "entries."
+    )
+    assert compare(path, path)["limitations"] == [f"Source {s}: {text}" for s in "AB"]
+
+
 def test_a_property_uses_the_matrix_of_its_own_file(geometry):
     def write(index, main):
         def matrix(value):

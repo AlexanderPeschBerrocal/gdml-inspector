@@ -105,6 +105,14 @@ _DENSITY_UNITS = {
 }
 _MOLAR_MASS_UNITS = {None: 1.0, "": 1.0, "g/mole": 1.0, "g/mol": 1.0, "kg/mole": 1e3}
 _MATERIAL_QUANTITIES = {"D": _DENSITY_UNITS, "atom": _MOLAR_MASS_UNITS}
+# The units that Geant4 accepts for the others, which are compared as text.
+_UNITS_KEPT = {
+    "T": {"kelvin", "K"},
+    "P": {"pascal", "Pa", "bar", "atmosphere", "atm"},
+    "MEE": {"electronvolt", "joule", "J", "millielectronVolt", "meV"}
+    | {f"{prefix}electronvolt" for prefix in ("kilo", "mega", "giga", "tera", "peta")}
+    | {f"{prefix}eV" for prefix in ("", "k", "M", "G", "T", "P")},
+}
 # Material quantities given as the name of a <quantity>.
 _QUANTITY_REFERENCES = {"Dref", "Tref", "Pref", "MEEref"}
 
@@ -595,21 +603,18 @@ class _Describer:
                 unit_text = child_el.attrib.get("unit")
                 if unit_text not in units:
                     out.values[f"{tag}.unit"] = ("text", unit_text or "")
-                    out.issues.append(
-                        f"{tag} of {kind} {ref!r} has the unknown unit "
-                        f"{base.quoted(unit_text)}"
-                    )
+                    out.issues.append(_unknown_unit(tag, kind, ref, unit_text))
                 out.values[tag] = (
                     "number",
                     value * units.get(unit_text, 1.0),
                 )
             else:
                 out.values[tag] = ("number", value)
-                if child_el.attrib.get("unit"):
-                    out.values[f"{tag}.unit"] = (
-                        "text",
-                        child_el.attrib["unit"],
-                    )
+                unit_text = child_el.attrib.get("unit")
+                if unit_text:
+                    out.values[f"{tag}.unit"] = ("text", unit_text)
+                    if unit_text not in _UNITS_KEPT.get(tag, {unit_text}):
+                        out.issues.append(_unknown_unit(tag, kind, ref, unit_text))
         for name, child_el in properties.items():
             self._property(child_el, f"property[{name}]", scope, out)
         components.sort(key=lambda c: (c[0], c[1]))
@@ -647,6 +652,10 @@ class _Describer:
             return
         columns, entries = matrix
         out.values[key] = ("table", (columns, tuple(entries)))
+
+
+def _unknown_unit(tag: str, kind: str, ref: str, unit: str | None) -> str:
+    return f"{tag} of {kind} {ref!r} has the unknown unit {base.quoted(unit)}"
 
 
 def _external(ref: str) -> Description:

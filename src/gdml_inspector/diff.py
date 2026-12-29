@@ -457,8 +457,9 @@ def build_report(
             )
         if incomplete_materials:
             limitations.append(
-                f"Source {label}: {len(incomplete_materials)} material(s) refer to "
-                "components not defined in the file."
+                f"Source {label}: {len(incomplete_materials)} material(s) could "
+                f"not be fully described (e.g. {incomplete_materials[0]!r}); see "
+                "uncomparable entries."
             )
         if model.external_materials:
             limitations.append(

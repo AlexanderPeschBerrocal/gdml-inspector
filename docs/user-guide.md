@@ -390,8 +390,8 @@ solid or material is reported as a change. Others that cannot be told apart, suc
 as several copies that moved, are reported as ambiguous rather than guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
-described, such as a dangling Boolean operand, a material component defined
-outside the file or an unexpanded daughter. Geant4's own materials, such as `G4_Si`,
+described, such as a dangling Boolean operand, a material component that is not
+defined or an unexpanded daughter. Geant4's own materials, such as `G4_Si`,
 are compared by name and listed under `coverage`.
 
 **Check `complete` before you take two files for equal.** It is false, with the
@@ -401,8 +401,11 @@ reasons in `incompleteReasons` and at the end of the text summary, when
 - something had to be guessed or left out in either file, even if it is the same in
   both: an external file that cannot be read, an unknown unit, an expression that
   cannot be evaluated, a loop that cannot run, a missing volume, an undefined
-  material, no world in `<setup>`, or a scale other than 1 and -1. This also counts for
-  definitions that no volume uses;
+  material, no world in `<setup>`, or a scale other than 1 and -1. Most of these also
+  count in definitions that no placed volume uses. Of an unused material, solid or
+  volume, the comparison does not check the values that only it reads: densities and
+  other quantities, components and property tables, twist angles, the names of placed
+  volumes, and copy numbers;
 - the auxiliary entries in `<userinfo>`, such as regions, differ. They belong to the
   file and not to a placement, so they are not counted as a change.
 
