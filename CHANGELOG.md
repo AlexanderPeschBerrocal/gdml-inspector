@@ -104,16 +104,16 @@ process.
 - `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
   changed copy numbers, auxiliary entries, property tables, materials in external
   files, and more solid parameters (#195).
-- The report of `--diff` has `complete: false` in more cases, also when both files
-  have the same problem, such as a missing external file, an unknown unit or a scale
-  of -2. The exit code does not show this: a script that takes 0 as
-  "equal" must also check `complete`. The new field `incompleteReasons` says why
-  (#195).
 - A file with several `<setup>` elements can show another world than before, because
   the setup named `Default` is used and no longer the first one. If the world of
   `Default` does not exist, the export fails. Export such files again:
   `--reuse-assets` keeps the old world. Such files can also give a new warning, which
   fails `--strict` with `--fail-on warning` or `--fail-on reference` (#198).
+- The report of `--diff` has `complete: false` in more cases, also when both files
+  have the same problem, such as a missing external file, an unknown unit or a scale
+  of -2. The exit code does not show this: a script that takes 0 as
+  "equal" must also check `complete`. The new field `incompleteReasons` says why
+  (#195).
 
 ### Command line
 
