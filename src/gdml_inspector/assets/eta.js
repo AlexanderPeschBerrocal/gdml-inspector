@@ -23,6 +23,12 @@ function etaEnvelope(bbox) {
   return {r: r || 1, z: z || 1};
 }
 
+// A box around everything drawn as lines: the eta lines and axes of `axisLength`.
+function lineBounds(envelope, axisLength) {
+  const r = Math.max(envelope.r, axisLength), z = Math.max(envelope.z, axisLength);
+  return [-r, -r, -z, r, r, z];
+}
+
 // The unit transverse (x, y) direction of the plane facing the camera, from a
 // column-major model-view-projection matrix: its first two rows point along
 // screen right and screen up.

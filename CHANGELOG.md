@@ -109,6 +109,9 @@ process.
   of -2. The exit code does not show this: a script that takes 0 as
   "equal" must also check `complete`. The new field `incompleteReasons` says why
   (#195).
+- In windows, and for screenshots, that are taller than wide, the viewers show more of
+  the scene at the same distance, so saved views look smaller there. Other shapes look
+  the same as before (#203).
 
 ### Command line
 
@@ -218,6 +221,14 @@ process.
 - Rotating or panning no longer changes the selection in the standalone viewer and
   in comparisons. In the lazy viewer this still happened when a drag ended where it
   began (#199).
+- **Fit all**, **Fit selection**, **Focus**, **Reset Camera** and the axis views show
+  the whole target in narrow windows and in side-by-side comparisons, and so do
+  screenshots of another shape. The sides were cut off (#203).
+- The detector no longer disappears when zooming out, or in linked views when one
+  geometry is much larger. Zooming in an orthographic view no longer cuts off the
+  nearest parts (#203).
+- The first drag after an XZ or YZ view continues that view, with z upright. It turned
+  the picture by 90 degrees or more before (#203).
 - Panning moves the picture with the pointer in every view direction and window size.
   Before, it was reversed in some axis views, and vertical drags did nothing or moved
   the picture sideways in the XZ and YZ views (#201).

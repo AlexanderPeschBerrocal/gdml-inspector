@@ -58,6 +58,8 @@ Drag to rotate, scroll to zoom, and Shift-drag to pan. On a touch screen, drag
 with one finger to rotate; use two fingers to pan and pinch to zoom. With the
 keyboard, move the focus to the 3D view: the arrow keys rotate, Shift and arrow
 keys pan, and `+` and `-` zoom. **Hide panel** gives the view the whole window.
+Rotating keeps the axis that points up on the screen upright: z after an XZ or YZ
+view, otherwise y.
 Panning moves the picture with the pointer in every view direction. In perspective,
 this is exact at the depth of the camera target; nearer parts move faster and
 farther ones slower.
@@ -69,7 +71,12 @@ switching projection keeps the camera orientation and target.
 - **Fit all** frames the shown geometry after filters and hierarchy visibility;
   lazy mode includes only loaded geometry. With nothing shown it uses scene bounds.
 - **Fit selection**, or **Focus** in the hierarchy/inspector, frames a selected subtree.
+  Both show the whole target from every direction, also in narrow windows. A window
+  or screenshot of another shape still shows it.
 - **Reset Camera** restores the initial orientation, centre and distance.
+- In perspective you can zoom into the detector, past its outer parts. An
+  orthographic view always shows the outermost parts; [cut them
+  away](#cut-away-surfaces) to look inside.
 - The scale bar is exact throughout an orthographic view. In perspective it is
   labelled **at the target** because nearer and farther surfaces have different scales.
 

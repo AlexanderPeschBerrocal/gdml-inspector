@@ -5,8 +5,15 @@
 // A projection change never moves the eye: the orthographic view is sized so
 // the plane through the target shows exactly what the perspective one does
 // there, which keeps axis views, picking and the scale bar consistent.
+//
+// The field of view spans the smaller side of the picture. So what fits at a
+// distance fits in every window shape, and a camera shared by views of different
+// shapes, or a screenshot with another shape, keeps showing it.
 
 const CAMERA_FOV_DEG = 45;
+const CAMERA_HALF_FOV_TAN = Math.tan(CAMERA_FOV_DEG * Math.PI / 360);
+const CAMERA_ORBIT_STEP = 0.006; // radians per CSS pixel
+const CAMERA_ORBIT_LIMIT = 1.55; // radians above or below the plane across `up`
 
 function mat4mul(a, b) {
   const o = new Float32Array(16);
@@ -55,37 +62,103 @@ function setCameraUniforms(gl, mvpLocation, originLocation, view) {
   gl.uniformMatrix4fv(mvpLocation, false, view.mvp);
   gl.uniform3fv(originLocation, view.origin);
 }
+// Half the picture's height at distance 1 from the eye, for aspect = width / height.
+function cameraHalfHeight(aspect) { return CAMERA_HALF_FOV_TAN * Math.max(1, 1 / aspect); }
+// [near, far]: the depths between which everything in `box` is drawn. They follow
+// the camera and enclose the box closely, so that no part of it is cut off at any
+// distance and the depth buffer resolves thin layers. An orthographic view has no
+// eye that parts could be behind, so there near may be negative.
+//
+// In perspective near must be positive. Seen from outside the box, everything shown
+// is further away than near. From inside, parts closer to the eye than 1/500 of the
+// box or 1/10 of the distance to the target are cut off.
+function cameraRange(camera, aspect, box) {
+  const eye = cameraEye(camera), target = cameraTarget(camera);
+  const half = [0, 1, 2].map(i => (box[i + 3] - box[i]) / 2);
+  const toCentre = [0, 1, 2].map(i => (box[i + 3] + box[i]) / 2 - eye[i]);
+  const forward = target.map((v, i) => (v - eye[i]) / camera.dist);
+  const centre = toCentre.reduce((sum, v, i) => sum + v * forward[i], 0);
+  const reach = half.reduce((sum, v, i) => sum + v * Math.abs(forward[i]), 0);
+  const size = 2 * Math.hypot(...half) || camera.dist;
+  // Room for the rounding of the 32-bit matrix, also for a very distant camera.
+  const margin = 0.01 * size + 1e-5 * camera.dist;
+  let near = centre - reach - margin, far = centre + reach + margin;
+  if (camera.projection !== 'orthographic') {
+    // The depth of a point in the corner of the picture, relative to its distance.
+    const halfHeight = cameraHalfHeight(aspect);
+    const corner = 1 / Math.hypot(1, halfHeight, halfHeight * aspect);
+    const outside = Math.hypot(...toCentre.map((v, i) => Math.max(0, Math.abs(v) - half[i])));
+    near = Math.max(near, 0.99 * outside * corner, Math.min(size / 500, camera.dist / 10));
+    far = Math.max(far, 2 * near); // the box may be behind the eye
+  }
+  return [near, far];
+}
 // The matrix for positions relative to `origin`; by default for world positions.
 function cameraMatrix(camera, aspect, near, far, origin = [0, 0, 0]) {
-  const fov = CAMERA_FOV_DEG * Math.PI / 180;
+  const halfHeight = cameraHalfHeight(aspect);
   const relative = p => p.map((v, i) => v - origin[i]);
   const projection = camera.projection === 'orthographic'
-    ? orthographic(camera.dist * Math.tan(fov / 2), aspect, near, far)
-    : perspective(fov, aspect, near, far);
+    ? orthographic(camera.dist * halfHeight, aspect, near, far)
+    : perspective(2 * Math.atan(halfHeight), aspect, near, far);
   return mat4mul(projection, lookAt(relative(cameraEye(camera)), relative(cameraTarget(camera)), camera.up));
+}
+// {yaw, pitch, up} after dragging the picture by (dx, dy) CSS pixels: the camera
+// turns around `up`, which stays vertical on the screen. (yaw and pitch are always
+// measured from the y axis, whatever `up` is.)
+function orbitedCamera(camera, dx, dy) {
+  const turn = dx * CAMERA_ORBIT_STEP, tilt = dy * CAMERA_ORBIT_STEP;
+  // A saved view may already be steeper than the limit: it does not jump there.
+  const tilted = angle => {
+    const limit = Math.max(CAMERA_ORBIT_LIMIT, Math.abs(angle));
+    return Math.max(-limit, Math.min(limit, angle + tilt));
+  };
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const length = Math.hypot(...camera.up);
+  const up = camera.up.map(v => v / length);
+  const toEye = [Math.cos(camera.pitch) * Math.sin(camera.yaw), Math.sin(camera.pitch), Math.cos(camera.pitch) * Math.cos(camera.yaw)];
+  const height = dot(toEye, up);
+  const across = toEye.map((v, i) => v - height * up[i]);
+  const width = Math.hypot(...across);
+  // Around the y axis this is a change of yaw and pitch. So is a view along its own
+  // `up`, which has no vertical direction to keep.
+  if (up[1] === 1 || !(width > 1e-9)) {
+    return {yaw: camera.yaw + turn, pitch: tilted(camera.pitch), up: [0, 1, 0]};
+  }
+  const a = across.map(v => v / width);
+  const b = [up[1] * a[2] - up[2] * a[1], up[2] * a[0] - up[0] * a[2], up[0] * a[1] - up[1] * a[0]]; // up x a
+  const angle = tilted(Math.atan2(height, width));
+  const [x, y, z] = up.map((v, i) => Math.sin(angle) * v + Math.cos(angle) * (Math.cos(turn) * a[i] + Math.sin(turn) * b[i]));
+  return {yaw: Math.atan2(x, z), pitch: Math.atan2(y, Math.hypot(x, z)), up: camera.up.slice()};
+}
+// The distance after zooming by `factor` in a scene of size `radius`. A distance
+// beyond the limits (a saved view, or a linked view of a larger scene) does not
+// jump to them; it can only be changed towards them.
+function zoomedDistance(dist, factor, radius) {
+  return Math.max(Math.min(radius * 0.01, dist), Math.min(Math.max(radius * 50, dist), dist * factor));
 }
 
 // Millimetres per CSS pixel on the plane through the target (the only plane
 // where a perspective view has a single scale; an orthographic view has it everywhere).
-function millimetresPerPixel(camera, heightPx) {
-  return 2 * camera.dist * Math.tan(CAMERA_FOV_DEG * Math.PI / 360) / heightPx;
+// `sidePx` is the smaller side of the picture.
+function millimetresPerPixel(camera, sidePx) {
+  return 2 * camera.dist * CAMERA_HALF_FOV_TAN / sidePx;
 }
 // The pan [x, y, z] after dragging the picture by (dx, dy) CSS pixels: the target
 // moves against the drag in the plane of the screen, so that what is at its depth
 // (in an orthographic view: everything) stays under the pointer.
 // The pan stays as it is if there is no such move: a canvas without height has no
 // scale, and an `up` along the view direction (from a saved view) no right and up.
-function draggedPan(camera, dx, dy, heightPx) {
+function draggedPan(camera, dx, dy, sidePx) {
   const toEye = cameraEye({...camera, viewCenter: [0, 0, 0], panX: 0, panY: 0, panZ: 0});
   const view = lookAt(toEye, [0, 0, 0], camera.up); // rows: right, up, towards the eye
-  const scale = millimetresPerPixel(camera, heightPx);
+  const scale = millimetresPerPixel(camera, sidePx);
   const pan = [camera.panX, camera.panY, camera.panZ];
   const moved = pan.map((v, i) => v + (dy * view[4 * i + 1] - dx * view[4 * i]) * scale);
   return moved.every(Number.isFinite) ? moved : pan;
 }
 // The 1-2-5 length (in mm) closest to `targetPx` pixels wide, and its label.
-function scaleBarFor(camera, heightPx, targetPx = 110) {
-  const perPixel = millimetresPerPixel(camera, heightPx);
+function scaleBarFor(camera, sidePx, targetPx = 110) {
+  const perPixel = millimetresPerPixel(camera, sidePx);
   const wanted = perPixel * targetPx;
   const decade = Math.pow(10, Math.floor(Math.log10(wanted)));
   const length = [1, 2, 5, 10].map(m => m * decade).reduce((best, v) => (Math.abs(v - wanted) < Math.abs(best - wanted) ? v : best));
@@ -99,8 +172,9 @@ function formatLength(mm) {
 }
 
 // The camera target and distance that frame a box [x0, y0, z0, x1, y1, z1]:
-// 1.6 times its diagonal (the sphere around it fits with margin), never closer
-// than `minimum`. Used by fit-all, fit-selection and the hierarchy's Focus.
+// 1.6 times its diagonal (the sphere around it fits with margin, from every
+// direction, in both projections and in every window shape), never closer than
+// `minimum`. Used by fit-all, fit-selection and the hierarchy's Focus.
 function fitBox(box, minimum) {
   const centre = [(box[0] + box[3]) / 2, (box[1] + box[4]) / 2, (box[2] + box[5]) / 2];
   const diagonal = Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]);

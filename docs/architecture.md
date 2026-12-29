@@ -102,7 +102,7 @@ standalone data or asynchronously loaded lazy data.
 
 | Component | Responsibility |
 | --- | --- |
-| `camera.js` | Projection, camera matrices, camera-relative vertex positions, scale bar and framing |
+| `camera.js` | Projection, camera matrices, near and far planes, camera-relative vertex positions, rotation, zoom limits, scale bar and framing |
 | `navigation.js` | Mouse, touch and keyboard control of the camera; tells clicks from drags |
 | `tree.js`, `picking.js`, `inspector.js` | Hierarchy, depth-tested ID picking, selection and details |
 | `eta.js` | Lines of constant pseudorapidity and their labels |
@@ -118,6 +118,11 @@ standalone data or asynchronously loaded lazy data.
 Picking has its own depth-tested object-ID pass. It shares visibility and clipping
 rules with rendering, but does not select through transparent surfaces. Selection
 updates the hierarchy, highlight and inspector together.
+
+The camera's field of view spans the smaller side of the picture, so one distance
+frames a target in every window shape. The near and far planes follow the camera and
+enclose the scene's bounding box (`cameraRange` in `camera.js`). Everything drawn must
+therefore lie in the box given to `cameraView`; axes and η lines have their own.
 
 Clipping state is already captured/restored by saved views through
 `getClipState()` / `setClipState()`. The shared GLSL predicate is used by colour

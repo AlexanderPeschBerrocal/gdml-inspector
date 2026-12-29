@@ -97,7 +97,7 @@ async function annotateScreenshot(ctx, w, h, hooks, options, light, materials) {
   }
 
   if (options.scaleBar) {
-    const bar = scaleBarFor(hooks.camera(), h, Math.max(110, h / 8));
+    const bar = scaleBarFor(hooks.camera(), Math.min(w, h), Math.max(110, h / 8));
     const camera = hooks.camera();
     const label = bar.label + (camera.projection === 'perspective' ? ' (at the target)' : '');
     drawn.scaleBar = {mm: bar.mm, px: bar.px, label};
