@@ -38,6 +38,8 @@ _GY = _J / _KG
 
 # (names in expressions, names in unit attributes, value)
 _Rows = tuple[tuple[str, str, float], ...]
+# The factors of lengths are calculated as in Geant4, so that the last digit agrees:
+# solid_checks.py depends on it.
 _LENGTHS: _Rows = (
     ("parsec pc", "parsec pc", 3.0856775807e16 * _M),
     ("kilometer km", "kilometer km", 1e3 * _M),
@@ -46,8 +48,8 @@ _LENGTHS: _Rows = (
     ("centimeter cm", "centimeter cm", _CM),
     ("millimeter mm", "millimeter mm", 1.0),
     ("micrometer micron um", "micrometer um", 1e-3),
-    ("nanometer nm", "nanometer nm", 1e-6),
-    ("angstrom", "angstrom Ang", 1e-7),
+    ("nanometer nm", "nanometer nm", 1e-9 * _M),
+    ("angstrom", "angstrom Ang", 1e-10 * _M),
     ("fermi", "fermi fm", 1e-12),
 )
 _ANGLES: _Rows = (

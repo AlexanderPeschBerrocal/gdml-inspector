@@ -382,3 +382,47 @@ def test_expanded_daughters_match_python(write_gdml, daughter):
     assert [o["path"] for o in theirs["objects"]] == [
         o["path"] for o in ours["objects"]
     ]
+
+
+@pytest.mark.parametrize(
+    "solid, objects, codes",
+    [
+        ('<box name="shape" x="-2" y="4" z="6"/>', 0, {"invalid-solid"}),
+        (
+            '<box name="a" x="2" y="4" z="6"/>'
+            '<tube name="b" rmin="3" rmax="1" z="1" deltaphi="7"/>'
+            '<union name="shape"><first ref="a"/><second ref="b"/></union>',
+            1,
+            {"invalid-solid", "boolean-approximated"},
+        ),
+        (
+            '<box name="a" x="2" y="4" z="6"/><box name="b" x="-2" y="4" z="6"/>'
+            '<multiUnion name="shape"><multiUnionNode name="n1"><solid ref="a"/>'
+            '</multiUnionNode><multiUnionNode name="n2"><solid ref="b"/>'
+            '<position name="p" x="1"/></multiUnionNode></multiUnion>',
+            0,
+            {"invalid-solid", "unsupported-solid-type"},
+        ),
+        (
+            '<box name="b" x="-2" y="4" z="6"/><scaledSolid name="shape">'
+            '<solidref ref="b"/><scale name="s" x="1" y="1" z="2"/></scaledSolid>',
+            0,
+            {"invalid-solid", "unsupported-solid-type"},
+        ),
+    ],
+)
+def test_solids_geant4_rejects_are_errors(single_volume, solid, objects, codes):
+    meta = pyg4ometry_builder(single_volume(solid)).build()["meta"]
+    found = {d["code"] for d in meta["diagnostics"]} - {"pyg4ometry-fallback"}
+    assert (meta["objects"], found) == (objects, codes)
+    assert meta["completeness"]["placements"]["represented"] == 0
+
+
+def test_solids_made_of_valid_ones_are_still_drawn(single_volume):
+    path = single_volume(
+        '<box name="a" x="2" y="4" z="6"/><box name="b" x="-2" y="4" z="6"/>'
+        '<scaledSolid name="shape"><solidref ref="a"/>'
+        '<scale name="s" x="1" y="1" z="2"/></scaledSolid>'
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["completeness"]["placements"]["represented"] == 1

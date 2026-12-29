@@ -78,7 +78,8 @@ def test_offset_division_resizes_box(write_gdml, spec):
     assert scene["meta"]["bbox"] == pytest.approx([-500, -400, -500, 500, 500, 500])
 
 
-TUBES = '<tube name="mother" rmin="2" rmax="10" z="8"/><tube name="slice" rmin="2" rmax="10" z="8"/>'
+TUBES = """<tube name="mother" rmin="2" rmax="10" z="8" deltaphi="360" aunit="deg"/>
+<tube name="slice" rmin="2" rmax="10" z="8" deltaphi="360" aunit="deg"/>"""
 
 
 @pytest.mark.parametrize("replicated", [False, True])
@@ -255,8 +256,8 @@ def test_concave_scaled_extrusion(write_gdml):
         '<physvol><volumeref ref="layer"/></physvol>',
         f"""
     <xtru name="slice" lunit="cm">{polygon}
-    <section zOrder="1" zPosition="3" xOffset="1" scalingFactor="2"/>
-    <section zOrder="0" zPosition="0" scalingFactor="1"/></xtru>""",
+    <section zOrder="0" zPosition="0" scalingFactor="1"/>
+    <section zOrder="1" zPosition="3" xOffset="1" scalingFactor="2"/></xtru>""",
     )
     builder = scene_builder(path)
     assert builder.build()["meta"]["bbox"] == pytest.approx([0, 0, 0, 50, 40, 30])

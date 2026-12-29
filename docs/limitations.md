@@ -162,17 +162,42 @@ Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths 
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side
 faces, with `numsides` counting the sides within `deltaphi`. `sphere` measures
 theta from +z and clips its theta range to [0, π]. A `deltaphi` above 360° is
-drawn as a full turn, and so is a zero or negative one of a `polycone` or
-`polyhedra`, as in Geant4. Geant4 rejects a negative `deltaphi` of other solids;
-they are drawn backwards from `startphi`. All of these give an `invalid-solid`
+drawn as a full turn, and so is a zero, negative or missing one of a `polycone` or
+`polyhedra`, as in Geant4. These angles, unless missing, give an `invalid-solid`
 warning, as does a theta range that is clipped. `ellipsoid` takes semi-axes
 `ax`, `by`, `cz`; `zcut1` and `zcut2` cut it below and above, both zero means
 uncut, but a single zero is a cut at z = 0. `tet` and `tessellated` vertices name
 `<define>` positions, which keep their own unit and are then scaled by the
 element's `lunit`, as in Geant4. Every primitive is a closed surface wound
 outwards, which the Boolean mesher relies on. A `tessellated` solid is only as
-closed and consistently wound as its facets; an open one is still drawn, but
-should not be used as a Boolean operand.
+closed and consistently wound as its facets; an open one is still drawn, unless all
+its facets are in one plane, but should not be used as a Boolean operand.
+
+### Invalid solids
+
+A solid of the first two rows above that Geant4 11.4 cannot load is not drawn. It
+gives an `invalid-solid` error, which fails `--strict`, and its placements count as
+`notMeshed`. Examples are a zero or negative length, `rmin` not below `rmax`,
+a `torus` with `rtor` not above `rmax`, side faces of a `trap` that are not flat,
+cuts of a `cutTube` that cross, and an r-z outline of a `polycone` or `polyhedra`
+that crosses itself. As in Geant4's GDML reader, a missing number is 0, also
+`deltaphi` and `deltatheta`. All solids of a file are checked, also unused ones,
+those of undrawn volumes and further definitions of a name, because Geant4 creates
+them all.
+
+The limits are those of Geant4's constructors with its default tolerance of
+1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
+with `rmin` above `rmax` at one end. The exception is a solid without volume, which
+is not drawn: a flat one, such as a `cone` with `z="0"` or a `tessellated` solid with
+all facets in one plane, and a `cone` with `rmin` equal to `rmax` at both ends. That
+is also an `invalid-solid` error, reported when the solid would be drawn. So is a
+valid solid smaller than about 0.1 µm, because triangles up to 5e-9 mm² are left out.
+
+Solids with a number that could not be evaluated, also in a vertex of a `tet`, and
+solid types that only pyg4ometry can mesh are not checked. An `xtru` outline that
+crosses itself is only found if it cannot be meshed or has four corners. Replicas and
+divisions are not expanded if the solid of the mother or the daughter is invalid, and
+a `paramvol` if that of the daughter is.
 
 ### Boolean solids
 
@@ -185,7 +210,7 @@ can have several times the triangles of its operands, which counts against
 `--max-vertices`.
 
 A Boolean is approximated, with a `boolean-approximated` warning, only when an
-operand has no mesh (an unsupported solid type or a dangling reference): a union
+operand has no mesh (an unsupported or invalid solid, or a dangling reference): a union
 then shows the operand surfaces that exist and a subtraction or intersection its
 first operand. A Boolean over an approximated operand is itself counted as
 approximated. An operand reference naming no solid is an error diagnostic,
@@ -219,7 +244,7 @@ counted once, as:
 | --- | --- |
 | `represented` | Drawn with an exactly meshed solid (curved solids are still tessellated) |
 | `approximated` | Drawn with an approximated solid, such as a Boolean missing an operand |
-| `notMeshed` | Not drawn: unsupported solid, missing solid or empty Boolean result |
+| `notMeshed` | Not drawn: unsupported, invalid or missing solid, or empty Boolean result |
 | `excluded` | Not drawn by choice: containers and the world, per `--include-containers` and `--include-world`. A world without any daughters is always included |
 | `truncated` | Not drawn because the object or vertex budget was reached |
 

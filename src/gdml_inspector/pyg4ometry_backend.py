@@ -20,6 +20,7 @@ from .geometry import (
     Triangle,
     Vec3,
     add_tri,
+    has_volume,
     shorten,
     tag_name,
 )
@@ -577,6 +578,28 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             return
         self.pyg4ometry_solids = solid_dict
 
+    def _contains_rejected_solid(self, ref: str) -> bool:
+        """Whether Geant4 rejects a solid, or one that it is made of."""
+        if not self.rejected_solids:
+            return False
+        pending, seen = [ref], set()
+        while pending:
+            name = pending.pop()
+            if name in self.rejected_solids:
+                return True
+            el = self.solids.get(name)
+            if el is None or name in seen:
+                continue
+            seen.add(name)
+            pending.append(el.get("solid", ""))  # reflectedSolid
+            pending.extend(
+                part.get("ref", "")
+                for part in el.iter()
+                # Booleans, scaledSolid and the nodes of a multiUnion
+                if tag_name(part) in {"first", "second", "solidref", "solid"}
+            )
+        return False
+
     def _moves_first_operand(self, ref: str) -> bool:
         """Whether a Boolean, or one it is made of, transforms its first
         operand, which pyg4ometry's reader ignores."""
@@ -630,6 +653,9 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         key = f"pyg4ometry:{ref}"
         if key in self.mesh_cache:
             return self.mesh_cache[key]
+        if self._contains_rejected_solid(ref):
+            self.mesh_cache[key] = super().solid_mesh(ref, depth, ancestors)
+            return self.mesh_cache[key]
         solid = getattr(self, "pyg4ometry_solids", {}).get(ref)
         reason = ""
         tris: list[Triangle] = []
@@ -647,6 +673,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             else:
                 if not tris:
                     reason = f"pyg4ometry returned no extractable triangles for {ref}"
+                elif not has_volume(tris, self.solids.get(ref)):
+                    reason = f"pyg4ometry returned a mesh without volume for {ref}"
         if reason:
             # Fall back to the Python mesher (exact Booleans included) and
             # remember the result: every placement of the solid would

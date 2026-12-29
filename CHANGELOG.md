@@ -78,6 +78,9 @@ process.
   tolerances, `--chunk-vertices` below 3, a `--port` outside 0 to 65535, and a
   `--gltf --out` name that does not end in `.glb` or `.gltf`, which got a GLB file
   before (#114).
+- Solids that Geant4 cannot load give an `invalid-solid` error, so `--strict` fails,
+  and are no longer drawn. Correct the solid, or export the rest without `--strict`
+  (#196).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
 - `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
@@ -134,9 +137,13 @@ process.
   error or a warning (#118).
 - A `deltaphi` above 360 degrees is drawn as one full turn, as in Geant4, and no
   longer as an overlapping mesh. A `polycone` or `polyhedra` with a zero or negative
-  `deltaphi` is also a full turn. Such angles, negative ones of other solids and
-  theta ranges outside 0 to 180 degrees give a warning. Sweeps just below 360
-  degrees now have end faces (#121).
+  `deltaphi` is also a full turn. Such angles and theta ranges that go beyond 180
+  degrees give a warning. Sweeps just below 360 degrees now have end faces (#121).
+- Solids are checked like in Geant4, which cannot load a file with, for example, a
+  zero or negative length, `rmin` above `rmax`, or a `tube` without `deltaphi`. They
+  were drawn without a message before. Now they give an `invalid-solid` error and
+  count as not drawn, also if no volume uses them. The same holds for a drawn solid
+  without volume, such as a flat box because of an unknown number (#196).
 - A volume with an undefined material and a file without a world in `<setup>` give
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
