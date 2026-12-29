@@ -560,7 +560,7 @@ def add_tolerance_options(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_RELATIVE_TOLERANCE,
         metavar="X",
         help="Largest relative difference of dimensionless and material "
-        "quantities and of scale treated as unchanged",
+        "quantities treated as unchanged",
     )
 
 

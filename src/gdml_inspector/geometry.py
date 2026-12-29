@@ -382,6 +382,10 @@ def is_reflection_scale(scale: Vec3) -> bool:
     return sum(abs(abs(v) - 1) for v in scale) <= SCALE_TOLERANCE
 
 
+def _components(vector: Vec3) -> str:
+    return ", ".join(f"{v:.12g}" for v in vector)
+
+
 def assembly_stretch(scale: Vec3) -> Mat4:
     """How far a scaled assembly moves its daughters apart, if at all."""
     if is_reflection_scale(scale):
@@ -427,7 +431,7 @@ def placement_matrix(
     and use the rotation as given (see GDMLSceneBuilder.solid_mesh). An
     optional reflection, a scale such as x = -1, is applied before the
     rotation. Geant4 never resizes a volume, so only the signs of the scale
-    count; GDMLSceneBuilder._check_scales() reports other values.
+    count; GDMLSceneBuilder.check_scales() reports other values.
     """
     pos = parse_vec(transform_element(physvol, "position", positions), LEN_UNITS)
     rx, ry, rz = parse_vec(
@@ -1736,9 +1740,9 @@ class GDMLSceneBuilder:
             identifier=name,
         )
 
-    def _check_scales(self, structure: ET.Element) -> None:
+    def check_scales(self, structure: ET.Element) -> None:
         """Report scales that are not reflections, also in unplaced volumes,
-        which Geant4 reads too."""
+        which Geant4 reads too. External files must be resolved before."""
         for owner in structure:
             if tag_name(owner) not in {"volume", "assembly"}:
                 continue
@@ -1749,24 +1753,43 @@ class GDMLSceneBuilder:
                     continue  # a missing definition, raised if this is placed
                 if is_reflection_scale(scale):
                     continue
-                ref = child(pv, "volumeref")
-                name = pv.get("name") or (
-                    ref.get("ref", "") if ref is not None else "physvol"
-                )
+                target = child(pv, "volumeref")
+                ref = target.get("ref", "") if target is not None else "physvol"
+                name = pv.get("name") or ref
                 parent = owner.get("name", "")
-                given, used = (
-                    ", ".join(f"{v:.12g}" for v in vector)
-                    for vector in (scale, scale_signs(scale))
-                )
+                given, used = _components(scale), _components(scale_signs(scale))
+                stretch = UNSTRETCHED
+                if tag_name(owner) == "volume":
+                    stretch = assembly_stretch(scale)
+                factors = (stretch[0][0], stretch[1][1], stretch[2][2])
+                if ref not in self.assemblies:
+                    effect = (
+                        f"Geant4 never resizes a volume; using ({used}). "
+                        "To resize it, change its solid."
+                    )
+                elif factors == (1, 1, 1):
+                    effect = (
+                        "The parts of this assembly are neither resized nor moved "
+                        f"apart; using ({used}) for the assembly as a whole."
+                    )
+                else:
+                    effect = (
+                        "The parts of this assembly are not resized, but their "
+                        f"positions are multiplied by ({_components(factors)}); "
+                        f"using ({used}) for the assembly as a whole."
+                    )
+                if 0 in scale:
+                    effect += (
+                        " 0 is taken as 1; in Geant4 it gives an invalid rotation."
+                    )
                 self.scene.diagnose(
                     "invalid-scale",
                     "error",
                     "numeric",
                     "scale",
                     f"Placement {name!r} in {parent!r} has the scale ({given}), but "
-                    "Geant4 only supports 1 and -1 and does not resize volumes; "
-                    f"drawn with ({used}). To resize a volume, change its solid.",
-                    identifier=f"{parent}/{name}",
+                    f"Geant4 only supports 1 and -1. {effect}",
+                    identifier=f"{parent}/{name}:{given}",
                 )
 
     def _parse_local(self) -> None:
@@ -1916,7 +1939,6 @@ class GDMLSceneBuilder:
                 element=el,
                 seq=seq,
             )
-        self._check_scales(structure)
         setup = child(self.root, "setup")
         world = child(setup, "world") if setup is not None else None
         self.has_setup = world is not None

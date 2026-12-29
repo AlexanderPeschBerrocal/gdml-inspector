@@ -384,7 +384,7 @@ and listed under `coverage`.
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
 (rad, default: the length tolerance) for angles and normalized orientation
 entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
+quantities. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
 or unreadable file or a wrong option.

@@ -43,19 +43,25 @@ rotation. Boolean operand rotations are used as supplied, not inverted. The
 Geant4 uses the scale of a `physvol` for reflections only and never resizes a
 volume. For components other than 1 and -1 (sum of the deviations above 1e-8), the
 inspector reports an `invalid-scale` error, which fails `--strict`, and uses only
-the signs, as Geant4 11.4 does:
+the signs. In Geant4 11.4, the result depends on what is placed:
 
-- An even number of negative components: Geant4 places the volume in its own size,
-  without a message.
-- An odd number: Geant4 cannot load the file, unless the `physvol` is inside an
-  `assembly`. The inspector draws the reflection.
-- A component of 0: Geant4 places the volume with an invalid rotation. The
+- A volume placed in a volume: with an even number of negative components, Geant4
+  places it in its own size, without a message, and the inspector draws the same.
+  With an odd number, Geant4 cannot load the file, and the inspector draws the
+  reflection.
+- Anything placed in an `assembly`: Geant4 uses only the signs, without a message,
+  and the inspector draws the same.
+- An `assembly` placed in a volume: Geant4 multiplies the positions inside the
+  assembly by the scale, but does not resize the volumes, and the inspector draws
+  the same. The reflections inside the assembly count too: Geant4 cannot load the
+  file if a volume in it is reflected an odd number of times in total. A scale of
+  `-2` can therefore load, and a scale of `2` can fail.
+- A component of 0: Geant4 places the volumes with an invalid rotation. The
   inspector takes 0 as 1.
 
-If a scaled `physvol` in a volume places an `assembly`, Geant4 scales the positions
-inside the assembly, but not the volumes. The inspector does the same. Where such an
-assembly contains a rotation that is not a multiple of 90 degrees, Geant4's
-orientation of the volumes is not meaningful, and the inspector uses the given one.
+Where an `assembly` with such a scale contains a rotation that is not a multiple of
+90 degrees, Geant4's orientation of the volumes is not meaningful, and the inspector
+uses the given one.
 
 A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
 have no scale, and `scaledSolid` and `reflectedSolid` are

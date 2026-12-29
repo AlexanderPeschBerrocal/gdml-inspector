@@ -79,7 +79,12 @@ def problems(meta):
     ]
 
 
-REPORTED = [("invalid-scale", "error", "world/placed", 1)]
+def reported(identifier, count=1):
+    return ("invalid-scale", "error", identifier, count)
+
+
+def messages(path):
+    return [d["message"] for d in scene_builder(path).build()["meta"]["diagnostics"]]
 
 
 @pytest.mark.parametrize(
@@ -104,7 +109,8 @@ REPORTED = [("invalid-scale", "error", "world/placed", 1)]
 def test_only_the_signs_of_a_scale_are_used(nested, components, bounds):
     meta = scene_builder(nested(scale(*components))).build()["meta"]
     assert meta["bbox"] == pytest.approx(bounds)
-    assert problems(meta) == REPORTED
+    given = ", ".join(f"{float(v):.12g}" for v in components)
+    assert problems(meta) == [reported(f"world/placed:{given}")]
     assert meta["completeness"]["placements"]["represented"] == 1
 
 
@@ -139,14 +145,14 @@ def test_reflections_are_not_reported(nested, components, bounds):
 def test_missing_components_expressions_and_named_scales(nested, placed, define):
     meta = scene_builder(nested(placed, define=define)).build()["meta"]
     assert meta["bbox"] == pytest.approx(PLAIN)
-    assert problems(meta) == REPORTED
+    assert problems(meta) == [reported("world/placed:2, 1, 1")]
     assert "(2, 1, 1)" in meta["diagnostics"][0]["message"]
 
 
 def test_a_scale_inside_a_reflected_volume(nested):
     meta = scene_builder(nested(scale(-1), inner=scale(2))).build()["meta"]
     assert meta["bbox"] == pytest.approx(FLIPPED_X)
-    assert problems(meta) == [("invalid-scale", "error", "group/child", 1)]
+    assert problems(meta) == [reported("group/child:2, 1, 1")]
 
 
 @pytest.mark.parametrize(
@@ -216,8 +222,8 @@ def test_a_scale_in_and_of_an_external_file(nested, write_gdml):
     meta = scene_builder(path).build()["meta"]
     assert meta["bbox"] == pytest.approx(PLAIN)
     assert problems(meta) == [
-        ("invalid-scale", "error", "file1::group/child", 1),
-        *REPORTED,
+        reported("file1::group/child:1, 1, 3"),
+        reported("world/placed:2, 1, 1"),
     ]
 
 
@@ -234,7 +240,101 @@ def test_a_placement_that_is_never_drawn_is_reported(write_gdml):
 </volume>""",
     )
     meta = scene_builder(path).build()["meta"]
-    assert problems(meta) == [("invalid-scale", "error", "unused/leaf", 1)]
+    assert problems(meta) == [reported("unused/leaf:-2, 1, 1")]
+
+
+VOLUME = "Geant4 never resizes a volume; using ({}). To resize it, change its solid."
+ZERO = " 0 is taken as 1; in Geant4 it gives an invalid rotation."
+KEPT = (
+    "The parts of this assembly are neither resized nor moved apart; using ({}) "
+    "for the assembly as a whole."
+)
+MOVED = (
+    "The parts of this assembly are not resized, but their positions are "
+    "multiplied by ({1}); using ({0}) for the assembly as a whole."
+)
+
+
+@pytest.mark.parametrize(
+    ("options", "place", "given", "effect"),
+    [
+        (
+            {"inner": scale(-2)},
+            "'child' in 'asm'",
+            "-2, 1, 1",
+            VOLUME.format("-1, 1, 1"),
+        ),
+        ({"middle": scale(2)}, "'mid' in 'outer'", "2, 1, 1", KEPT.format("1, 1, 1")),
+        (
+            {"scale": scale(2)},
+            "'placed' in 'world'",
+            "2, 1, 1",
+            MOVED.format("1, 1, 1", "2, 1, 1"),
+        ),
+        (
+            {"scale": scale(-0.5, 1, 3)},
+            "'placed' in 'world'",
+            "-0.5, 1, 3",
+            MOVED.format("-1, 1, 1", "0.5, 1, 3"),
+        ),
+        # Nothing moves for a 0, which is drawn as 1.
+        (
+            {"scale": scale(0)},
+            "'placed' in 'world'",
+            "0, 1, 1",
+            KEPT.format("1, 1, 1") + ZERO,
+        ),
+        (
+            {"scale": scale(0, 2)},
+            "'placed' in 'world'",
+            "0, 2, 1",
+            MOVED.format("1, 1, 1", "1, 2, 1") + ZERO,
+        ),
+        (
+            {"inner": scale(1, -1, 0)},
+            "'child' in 'asm'",
+            "1, -1, 0",
+            VOLUME.format("1, -1, 1") + ZERO,
+        ),
+    ],
+)
+def test_the_message_says_what_is_drawn(assemblies, options, place, given, effect):
+    assert messages(assemblies(**options)) == [
+        f"Placement {place} has the scale ({given}), but Geant4 only supports "
+        f"1 and -1. {effect}"
+    ]
+
+
+def test_the_message_for_an_assembly_of_an_external_file(assemblies, write_gdml):
+    part = assemblies()
+    path = write_gdml(
+        solids="",
+        structure=f"""
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><file name="{part.name}" volname="asm"/>{scale(2)}</physvol>
+</volume>""",
+    )
+    assert scene_builder(path).build()["meta"]["bbox"][0] == pytest.approx(9)
+    (message,) = messages(path)
+    assert message.endswith(MOVED.format("1, 1, 1", "2, 1, 1"))
+
+
+def test_unnamed_placements_with_different_scales_are_all_reported(write_gdml):
+    placements = "".join(
+        f'<physvol><volumeref ref="leaf"/>{s}</physvol>'
+        for s in (scale(2), scale(-3), scale(2))
+    )
+    path = write_gdml(
+        solids=_SOLIDS,
+        structure=f"""{_LEAF}
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  {placements}
+</volume>""",
+    )
+    assert problems(scene_builder(path).build()["meta"]) == [
+        reported("world/leaf:-3, 1, 1"),
+        reported("world/leaf:2, 1, 1", 2),
+    ]
 
 
 def test_strict_fails(nested, tmp_path):
