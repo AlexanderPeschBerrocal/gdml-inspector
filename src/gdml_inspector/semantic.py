@@ -276,7 +276,7 @@ class _Describer:
             if key == "name" or key in _UNIT_ATTRIBUTES:
                 continue
             if key in _VERTEX_ATTRIBUTES:
-                self._position_ref(text, f"{prefix}{key}", out)
+                self._position_ref(el, text, f"{prefix}{key}", out)
                 continue
             if key == "type":
                 out.values[f"{prefix}{key}"] = ("text", text)
@@ -345,7 +345,9 @@ class _Describer:
             el = target
         self._vector(el, kind, f"{prefix}{key}", out)
 
-    def _vector(self, el: ET.Element, kind: str, key: str, out: Description) -> None:
+    def _vector(
+        self, el: ET.Element, kind: str, key: str, out: Description, lunit: float = 1.0
+    ) -> None:
         unit_text = el.attrib.get("unit")
         if kind == "position":
             scale, value_kind = base.LEN_UNITS.get(unit_text, 1.0), "length"
@@ -360,15 +362,19 @@ class _Describer:
             if value is None:
                 out.values[f"{key}.{axis}"] = ("text", text or "")
             else:
-                out.values[f"{key}.{axis}"] = (value_kind, value * scale)
+                out.values[f"{key}.{axis}"] = (value_kind, value * scale * lunit)
 
-    def _position_ref(self, name: str, key: str, out: Description) -> None:
+    def _position_ref(
+        self, el: ET.Element, name: str, key: str, out: Description
+    ) -> None:
         target = self.walker.positions.get(name)
         if target is None:
             out.issues.append(f"position {name!r} is not defined")
             out.values[key] = ("text", "missing")
             return
-        self._vector(target, "position", key, out)
+        # Like _facet_vertices, use only the tet or facet's own lunit.
+        lunit = base.LEN_UNITS.get(el.get("lunit"), 1.0)
+        self._vector(target, "position", key, out, lunit)
 
     # --- materials -------------------------------------------------------
 
