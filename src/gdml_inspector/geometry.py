@@ -431,13 +431,14 @@ def signed_volume(tris: Sequence[Triangle]) -> float:
     return total / 6.0
 
 
-def encloses_volume(tris: Sequence[Triangle], closed: bool = True) -> bool:
-    """Whether a mesh is more than a flat sheet or a shell without thickness.
+def has_volume(tris: Sequence[Triangle], solid: ET.Element | None = None) -> bool:
+    """Whether the mesh of a solid is more than a flat sheet or, for a solid with
+    radii, a shell without thickness.
 
-    The volume says nothing if the surface may be open or have facets facing the
-    wrong way (``closed`` is false). Then only a flat mesh has no volume.
+    The enclosed volume does not tell: Geant4 loads cones whose surfaces cross, so
+    that parts of it cancel, and tessellated solids with badly wound facets.
     """
-    if not tris:
+    if not tris or (solid is not None and _is_shell(solid)):
         return False
     x, y, z = tris[0][0]
     total = size = 0.0
@@ -446,10 +447,24 @@ def encloses_volume(tris: Sequence[Triangle], closed: bool = True) -> bool:
         bx, by, bz = b[0] - x, b[1] - y, b[2] - z
         cx, cy, cz = c[0] - x, c[1] - y, c[2] - z
         u, v, w = by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx
-        volume = ax * u + ay * v + az * w
-        total += volume if closed else abs(volume)
+        total += abs(ax * u + ay * v + az * w)
         size += abs(ax * u) + abs(ay * v) + abs(az * w)
-    return abs(total) > 1e-13 * size
+    return total > 1e-14 * size
+
+
+def _is_shell(solid: ET.Element) -> bool:
+    """Whether the inner and outer radii of a solid are the same everywhere."""
+    if tag_name(solid) == "cone":
+        pairs = [("rmin1", "rmax1"), ("rmin2", "rmax2")]
+        parts = [solid.attrib]
+    else:
+        pairs = [("rmin", "rmax")]
+        parts = [plane.attrib for plane in children(solid, "zplane")]
+        if tag_name(solid) in {"tube", "cutTube", "torus"}:
+            parts = [solid.attrib]
+    return bool(parts) and all(
+        f(attrs, inner) == f(attrs, outer) for attrs in parts for inner, outer in pairs
+    )
 
 
 def orient_outward(tris: list[Triangle]) -> list[Triangle]:
@@ -1844,7 +1859,7 @@ class GDMLSceneBuilder:
         for el in list(solids_el):
             self._register(self.solids, "solid", el)
         self._check_boolean_references()
-        self._check_dimensions()
+        self._check_dimensions(solids_el)
         for el in children(structure, "assembly"):
             self._register(self.assemblies, "assembly", el)
         counts: dict[str, int] = {}
@@ -1905,7 +1920,7 @@ class GDMLSceneBuilder:
                 if rejected
                 else mesh_solid_primitive(el, self.segments, self.positions)
             )
-            if not encloses_volume(tris, closed=kind != "tessellated"):
+            if not has_volume(tris, el):
                 tris = []
             self.solid_fidelity[ref] = "exact" if tris else "none"
             if not tris and not rejected:  # _check_dimensions reports the others
@@ -2074,22 +2089,28 @@ class GDMLSceneBuilder:
                     identifier=operand_ref,
                 )
 
-    def _check_dimensions(self) -> None:
+    def _check_dimensions(self, solids: ET.Element) -> None:
         """Report the solids Geant4 rejects. It creates every solid of a file,
-        so this includes those of undrawn volumes and those nothing uses."""
-        for name, el in self.solids.items():
+        so this includes those of undrawn volumes, those nothing uses and further
+        definitions of a name."""
+        for el in solids:
             reason = solid_checks.rejection(el, self.positions)
             if reason is None:
                 continue
-            self.rejected_solids[name] = reason
+            name = el.get("name", "")
             kind = tag_name(el)
+            if self.solids.get(name) is el:
+                self.rejected_solids[name] = reason
+                effect = "is not drawn, and"
+            else:
+                effect = "has a definition that is not used, but"
             self.scene.diagnose(
                 "invalid-solid",
                 "error",
                 "geometry",
                 kind,
-                f"{kind} solid {name!r} is not drawn, and Geant4 cannot load this "
-                f"file: {reason}.",
+                f"{kind} solid {name!r} {effect} Geant4 cannot load this file: "
+                f"{reason}.",
                 identifier=name,
             )
 

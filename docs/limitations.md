@@ -141,13 +141,14 @@ gives an `invalid-solid` error, which fails `--strict`, and its placements count
 a `torus` with `rtor` not above `rmax`, side faces of a `trap` that are not flat,
 cuts of a `cutTube` that cross, and an r-z outline of a `polycone` or `polyhedra`
 that crosses itself. As in Geant4's GDML reader, a missing number is 0, also
-`deltaphi` and `deltatheta`. All solids of a file are checked, also unused ones
-and those of undrawn volumes, because Geant4 creates them all.
+`deltaphi` and `deltatheta`. All solids of a file are checked, also unused ones,
+those of undrawn volumes and further definitions of a name, because Geant4 creates
+them all.
 
 The limits are those of Geant4's constructors with its default tolerance of
 1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
 with `rmin` above `rmax` at one end. If the mesh has no volume, for example for a
-`cone` with `z="0"`, that is also an `invalid-solid` error, reported when the solid
+`cone` with `z="0"` or with `rmin` equal to `rmax` at both ends, that is also an `invalid-solid` error, reported when the solid
 is drawn. Solids with a number that could not be evaluated and solid types that only
 pyg4ometry can mesh are not checked. An `xtru` outline that crosses itself is only
 found if it cannot be meshed or has four corners. Replicas and divisions of an invalid solid are not expanded.

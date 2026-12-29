@@ -9,7 +9,7 @@ import math
 import pytest
 
 from gdml_inspector import cli
-from gdml_inspector.geometry import encloses_volume
+from gdml_inspector.geometry import has_volume
 from gdml_inspector.pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 from .helpers import (
@@ -59,7 +59,10 @@ REJECTED = {
     "box-negative": ('<box name="shape" x="-2" y="4" z="6"/>', "x is -2 mm"),
     "box-zero": ('<box name="shape" x="0" y="4" z="6"/>', "x is 0 mm"),
     "box-missing": ('<box name="shape" y="4" z="6"/>', "x is missing"),
-    "box-thin": ('<box name="shape" x="3.9e-9" y="4" z="6"/>', "x is 3.9e-09 mm"),
+    "box-thin": (
+        '<box name="shape" x="3.9e-9" y="4" z="6"/>',
+        "x is 3.9e-09 mm, but must be at least 4e-09 mm",
+    ),
     "tube-rmin-above-rmax": (
         f'<tube name="shape" rmin="8" rmax="5" z="10" {FULL}/>',
         "rmin (8 mm) must be smaller than rmax (5 mm)",
@@ -108,7 +111,19 @@ REJECTED = {
     ),
     "torus-touching": (
         f'<torus name="shape" rmax="5" rtor="5" {FULL}/>',
-        "rtor (5 mm) must be larger",
+        "rtor (5 mm) must be larger than rmax (5 mm) by at least 1e-06 mm",
+    ),
+    "torus-almost-touching": (
+        f'<torus name="shape" rmax="5" rtor="5.0000005" {FULL}/>',
+        "rtor (5.0000005 mm) must be larger than rmax (5 mm) by at least 1e-06 mm",
+    ),
+    "tube-radii-differ-in-the-last-digit": (
+        f'<tube name="shape" rmin="5.000000000000001" rmax="5" z="1" {FULL}/>',
+        "rmin (5.000000000000001 mm) must be smaller than rmax (5.0 mm)",
+    ),
+    "trap-almost-planar": (
+        '<trap name="shape" z="10" y1="2" y2="2" x1="2" x2="4" x3="2" x4="4.00001"/>',
+        "but at most 1e-06 mm are allowed",
     ),
     "polycone-radii": (
         planes("polycone", (0, 3, 2), (5, 1, 4)),
@@ -139,7 +154,7 @@ REJECTED = {
         "x1 is -1 mm",
     ),
     "trap-zero": (f'<trap {TRAP} x4="0"/>', "x4 is 0 mm"),
-    "trap-not-planar": (f'<trap {TRAP} x4="6"/>', "a side face is not flat"),
+    "trap-not-planar": (f'<trap {TRAP} x4="6"/>', "off the plane of a side face"),
     "para": ('<para name="shape" x="2" y="0" z="1"/>', "y is 0 mm"),
     "ellipsoid": ('<ellipsoid name="shape" ax="3" by="4"/>', "cz is missing"),
     "ellipsoid-cuts": (
@@ -172,6 +187,17 @@ ACCEPTED = {
     "cone-tip": f'<cone name="shape" rmax1="5" z="10" {FULL}/>',
     "cone-shell-tip": (
         f'<cone name="shape" rmin1="1" rmax1="5" rmin2="3" rmax2="3" z="10" {FULL}/>'
+    ),
+    "cone-crossing": (
+        f'<cone name="shape" rmin1="0" rmax1="5" rmin2="5" rmax2="0" z="10" {FULL}/>'
+    ),
+    "polycone-nm": planes(
+        "polycone",
+        (0, 125, 225),
+        (25, 250, 250),
+        (75, 50, 225),
+        (150, 175, 175),
+        attributes=f'lunit="nm" {FULL}',
     ),
     "sphere-clipped": (
         f'<sphere name="shape" rmax="5" starttheta="90" deltatheta="180" {FULL}/>'
@@ -257,11 +283,11 @@ def test_an_unevaluable_number_is_not_called_missing(build):
 def test_an_open_or_badly_wound_mesh_may_have_volume():
     a, b, c, d = (0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1)
     triangles = [(a, b, c), (b, c, d)]
-    assert encloses_volume(triangles, closed=False)
-    assert encloses_volume([*triangles, *triangles], closed=False)
+    assert has_volume(triangles)
+    assert has_volume([*triangles, *((p, r, q) for p, q, r in triangles)])
     far = [tuple(tuple(v + 1e6 for v in p) for p in t) for t in triangles[:1]]
-    assert not encloses_volume(far, closed=False)
-    assert not encloses_volume([])
+    assert not has_volume(far)
+    assert not has_volume([])
 
 
 BAD_BOX = '<box name="bad" x="-2" y="4" z="6"/>'
@@ -282,6 +308,19 @@ def test_solids_of_undrawn_volumes_and_unused_solids_are_checked(write_gdml, tmp
     for mode in [], ["--lazy"]:
         args = [*mode, str(path), "--validate-only", "--strict", "--out", str(out)]
         assert cli.main(args) == 5
+
+
+@pytest.mark.parametrize("first, second", [("1", "-2"), ("-2", "1")])
+def test_an_invalid_second_definition_is_reported(build, first, second):
+    _, meta = build(
+        f'<box name="shape" x="{first}" y="4" z="6"/>'
+        f'<box name="shape" x="{second}" y="4" z="6"/>'
+    )
+    (message,) = (d["message"] for d in meta["diagnostics"] if d["severity"] == "error")
+    assert "x is -2 mm" in message
+    assert ("not used" in message) == (second == "-2")
+    drawn = 1 if first == "1" else 0
+    assert meta["completeness"]["placements"]["represented"] == drawn
 
 
 @pytest.mark.parametrize(

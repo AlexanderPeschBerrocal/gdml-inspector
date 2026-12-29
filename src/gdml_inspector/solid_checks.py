@@ -57,7 +57,21 @@ def _angle(attrs: Mapping[str, str], key: str) -> float:
 def _written(attrs: Mapping[str, str], key: str, value: float, unit: str) -> str:
     if key not in attrs:
         return f"{key} is missing"
-    return f"{key} is {value:g} {unit}"
+    return f"{key} is {_text(value)} {unit}"
+
+
+def _text(value: float) -> str:
+    """Enough digits to see how close a value is to a limit, but not the rounding
+    of a unit conversion."""
+    return f"{value:.15g}"
+
+
+def _two(name1: str, value1: float, name2: str, value2: float) -> tuple[str, str]:
+    """Two lengths that a message compares, with all digits if they look equal."""
+    texts = _text(value1), _text(value2)
+    if value1 != value2 and texts[0] == texts[1]:
+        texts = repr(value1), repr(value2)
+    return f"{name1} ({texts[0]} mm)", f"{name2} ({texts[1]} mm)"
 
 
 def _at_least(
@@ -67,7 +81,8 @@ def _at_least(
     for key in keys.split():
         value = _length(attrs, key)
         if value * scale < smallest:
-            raise _Rejected(f"{_written(attrs, key, value, 'mm')}, but must be > 0")
+            limit = f"at least {smallest / scale:g} mm" if smallest else "0 or more"
+            raise _Rejected(f"{_written(attrs, key, value, 'mm')}, but must be {limit}")
 
 
 def _positive(attrs: Mapping[str, str], keys: str) -> None:
@@ -79,9 +94,11 @@ def _positive(attrs: Mapping[str, str], keys: str) -> None:
 
 def _radii(rmin: float, rmax: float, margin: float = 0.0) -> None:
     if rmin < 0:
-        raise _Rejected(f"rmin is {rmin:g} mm, but must not be negative")
+        raise _Rejected(f"rmin is {_text(rmin)} mm, but must not be negative")
     if rmin >= rmax - margin:
-        raise _Rejected(f"rmin ({rmin:g} mm) must be smaller than rmax ({rmax:g} mm)")
+        inner, outer = _two("rmin", rmin, "rmax", rmax)
+        by = f" by more than {margin:g} mm" if margin else ""
+        raise _Rejected(f"{inner} must be smaller than {outer}{by}")
 
 
 def _sweep(attrs: Mapping[str, str]) -> float:
@@ -114,7 +131,7 @@ def _cut_tube(el: ET.Element) -> None:
             x, y, z, size = 0.0, 0.0, outward, 1.0
         if z * outward <= 0:
             sign = "negative" if outward < 0 else "positive"
-            raise _Rejected(f"{side}Z is {z:g}, but must be {sign}")
+            raise _Rejected(f"{side}Z is {_text(z)}, but must be {sign}")
         if abs(z) / size < TOLERANCE:
             raise _Rejected(f"the {side} cut is parallel to the axis")
         normals.append((x / z, y / z))
@@ -134,12 +151,12 @@ def _cone(el: ET.Element) -> None:
     attrs = el.attrib
     z = _length(attrs, "z")
     if z < 0:
-        raise _Rejected(f"z is {z:g} mm, but must be > 0")
+        raise _Rejected(f"z is {_text(z)} mm, but must not be negative")
     rmin1, rmax1 = _length(attrs, "rmin1"), _length(attrs, "rmax1")
     rmin2, rmax2 = _length(attrs, "rmin2"), _length(attrs, "rmax2")
     # Geant4 checks nothing else about the radii.
     if rmin2 < 0 and (rmin1 < 0 or rmin1 >= rmax1 or rmin2 >= rmax2):
-        raise _Rejected(f"rmin2 is {rmin2:g} mm, but must not be negative")
+        raise _Rejected(f"rmin2 is {_text(rmin2)} mm, but must not be negative")
     _sweep(attrs)
 
 
@@ -147,7 +164,10 @@ def _torus(el: ET.Element) -> None:
     attrs = el.attrib
     rmax, rtor = _length(attrs, "rmax"), _length(attrs, "rtor")
     if rtor < rmax + 1e3 * TOLERANCE:
-        raise _Rejected(f"rtor ({rtor:g} mm) must be larger than rmax ({rmax:g} mm)")
+        ring, tube = _two("rtor", rtor, "rmax", rmax)
+        raise _Rejected(
+            f"{ring} must be larger than {tube} by at least {1e3 * TOLERANCE:g} mm"
+        )
     _radii(_length(attrs, "rmin"), rmax, 1e2 * TOLERANCE)
     _sweep(attrs)
 
@@ -159,9 +179,10 @@ def _sphere(el: ET.Element) -> None:
     _sweep(attrs)
     start, delta = _angle(attrs, "starttheta"), _angle(attrs, "deltatheta")
     if not 0 <= start <= math.pi:
-        raise _Rejected(
-            f"starttheta is {math.degrees(start):g} degrees, but must be from 0 to 180"
-        )
+        text = _text(math.degrees(start))
+        if text == "180":
+            text = repr(math.degrees(start))
+        raise _Rejected(f"starttheta is {text} degrees, but must be from 0 to 180")
     if delta <= 0 and start + delta < math.pi:
         written = _written(attrs, "deltatheta", math.degrees(delta), "degrees")
         raise _Rejected(f"{written}, but must be > 0")
@@ -179,9 +200,8 @@ def _ellipsoid(el: ET.Element) -> None:
     if low == 0 and high == 0:
         return
     if low >= c or high <= -c or low >= high:
-        raise _Rejected(
-            f"nothing is left between zcut1 ({low:g} mm) and zcut2 ({high:g} mm)"
-        )
+        bottom, top = _two("zcut1", low, "zcut2", high)
+        raise _Rejected(f"nothing is left between {bottom} and {top}")
 
 
 def _eltube(el: ET.Element) -> None:
@@ -194,7 +214,10 @@ def _trd(el: ET.Element) -> None:
     _at_least(attrs, "z", MIN_HALF_LENGTH, 0.5)
     for pair in ("x1", "x2"), ("y1", "y2"):
         if all(_length(attrs, key) / 2 < MIN_HALF_LENGTH for key in pair):
-            raise _Rejected(f"{pair[0]} and {pair[1]} must not both be 0")
+            raise _Rejected(
+                f"{pair[0]} and {pair[1]} must not both be smaller than "
+                f"{2 * MIN_HALF_LENGTH:g} mm"
+            )
 
 
 def _trap(el: ET.Element) -> None:
@@ -213,7 +236,8 @@ def _trap(el: ET.Element) -> None:
         ]
         if max(distances) > 1e3 * TOLERANCE * size:
             raise _Rejected(
-                f"a side face is not flat, by {max(distances) / size:.3g} mm"
+                f"a corner is {_text(max(distances) / size)} mm off the plane of a "
+                f"side face, but at most {1e3 * TOLERANCE:g} mm are allowed"
             )
 
 
@@ -230,7 +254,7 @@ def _tet(el: ET.Element, positions: Mapping[str, ET.Element]) -> None:
     faces.append(_cross(_minus(q, p), _minus(r, p)))
     volume = abs(sum(a * b for a, b in zip(faces[0], r, strict=True)))
     if volume <= max(math.hypot(*face) for face in faces) * 4 * TOLERANCE:
-        raise _Rejected("its four vertices are in one plane")
+        raise _Rejected("its four vertices are in one plane or nearly so")
 
 
 def _z_planes(
@@ -259,10 +283,8 @@ def _polycone(el: ET.Element) -> None:
     zs, rmins, rmaxs = _z_planes(el)
     for i, (rmin, rmax) in enumerate(zip(rmins, rmaxs, strict=True)):
         if rmin > rmax:
-            raise _Rejected(
-                f"rmin ({rmin:g} mm) is larger than rmax ({rmax:g} mm) in zplane "
-                f"{i + 1}"
-            )
+            inner, outer = _two("rmin", rmin, "rmax", rmax)
+            raise _Rejected(f"{inner} is larger than {outer} in zplane {i + 1}")
     _angle(el.attrib, "deltaphi")
     _cross_section(zs, rmins, rmaxs, 1.0)
 
@@ -270,7 +292,7 @@ def _polycone(el: ET.Element) -> None:
 def _polyhedra(el: ET.Element) -> None:
     sides = _number(el.attrib, "numsides")
     if sides < 1 or not sides.is_integer():
-        written = f"is {sides:g}" if "numsides" in el.attrib else "is missing"
+        written = f"is {sides!r}" if "numsides" in el.attrib else "is missing"
         raise _Rejected(f"numsides {written}, but must be a whole number > 0")
     zs, rmins, rmaxs = _z_planes(el)
     delta = _angle(el.attrib, "deltaphi")
@@ -295,7 +317,7 @@ def _cross_section(
         area += a * d - b * c
     area *= 0.5
     if abs(area) < TOLERANCE:
-        raise _Rejected("its cross-section in r and z has no area")
+        raise _Rejected("its cross-section in r and z has no area or almost none")
     if area < 0:
         outline.reverse()
     if not _simplify(outline):
@@ -372,7 +394,7 @@ def _xtru(el: ET.Element) -> None:
         raise _Rejected("its sections are not written in the order of increasing z")
     corners = _distinct_corners(corners)
     if len(corners) < 3:
-        raise _Rejected("the corners of its outline are on one line")
+        raise _Rejected("the corners of its outline are on one line or nearly so")
     if len(corners) == 4:
         turns = [_turn(*(corners[(i + k) % 4] for k in range(3))) for i in range(4)]
         if min(turns) < 0 < max(turns):
