@@ -242,6 +242,8 @@ SOLIDS = {
 def _solid(tag, lunit, aunit, length=1.0, angle=1.0, child_attributes=""):
     """The solid with the value 1 mm, 1 rad or 1 everywhere, times a factor."""
     own, nested = [f'lunit="{lunit}" aunit="{aunit}"'], {}
+    if tag == "reflectedSolid":
+        own.append('solid="world_box"')
     for names, value in zip(SOLIDS[tag], (length, angle, 1.0), strict=True):
         for name in names.split():
             child, _, key = name.rpartition(".")
