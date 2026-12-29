@@ -900,7 +900,7 @@ const etaBox=etaEnvelope(bbox);
 const etaPosBuffer=makeBuffer(new Float32Array(ETA_VERTEX_COUNT*3));
 const etaColorBuffer=makeBuffer(new Uint8Array(ETA_VERTEX_COUNT*4).map((_v,i)=>ETA_RGBA[i%4]));
 let etaLabels=[];
-let yaw=-0.65,pitch=0.45,dist=radius*1.35,panX=0,panY=0,renderPending=false;
+let yaw=-0.65,pitch=0.45,dist=radius*1.35,panX=0,panY=0,panZ=0,renderPending=false;
 let viewCenter=center.slice();
 let cameraUp=[0,1,0];
 // While a screenshot is being rendered the drawing buffer takes the requested
@@ -953,7 +953,7 @@ function updateAxisLabels(mvp,enabled) {
   }
 }
 let projection='perspective'; // or 'orthographic' (see assets/camera.js)
-function cameraState() { return {yaw,pitch,dist,panX,panY,viewCenter,up:cameraUp,projection}; }
+function cameraState() { return {yaw,pitch,dist,panX,panY,panZ,viewCenter,up:cameraUp,projection}; }
 // For world positions (labels) and, with its origin, for the shaders (see assets/camera.js).
 function cameraMvp(origin) { return cameraMatrix(cameraState(),canvas.width/canvas.height,radius/1000,radius*30,origin); }
 function cameraView() { const origin=cameraOrigin(cameraState()); return {mvp:cameraMvp(origin),origin}; }
@@ -1075,14 +1075,14 @@ function render() {
 
 attachNavigation(canvas,{
   orbit:(dx,dy)=>{ yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); cameraUp=[0,1,0]; requestRender(); },
-  pan:(dx,dy)=>{ panX-=dx*dist/900; panY+=dy*dist/900; requestRender(); },
+  pan:(dx,dy)=>{ [panX,panY,panZ]=draggedPan(cameraState(),dx,dy,canvas.clientHeight); requestRender(); },
   zoom:factor=>{ dist=Math.max(radius*0.01,Math.min(radius*50,dist*factor)); requestRender(); },
   click:pickAtClick,
 });
 buildPanelToggle(requestRender);
 window.addEventListener('resize',requestRender);
 function setCamera(newYaw,newPitch,up) {
-  yaw=newYaw; pitch=newPitch; cameraUp=up; dist=radius*1.35; panX=panY=0; viewCenter=center.slice(); requestRender();
+  yaw=newYaw; pitch=newPitch; cameraUp=up; dist=radius*1.35; panX=panY=panZ=0; viewCenter=center.slice(); requestRender();
 }
 document.getElementById('fitAll').onclick=fitAll;
 document.getElementById('fitSelection').onclick=fitSelection;
@@ -1494,7 +1494,7 @@ function frameBox(box) {
     const fit = fitBox(box, radius * 0.02);
     viewCenter = fit.centre; dist = fit.dist;
   }
-  panX = 0; panY = 0;
+  panX = 0; panY = 0; panZ = 0;
   requestRender();
 }
 // Fit all: the bounds of what is currently shown (filters, hide and isolate
@@ -1571,7 +1571,8 @@ buildTree(); updateStats(); requestRender();
 // --- Saved view state (see assets/viewstate.js) ---
 function captureViewSections() {
   return {
-    camera: {yaw, pitch, dist, pan: [panX, panY], viewCenter: viewCenter.slice(), up: cameraUp.slice()},
+    // The pan goes into viewCenter: "pan" has no z, and older viewers read both.
+    camera: {yaw, pitch, dist, pan: [0, 0], viewCenter: cameraTarget(cameraState()), up: cameraUp.slice()},
     projection: {type: projection, fovDeg: CAMERA_FOV_DEG},
     display: {
       background: presentation.state(),
@@ -1643,7 +1644,7 @@ async function applyViewSections(state, report) {
   }
   if (state.camera) {
     const c = state.camera;
-    yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.pan[0]; panY = c.pan[1];
+    yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.pan[0]; panY = c.pan[1]; panZ = 0;
     cameraUp = c.up.slice();
     viewCenter = c.viewCenter ? c.viewCenter.slice() : center.slice();
     report.applied.push('camera');

@@ -58,6 +58,9 @@ Drag to rotate, scroll to zoom, and Shift-drag to pan. On a touch screen, drag
 with one finger to rotate; use two fingers to pan and pinch to zoom. With the
 keyboard, move the focus to the 3D view: the arrow keys rotate, Shift and arrow
 keys pan, and `+` and `-` zoom. **Hide panel** gives the view the whole window.
+Panning moves the picture with the pointer in every view direction. In perspective,
+this is exact at the depth of the camera target; nearer parts move faster and
+farther ones slower.
 
 Six axis-view buttons
 provide consistent orientations. Choose perspective or orthographic projection;
