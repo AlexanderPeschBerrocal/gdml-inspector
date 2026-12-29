@@ -25,7 +25,7 @@ def viewer(request, watched_page, served, lazy_scene_dir, lazy_scene_standalone)
 
 def state(page):
     next_frames(page)
-    return page.evaluate("({yaw, pitch, dist, panX, panY})")
+    return page.evaluate("({yaw, pitch, dist})")
 
 
 def unnamed_controls(page):
@@ -61,14 +61,14 @@ def test_arrow_keys_do_what_dragging_does(viewer):
     page.keyboard.press("ArrowRight")
     page.keyboard.press("ArrowDown")
     turned = state(page)
+    target = page.evaluate("cameraTarget(cameraState())")
+    x, y = viewer.project(target)
     assert turned["yaw"] == pytest.approx(start["yaw"] + 20 * 0.006)
     assert turned["pitch"] == pytest.approx(start["pitch"] + 20 * 0.006)
     page.keyboard.press("Shift+ArrowLeft")
     page.keyboard.press("Shift+ArrowUp")
     moved = state(page)
-    step = 20 * start["dist"] / 900
-    assert moved["panX"] == pytest.approx(turned["panX"] + step)
-    assert moved["panY"] == pytest.approx(turned["panY"] - step)
+    assert viewer.project(target) == pytest.approx([x - 20, y - 20], abs=0.05)
     assert moved["yaw"] == turned["yaw"]
     page.keyboard.press("+")
     assert state(page)["dist"] == pytest.approx(start["dist"] / 1.15)
@@ -88,6 +88,8 @@ def test_mouse_drag_rotates_and_shift_drag_pans(viewer):
     page.mouse.move(500, 300)
     turned = state(page)
     assert turned["yaw"] == pytest.approx(start["yaw"] - 600 * 0.006)
+    target = page.evaluate("cameraTarget(cameraState())")
+    x, y = viewer.project(target)
     page.keyboard.down("Shift")
     page.mouse.down()
     page.mouse.move(590, 300)
@@ -95,7 +97,7 @@ def test_mouse_drag_rotates_and_shift_drag_pans(viewer):
     page.keyboard.up("Shift")
     moved = state(page)
     assert moved["yaw"] == turned["yaw"]
-    assert moved["panX"] == pytest.approx(turned["panX"] - 90 * start["dist"] / 900)
+    assert viewer.project(target) == pytest.approx([x + 90, y], abs=0.05)
 
 
 def test_one_finger_rotates_and_two_pan_and_zoom(viewer):
@@ -128,15 +130,15 @@ def test_one_finger_rotates_and_two_pan_and_zoom(viewer):
     assert zoomed["dist"] == pytest.approx(turned["dist"] / 2)
     assert zoomed["yaw"] == turned["yaw"]
     # Both fingers moving together pan.
+    target = page.evaluate("cameraTarget(cameraState())")
+    before = viewer.project(target)
     touch("touchStart", (0, 650, 400), (1, 750, 400))
     for y in range(405, 495, 5):
         touch("touchMove", (0, 650, y), (1, 750, y))
     touch("touchEnd")
     moved = state(page)
     assert moved["dist"] == pytest.approx(zoomed["dist"], rel=0.02)
-    assert moved["panY"] == pytest.approx(
-        zoomed["panY"] + 90 * zoomed["dist"] / 900, rel=0.02
-    )
+    assert viewer.project(target) == pytest.approx([before[0], before[1] + 90], abs=2)
     assert moved["yaw"] == turned["yaw"]
 
 

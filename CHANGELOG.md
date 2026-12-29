@@ -104,11 +104,19 @@ process.
 - `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
   changed copy numbers, auxiliary entries, property tables, materials in external
   files, and more solid parameters (#195).
+- A file with several `<setup>` elements can show another world than before, because
+  the setup named `Default` is used and no longer the first one. If the world of
+  `Default` does not exist, the export fails. Export such files again:
+  `--reuse-assets` keeps the old world. Such files can also give a new warning, which
+  fails `--strict` with `--fail-on warning` or `--fail-on reference` (#198).
 - The report of `--diff` has `complete: false` in more cases, also when both files
   have the same problem, such as a missing external file, an unknown unit or a scale
   of -2. The exit code does not show this: a script that takes 0 as
   "equal" must also check `complete`. The new field `incompleteReasons` says why
   (#195).
+- In windows, and for screenshots, that are taller than wide, the viewers show more of
+  the scene at the same distance, so saved views look smaller there. Other shapes look
+  the same as before (#203).
 
 ### Command line
 
@@ -165,6 +173,14 @@ process.
 - A volume with an undefined material and a file without a world in `<setup>` give
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
+- With several `<setup>` elements, the world is that of the setup named `Default`, as
+  in Geant4, also in external files and comparisons. It was that of the first one. A
+  warning names the setup that is used and the others if their worlds differ, or if
+  none is named `Default`, because Geant4 then finds no world by default. If the
+  world does not exist, the error names its setup and the others, also with `--gltf`,
+  which gave a traceback before (#198).
+- If an external file cannot be used, the error names it by its path below the input
+  directory, so files with the same name in different folders can be told apart (#198).
 - Files that include parts of themselves from other files as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
   `.gdml` files in the input directory are opened, and no hidden ones, so that an
@@ -218,6 +234,17 @@ process.
 - Rotating or panning no longer changes the selection in the standalone viewer and
   in comparisons. In the lazy viewer this still happened when a drag ended where it
   began (#199).
+- **Fit all**, **Fit selection**, **Focus**, **Reset Camera** and the axis views show
+  the whole target in narrow windows and in side-by-side comparisons, and so do
+  screenshots of another shape. The sides were cut off (#203).
+- The detector no longer disappears when zooming out, or in linked views when one
+  geometry is much larger. Zooming in an orthographic view no longer cuts off the
+  nearest parts (#203).
+- The first drag after an XZ or YZ view continues that view, with z upright. It turned
+  the picture by 90 degrees or more before (#203).
+- Panning moves the picture with the pointer in every view direction and window size.
+  Before, it was reversed in some axis views, and vertical drags did nothing or moved
+  the picture sideways in the XZ and YZ views (#201).
 - The lazy viewer draws what its controls show, in whatever order the data arrives
   (#202):
   - **Hide all**, or unticking a layer, while a subsystem loads keeps those layers

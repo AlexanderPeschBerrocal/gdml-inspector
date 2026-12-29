@@ -34,6 +34,15 @@ bool oitOutput(vec3 world, vec4 color, out vec4 out_color) {
   return true;
 }`;
 
+// The point `u_eye` from which OIT_GLSL measures depth. It is the eye, moved towards
+// geometry (from depth `near` on) that is so far away that its parts would all get
+// the same weight. An orthographic view has no eye that parts could be behind: there
+// it is always one `size` (u_oit_scale) in front of the geometry, at any zoom.
+function oitEye(camera, eye, direction, near, size) {
+  const shift = camera.projection === 'orthographic' ? near - size : Math.max(0, near - 1.6 * size);
+  return eye.map((v, i) => v + shift * direction[i]);
+}
+
 // The render-target pixel type that can be drawn to here, or null.
 function oitFloatType(gl) {
   const candidates = [];

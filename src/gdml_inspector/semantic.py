@@ -277,10 +277,7 @@ class _StructureWalker(base.GDMLSceneBuilder):
     def walk(self) -> None:
         self.parse()
         self.describer = _Describer(self)
-        world = self.volumes.get(self.world)
-        if world is None:
-            raise ValueError(f"World volume {self.world!r} was not found.")
-        self.traverse(world, base.identity(), self.world)
+        self.traverse(self.world_volume(), base.identity(), self.world)
 
 
 # Never numbers, although some values are also names of units in expressions:

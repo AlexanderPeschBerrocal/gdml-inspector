@@ -382,6 +382,9 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
     names = _SharedNames(builder)
+    # Files whose setups were reported, and why the others have no world.
+    reported: set[Path] = set()
+    no_world: dict[Path, str] = {}
 
     def visit(
         document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
@@ -406,6 +409,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                     continue
                 builder.has_files = True
                 name = file.get("name", "")
+                shown = xmlfile.file_name(name)
                 try:
                     path = (stack[-1].parent / name).resolve()
                     if name and not os.path.isdir(path):
@@ -418,6 +422,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         raise ValueError(
                             "expected a relative file within the input directory"
                         )
+                    shown = _path_below(root.parent, path, shown)
                     if path in stack or len(stack) >= 64:
                         raise ValueError("cyclic or excessively nested file reference")
                     if path not in loaded:
@@ -442,10 +447,6 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         builder.dependencies.update(nested.dependencies)
                         visit(nested, file_prefix, (*stack, path))
                     file_prefix, nested = loaded[path]
-                    if not nested.has_setup and not file.get("volname"):
-                        builder.diagnose_missing_setup(
-                            path.name, nested.world.removeprefix(file_prefix)
-                        )
                     target = names.volume(
                         nested,
                         file_prefix,
@@ -457,7 +458,19 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         target not in builder.volumes
                         and target not in builder.assemblies
                     ):
-                        raise ValueError(f"unknown volume {target}")
+                        if file.get("volname"):
+                            raise ValueError(f"unknown volume {target}")
+                        if path not in no_world:
+                            no_world[path] = nested.setups.missing_text(
+                                nested.world, file_prefix
+                            )
+                        raise ValueError(no_world[path])
+                    if not file.get("volname") and path not in reported:
+                        reported.add(path)
+                        # The main file can be a link with the name of another file.
+                        same = shown == builder.gdml.name
+                        label = f"{shown} (external file)" if same else shown
+                        builder.diagnose_setups(label, nested, file_prefix)
                 except (
                     ValueError,
                     RuntimeError,
@@ -476,8 +489,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         "error",
                         "reference",
                         "file",
-                        f"Cannot expand file {xmlfile.file_name(name)!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
-                        identifier=f"{owner}/{pv.get('name', xmlfile.file_name(name))}",
+                        f"Cannot expand file {shown!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
+                        identifier=f"{owner}/{pv.get('name', shown)}",
                     )
                     continue
                 pv.remove(file)
@@ -488,6 +501,17 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
 
     visit(builder, "", (root,))
     builder.world = names.volume(builder, "", builder.world)
+
+
+def _path_below(directory: Path, path: Path, name: str) -> str:
+    """A file for messages: files in different folders can have the same name. Only
+    folders that exist in the input directory are shown. The reference to a missing
+    file can be an absolute path of another system, which must not be shown."""
+    if path.is_file():
+        return path.relative_to(directory).as_posix()
+    if path.parent.is_relative_to(directory) and path.parent.is_dir():
+        return (path.parent.relative_to(directory) / name).as_posix()
+    return name
 
 
 def _merge_document(
@@ -526,6 +550,7 @@ def _merge_document(
                 "world",
             }
             and "ref" in node.attrib
+            and (tag != "world" or node.attrib["ref"])  # an empty one names no volume
         ):
             node.set("ref", prefix + node.attrib["ref"])
         if (

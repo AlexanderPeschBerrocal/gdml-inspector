@@ -77,9 +77,10 @@ whole; index streaming and prefetching are not implemented.
 Standalone/lazy provenance records tool/backend names and versions, input name
 and sha256, resolved build settings and units (mm/rad). By default source paths
 are included. `--redact-paths` removes the absolute source path while retaining
-name/digest; volume/material/placement names are not redacted. glTF files never
-contain a source path; `--gltf` accepts the option without effect. `--diff` reports
-always name both source paths.
+name/digest; volume/material/placement names are not redacted. Messages about the
+world of an external file, or that it cannot be used, name it by its path below the
+input directory. glTF files never contain a source path; `--gltf` accepts the option
+without effect. `--diff` reports always name both source paths.
 
 Diagnostics quote only the first 80 characters of a longer value from the GDML file.
 
@@ -108,7 +109,10 @@ The source digest and settings are provenance, not proof of geometry fidelity.
 
 `.view.json` uses a separate `format` discriminator and `version: 1`. It records:
 
-- Input name/digest/schema, camera target/orientation/distance/pan/up and projection.
+- Input name/digest/schema, camera target/orientation/distance/up and projection. The
+  camera looks at `viewCenter` plus `pan` (x and y only). The viewers save the whole
+  target in `viewCenter` and a `pan` of zero, which older viewers read correctly too;
+  files with another `pan` still load as before.
 - Display state: global opacity, axes, η lines, wireframe mode, theme/background, fill,
   transparency, shading and preset; appearance palettes and overrides.
 - Clipping, filters, selected/hidden/isolated placement paths, hierarchy search
