@@ -36,6 +36,8 @@ QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}
 # Matches ROOT Explorer's limit: deep enough for real detectors, shallow
 # enough to fail with an actionable error well before the Python call stack.
 MAX_NESTING_DEPTH = 256
+# Largest sum of deviations from 1 or -1 that Geant4 accepts in a reflection.
+SCALE_TOLERANCE = 1e-8
 BOOLEAN_SOLIDS = frozenset({"union", "subtraction", "intersection"})
 # Solids the Python backend meshes itself (mesh_solid_primitive).
 PRIMITIVE_SOLIDS = frozenset(
@@ -334,6 +336,22 @@ def euler_xyz(rx: float, ry: float, rz: float) -> Mat4:
     return matmul(rot_z(rz), matmul(rot_y(ry), rot_x(rx)))
 
 
+# The stretch of an assembly whose daughters keep their positions.
+UNSTRETCHED = identity()
+
+
+def stretched(stretch: Mat4, local: Mat4) -> tuple[Mat4, Mat4]:
+    """Move a daughter of a stretched assembly without resizing it. Returns its
+    transform and, for a nested assembly, the stretch in its own frame."""
+    if stretch is UNSTRETCHED:
+        return local, UNSTRETCHED
+    x, y, z = (row[3] for row in local[:3])
+    turn = [[*row[:3], 0.0] for row in local[:3]] + [[0.0, 0.0, 0.0, 1.0]]
+    inverse = [list(column) for column in zip(*turn, strict=True)]
+    moved = translate(*transform_point(stretch, (x, y, z)))
+    return matmul(moved, turn), matmul(inverse, matmul(stretch, turn))
+
+
 def transform_point(m: Mat4, p: Vec3) -> Vec3:
     x, y, z = p
     return (
@@ -365,6 +383,36 @@ def parse_scale(el: ET.Element | None) -> Vec3:
     if el is None:
         return (1.0, 1.0, 1.0)
     return (f(el.attrib, "x", 1.0), f(el.attrib, "y", 1.0), f(el.attrib, "z", 1.0))
+
+
+def scale_signs(scale: Vec3) -> Vec3:
+    """The part of a placement's scale that Geant4 uses for the volume."""
+    x, y, z = (-1.0 if v < 0 else 1.0 for v in scale)
+    return (x, y, z)
+
+
+def is_reflection_scale(scale: Vec3) -> bool:
+    """Whether every component is 1 or -1, with Geant4's tolerance for
+    reflections (G4ReflectionFactory::CheckScale)."""
+    return sum(abs(abs(v) - 1) for v in scale) <= SCALE_TOLERANCE
+
+
+def scale_handedness(scale: Vec3) -> int:
+    """-1 for a reflection, otherwise 1; 0 if a component is 0 or not a number."""
+    product = scale[0] * scale[1] * scale[2]
+    return (product > 0) - (product < 0)
+
+
+def _components(vector: Vec3) -> str:
+    return ", ".join(f"{v:.12g}" for v in vector)
+
+
+def assembly_stretch(scale: Vec3) -> Mat4:
+    """How far a scaled assembly moves its daughters apart, if at all."""
+    if is_reflection_scale(scale):
+        return UNSTRETCHED
+    x, y, z = (abs(v) if v and math.isfinite(v) else 1.0 for v in scale)
+    return scale_matrix(x, y, z)
 
 
 def scale_matrix(sx: float, sy: float, sz: float) -> Mat4:
@@ -402,14 +450,15 @@ def placement_matrix(
     physvol rotation describes the rotation of the daughter's frame, so the
     volume itself is turned the opposite way. Boolean operands are different
     and use the rotation as given (see GDMLSceneBuilder.solid_mesh). An
-    optional scale, typically a reflection such as x = -1, is applied before
-    the rotation.
+    optional reflection, a scale such as x = -1, is applied before the
+    rotation. Geant4 never resizes a volume, so only the signs of the scale
+    count; GDMLSceneBuilder.check_scales() reports other values.
     """
     pos = parse_vec(transform_element(physvol, "position", positions), LEN_UNITS)
     rx, ry, rz = parse_vec(
         transform_element(physvol, "rotation", rotations), ANGLE_UNITS
     )
-    sx, sy, sz = parse_scale(transform_element(physvol, "scale", scales))
+    sx, sy, sz = scale_signs(parse_scale(transform_element(physvol, "scale", scales)))
     # (Rz Ry Rx)^-1 = Rx(-x) Ry(-y) Rz(-z)
     inverse_rotation = matmul(rot_x(-rx), matmul(rot_y(-ry), rot_z(-rz)))
     scale = scale_matrix(sx, sy, sz)
@@ -1722,6 +1771,90 @@ class GDMLSceneBuilder:
             identifier=name,
         )
 
+    def _reflects_a_part(self, assembly: str, handedness: int) -> bool:
+        """Whether an assembly placed with this handedness has a reflected volume.
+        The scales in it, also of nested assemblies, count too."""
+        todo = [(assembly, handedness)]
+        seen = set(todo)
+        while todo:
+            name, outer = todo.pop()
+            for pv in children(self.assemblies[name], "physvol"):
+                try:
+                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                except ValueError:
+                    continue  # a missing definition, raised if this is placed
+                total = outer * scale_handedness(scale)
+                target = child(pv, "volumeref")
+                part = (target.get("ref", "") if target is not None else "", total)
+                if part[0] not in self.assemblies:
+                    if total < 0:
+                        return True
+                elif part not in seen:
+                    seen.add(part)
+                    todo.append(part)
+        return False
+
+    def check_scales(self, structure: ET.Element) -> None:
+        """Report scales that are not reflections, also in unplaced volumes,
+        which Geant4 reads too. External files must be resolved before."""
+        for owner in structure:
+            if tag_name(owner) not in {"volume", "assembly"}:
+                continue
+            for pv in children(owner, "physvol"):
+                try:
+                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                except ValueError:
+                    continue  # a missing definition, raised if this is placed
+                if is_reflection_scale(scale):
+                    continue
+                target = child(pv, "volumeref")
+                ref = target.get("ref", "") if target is not None else "physvol"
+                name = pv.get("name") or ref
+                parent = owner.get("name", "")
+                given, used = _components(scale), _components(scale_signs(scale))
+                stretch = UNSTRETCHED
+                if tag_name(owner) == "volume":
+                    stretch = assembly_stretch(scale)
+                factors = (stretch[0][0], stretch[1][1], stretch[2][2])
+                if ref not in self.assemblies:
+                    effect = (
+                        f"Geant4 never resizes a volume; using ({used}). "
+                        "To resize it, change its solid."
+                    )
+                elif factors == (1, 1, 1):
+                    effect = (
+                        "The parts of this assembly are neither resized nor moved "
+                        f"apart; using ({used}) for the assembly as a whole."
+                    )
+                else:
+                    effect = (
+                        "The parts of this assembly are not resized, but their "
+                        f"positions are multiplied by ({_components(factors)}); "
+                        f"using ({used}) for the assembly as a whole."
+                    )
+                # Geant4 only checks what it places in a volume
+                # (G4ReflectionFactory::CheckScale).
+                if tag_name(owner) == "volume":
+                    handedness = scale_handedness(scale)
+                    if ref not in self.assemblies:
+                        if handedness < 0:
+                            effect += " Geant4 cannot load this file."
+                    elif self._reflects_a_part(ref, handedness):
+                        effect += " Geant4 may not be able to load this file."
+                if 0 in scale:
+                    effect += (
+                        " 0 is taken as 1; in Geant4 it gives an invalid rotation."
+                    )
+                self.scene.diagnose(
+                    "invalid-scale",
+                    "error",
+                    "numeric",
+                    "scale",
+                    f"Placement {name!r} in {parent!r} has the scale ({given}), but "
+                    f"Geant4 only supports 1 and -1. {effect}",
+                    identifier=f"{parent}/{name}:{given}",
+                )
+
     def _parse_local(self) -> None:
         problems = [
             f"Cannot read {name!r}, included in {self.gdml.name} as an XML entity: "
@@ -2195,8 +2328,13 @@ class GDMLSceneBuilder:
         path: str,
         depth: int = 0,
         ancestors: frozenset[tuple[str, str]] = frozenset(),
+        stretch: Mat4 | None = None,
     ) -> None:
-        """Traverse the daughters placed by ``physvols`` in a mother at ``matrix``."""
+        """Traverse the daughters placed by ``physvols`` in a mother at ``matrix``.
+
+        ``stretch`` is None in a volume. Placed in a volume, a scaled assembly
+        moves its daughters apart (G4AssemblyVolume::MakeImprint); placed in
+        an assembly, it only uses the signs of its scale."""
         for pv in physvols:
             ref_el = child(pv, "volumeref")
             if ref_el is None:
@@ -2229,6 +2367,9 @@ class GDMLSceneBuilder:
                 )
                 if self.cache_local_matrices:
                     self._local_matrices[id(pv)] = local_matrix
+            inner = UNSTRETCHED
+            if stretch is not None:
+                local_matrix, inner = stretched(stretch, local_matrix)
             child_matrix = matmul(matrix, local_matrix)
             child_path = f"{path}/{pv_name}"
             # Like Geant4, a reference names an assembly before a logical volume.
@@ -2243,12 +2384,17 @@ class GDMLSceneBuilder:
                     raise ValueError(
                         f"GDML volume nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
                     )
+                if stretch is None:
+                    inner = assembly_stretch(
+                        parse_scale(transform_element(pv, "scale", self.scales))
+                    )
                 self.place_physvols(
                     children(assembly, "physvol"),
                     child_matrix,
                     child_path,
                     depth + 1,
                     ancestors | {key},
+                    inner,
                 )
             else:
                 child_vol = self.volumes.get(ref)
