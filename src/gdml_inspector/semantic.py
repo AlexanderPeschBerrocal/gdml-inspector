@@ -11,9 +11,10 @@ referenced solid and material by content (issue #88):
   ``second.position.z``. Named references -- Boolean operands, define
   positions and rotations, tessellated vertices -- are inlined, so renaming a
   definition or moving it in the file changes nothing.
-- Values carry a kind: ``length`` (mm), ``angle`` (rad), ``number``
-  (dimensionless, or a quantity in its own fixed unit) or ``text``. Each kind
-  has its own tolerance.
+- Values carry a kind: ``length`` (mm), ``angle`` (rad), ``direction`` (a
+  component of a normal), ``number`` (dimensionless, or a quantity in its own
+  fixed unit) or ``text``. Each kind has its own tolerance; directions use the
+  one of angles.
 - A material is described by density, state, Z/atom and its composition,
   recursing through elements and isotopes. Components are sorted by their
   own description, so declaration order and names do not matter.
@@ -47,11 +48,31 @@ _ANGLE_ATTRIBUTES = {
     "alpha1",
     "alpha2",
     "PhiTwist",
+    "Theta",
+    "Phi",
+    "Alph",
     "twistedangle",
+    "totphi",
+    "rx",
+    "ry",
+    "rz",
     "inst",
     "outst",
 }
-_DIMENSIONLESS_ATTRIBUTES = {"numsides", "n", "zOrder", "scalingFactor"}
+_DIMENSIONLESS_ATTRIBUTES = {
+    "numsides",
+    "n",
+    "zOrder",
+    "scalingFactor",
+    "nseg",
+    "sx",
+    "sy",
+    "sz",
+}
+# Of an elcone, dx and dy are ratios; of an eltube they are lengths.
+_ELCONE_RATIOS = {"dx", "dy"}
+# The normals of a cutTube's end faces.
+_DIRECTION_ATTRIBUTES = {"lowX", "lowY", "lowZ", "highX", "highY", "highZ"}
 _UNIT_ATTRIBUTES = {"lunit", "aunit", "unit"}
 # Child elements that name another solid, and the transform each Boolean or
 # multi-union child may carry, inline or by reference.
@@ -63,7 +84,8 @@ _TRANSFORMS = {
     "firstrotation": "rotation",
     "scale": "scale",
 }
-_VERTEX_ATTRIBUTES = {"vertex1", "vertex2", "vertex3", "vertex4"}
+_VERTEX_ATTRIBUTES = ("vertex1", "vertex2", "vertex3", "vertex4")
+_FACETS = {"triangular", "quadrangular"}
 
 # Material quantities and the unit each is normalized to.
 _DENSITY_UNITS = {
@@ -273,24 +295,44 @@ class _Describer:
     def _attributes(
         self, el: ET.Element, prefix: str, out: Description, lunit: float, aunit: float
     ) -> None:
+        tag = base.tag_name(el)
+        self._vertices(el, prefix, out, tag in _FACETS)
         for key, text in el.attrib.items():
-            if key == "name" or key in _UNIT_ATTRIBUTES:
-                continue
-            if key in _VERTEX_ATTRIBUTES:
-                self._position_ref(text, f"{prefix}{key}", out)
+            if key == "name" or key in _UNIT_ATTRIBUTES or key in _VERTEX_ATTRIBUTES:
                 continue
             if key == "type":
+                if tag in _FACETS:
+                    continue  # part of the vertices
                 out.values[f"{prefix}{key}"] = ("text", text)
                 continue
             value = _number(text, self.constants)
             if value is None:
                 out.values[f"{prefix}{key}"] = ("text", text)
-            elif key in _DIMENSIONLESS_ATTRIBUTES:
+            elif key in _DIRECTION_ATTRIBUTES:
+                out.values[f"{prefix}{key}"] = ("direction", value)
+            elif key in _DIMENSIONLESS_ATTRIBUTES or (
+                tag == "elcone" and key in _ELCONE_RATIOS
+            ):
                 out.values[f"{prefix}{key}"] = ("number", value)
             elif key in _ANGLE_ATTRIBUTES:
                 out.values[f"{prefix}{key}"] = ("angle", value * aunit)
             else:
                 out.values[f"{prefix}{key}"] = ("length", value * lunit)
+        if tag == "cutTube":
+            self._normalize(prefix, "low", out)
+            self._normalize(prefix, "high", out)
+
+    @staticmethod
+    def _normalize(prefix: str, end: str, out: Description) -> None:
+        """Only the direction of a normal matters; Geant4 normalizes it too."""
+        keys = [f"{prefix}{end}{axis}" for axis in "XYZ"]
+        values = [out.values.get(key, ("direction", 0.0))[1] for key in keys]
+        numbers = [value for value in values if isinstance(value, (int, float))]
+        size = math.hypot(*numbers)
+        if size and len(numbers) == len(keys):
+            for key, number in zip(keys, numbers, strict=True):
+                if key in out.values:
+                    out.values[key] = ("direction", number / size)
 
     def _children(
         self,
@@ -321,7 +363,13 @@ class _Describer:
             index = counts.get(tag, 0)
             counts[tag] = index + 1
             child_prefix = f"{prefix}{tag}[{index}]."
-            child_lunit, child_aunit = self._units(child_el.attrib, lunit, aunit)
+            # Geant4 reads the units of a nested element from the solid. Only the
+            # mesher also accepts them on a zplane. See _vertices for facets.
+            child_lunit, child_aunit = (
+                self._units(child_el.attrib, lunit, aunit)
+                if tag == "zplane"
+                else (lunit, aunit)
+            )
             self._attributes(child_el, child_prefix, out, child_lunit, child_aunit)
             self._children(
                 child_el, child_prefix, out, child_lunit, child_aunit, ancestors
@@ -346,7 +394,14 @@ class _Describer:
             el = target
         self._vector(el, kind, f"{prefix}{key}", out)
 
-    def _vector(self, el: ET.Element, kind: str, key: str, out: Description) -> None:
+    def _vector(
+        self,
+        el: ET.Element,
+        kind: str,
+        key: str,
+        out: Description,
+        factor: float = 1.0,
+    ) -> None:
         unit_text = el.attrib.get("unit")
         if kind == "position":
             scale, value_kind = base.LEN_UNITS.get(unit_text, 1.0), "length"
@@ -354,6 +409,7 @@ class _Describer:
             scale, value_kind = base.ANGLE_UNITS.get(unit_text, 1.0), "angle"
         else:
             scale, value_kind = 1.0, "number"
+        scale *= factor
         default = 1.0 if kind == "scale" else 0.0
         for axis in ("x", "y", "z"):
             text = el.attrib.get(axis)
@@ -363,13 +419,33 @@ class _Describer:
             else:
                 out.values[f"{key}.{axis}"] = (value_kind, value * scale)
 
-    def _position_ref(self, name: str, key: str, out: Description) -> None:
-        target = self.walker.positions.get(name)
-        if target is None:
-            out.issues.append(f"position {name!r} is not defined")
-            out.values[key] = ("text", "missing")
-            return
-        self._vector(target, "position", key, out)
+    def _vertices(
+        self, el: ET.Element, prefix: str, out: Description, facet: bool
+    ) -> None:
+        """The vertices of a tet or a facet as Geant4 and the mesher place them
+        (``geometry._facet_vertices``): the named position, in its own unit,
+        times this element's ``lunit``. The later vertices of a RELATIVE facet
+        are offsets from the first."""
+        factor = base.LEN_UNITS.get(el.attrib.get("lunit"), 1.0)
+        relative = facet and el.attrib.get("type") == "RELATIVE"
+        for attribute in _VERTEX_ATTRIBUTES:
+            name = el.attrib.get(attribute)
+            if name is None:
+                continue
+            key = f"{prefix}{attribute}"
+            target = self.walker.positions.get(name)
+            if target is None:
+                out.issues.append(f"position {name!r} is not defined")
+                out.values[key] = ("text", "missing")
+                continue
+            self._vector(target, "position", key, out, factor)
+            if not relative or attribute == "vertex1":
+                continue
+            for axis in ("x", "y", "z"):
+                origin = out.values.get(f"{prefix}vertex1.{axis}", ("text", ""))[1]
+                offset = out.values[f"{key}.{axis}"][1]
+                if isinstance(origin, float) and isinstance(offset, float):
+                    out.values[f"{key}.{axis}"] = ("length", origin + offset)
 
     # --- materials -------------------------------------------------------
 
@@ -521,8 +597,9 @@ def compare_values(
     tolerances: dict[str, float],
 ) -> dict[str, dict[str, float | str | None]]:
     """The keys whose values differ beyond their kind's tolerance. Lengths
-    and angles use absolute tolerances; numbers a relative one. Each change carries
-    the unit of its values (mm, rad, g/cm3, g/mole or "")."""
+    and angles use absolute tolerances, directions that of angles; numbers use a
+    relative one. Each change carries the unit of its values (mm, rad, g/cm3,
+    g/mole or "")."""
     changes: dict[str, dict[str, float | str | None]] = {}
     for key in sorted(set(a) | set(b)):
         va, vb = a.get(key), b.get(key)
@@ -533,7 +610,7 @@ def compare_values(
             if va[0] == "number":
                 if math.isclose(x, y, rel_tol=tolerances["relative"], abs_tol=0.0):
                     continue
-            elif abs(x - y) <= tolerances[va[0]]:
+            elif abs(x - y) <= tolerances["angle" if va[0] == "direction" else va[0]]:
                 continue
         kind = (va or vb or ("text", ""))[0]
         changes[key] = {

@@ -376,10 +376,12 @@ prints and writes a summary of additions and removals and of changes to:
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
 Named definitions are inlined and compared by content: renaming a solid, material
-or position, reordering definitions or composition entries, or writing lengths in
-other units does not create a difference. Matching ignores regenerated Geant4
-address suffixes. Repeated same-named placements pair when their volume, content
-and transform are identical on both sides, and otherwise when exactly one
+or position, reordering definitions or composition entries, or writing lengths and
+angles in other units does not create a difference. The vertices of a `tet` or
+`tessellated` solid are compared where Geant4 places them, so the `lunit` and
+`type="RELATIVE"` of a facet are part of its vertices. Matching ignores
+regenerated Geant4 address suffixes. Repeated same-named placements pair when
+their volume, content and transform are identical on both sides, and otherwise when exactly one
 remaining copy of the volume has the same transform on each side, so a changed
 solid or material is reported as a change. Others that cannot be told apart, such
 as several copies that moved, are reported as ambiguous rather than guessed.
@@ -392,9 +394,9 @@ defined in the file (Geant4 NIST materials such as `G4_Si`) are compared by name
 and listed under `coverage`.
 
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
-(rad, default: the length tolerance) for angles and normalized orientation
-entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities. `--backend`, `--max-objects` and `--max-vertices` are
+(rad, default: the length tolerance) for angles, normalized orientation entries
+and the components of `cutTube` normals; `--relative-tolerance` (default `1e-9`)
+for dimensionless and material quantities. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
 or unreadable file, a wrong option or a `--report` path that is one of the inputs.
