@@ -373,7 +373,9 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
         structure = _required(builder.root, "structure")
+        builder.reading_order.append(("", None))
         for volume in g.children(structure, "volume"):
+            builder.reading_order.append(("", volume))
             builder.check_material(volume, materials)
         builder.check_scales(structure)
         return
@@ -384,11 +386,13 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     def visit(
         document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
     ) -> None:
+        builder.reading_order.append((prefix, None))
         names.read_solids(document, prefix)
         structure = _required(document.root, "structure")
         for parent in structure:
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
+                builder.reading_order.append((prefix, parent))
                 names.read_volume(document, prefix, parent)
                 builder.check_material(parent, materials)
             for pv in parent:

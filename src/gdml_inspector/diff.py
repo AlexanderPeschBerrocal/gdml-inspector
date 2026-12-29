@@ -45,7 +45,6 @@ HARMLESS_DIAGNOSTICS = {
     # Reported with the placements concerned, so not for unused definitions.
     "missing-solid-reference": "the placements of the solid are uncomparable",
     "unsupported-daughter": "the placements of the mother are uncomparable",
-    "undefined-material": "covered by the materials of the model",
 }
 
 
@@ -465,15 +464,6 @@ def build_report(
             limitations.append(
                 f"Source {label}: {len(model.external_materials)} material(s) are not "
                 "defined in the file and were compared by name only."
-            )
-        # Geant4 has materials of its own, with names that begin with G4_.
-        undefined = sorted(
-            m for m in model.external_materials if not m.startswith("G4_")
-        )
-        if undefined:
-            reasons.append(
-                f"Source {label}: {len(undefined)} material(s) are used but not defined "
-                f"(e.g. {base.quoted(undefined[0])}) and were compared by name only."
             )
         for tag, count in sorted(unexpanded.items()):
             limitations.append(

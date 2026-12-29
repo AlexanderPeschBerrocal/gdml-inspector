@@ -49,6 +49,8 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `feature_edges.py` | Classifies mesh boundary/crease edges |
 | `standalone.py` | Embeds scene, hierarchy and assets into one HTML file |
 | `lazy.py` | Builds chunk parts, spills geometry arrays, writes manifests/metadata, bundles and checks reused assets |
+| `materials.py` | Finds the material, element or isotope definition that Geant4 uses for each reference |
+| `nist.py` | Names in Geant4's database of elements and materials |
 | `semantic.py` | Records every placement without meshing and describes solids and materials by content |
 | `diff.py` | Matches placements of two semantic models and classifies differences |
 | `compare.py` | Comparison page: two standalone viewers side by side or one overlay viewer, reading the two scenes the page carries once (`assets/overlay.js` merges them for the overlay) |

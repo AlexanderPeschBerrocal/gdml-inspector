@@ -273,12 +273,18 @@ containers are all included and no budget applies. Remaining limits:
   are compared by their declared parameters as written (numbers evaluated, units
   kept as text), and the placements they would create are not. Affected pairs are
   uncomparable unless a parameter changed.
-- Geant4's own materials (`G4_...`) are compared by name only, and so are undefined
-  ones, which make the comparison incomplete. A material defined in one file and not
+- Geant4's own materials (`G4_...`) and elements are compared by name only, and so are
+  undefined ones, which make the comparison incomplete. A material defined in one file and not
   in the other is uncomparable.
-- Geant4 uses the first material, element or isotope of a name for the main file and
-  all its external files. The comparison describes a material by the definition in its
-  own file. Where the first one differs, it is compared too, as `firstDefinition`.
+- Geant4 uses the first material, element or isotope of a name that it reads, for the
+  main file and all its external files. Its own material or element of that name, such
+  as `G4_Si` or `Si`, is the first one if it was needed before the file defines one.
+  The comparison follows this reading order. It describes a material by the definition
+  in its own file. Where the first one differs, it is compared too, as
+  `firstDefinition`. Something that is only defined after its use cannot be loaded and
+  makes the comparison incomplete.
+- Whether Geant4's own element is the first one is not reported if the definition in
+  the file has the usual `Z` and, within 1 %, the usual molar mass.
 - Copy numbers in an `assembly`, and of an assembly, are not compared: Geant4 ignores
   them and numbers the volumes of an assembly by their order.
 - Optical surfaces (`opticalsurface`, `skinsurface`, `bordersurface`) are not

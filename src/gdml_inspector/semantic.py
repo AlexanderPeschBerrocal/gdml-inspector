@@ -36,6 +36,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 from . import geometry as base
+from . import materials
 
 Value = tuple[str, float | str]
 # One <auxiliary>: type, value, unit and the sorted entries inside it.
@@ -216,14 +217,16 @@ class _StructureWalker(base.GDMLSceneBuilder):
     ) -> tuple[str, str, str, Description, tuple[Auxiliary, ...]]:
         solid = self.describer.solid(volume.solid)
         self.solid_descriptions[volume.solid] = solid
-        scope = self.describer.material_scope(volume)
-        material_key = f"{scope.prefix if scope else ''}{volume.material}"
-        material = self.material_descriptions.get(material_key)
-        if scope is None:
+        definition = self.describer.volume_material(volume)
+        if definition is None or definition.scope is None:
+            material_key, material = volume.material, None
             self.external_materials.add(volume.material)
-        elif material is None:
-            material = self.describer.material(volume.material, scope)
-            self.material_descriptions[material_key] = material
+        else:
+            material_key = f"{definition.scope.prefix}{definition.name}"
+            material = self.material_descriptions.get(material_key)
+            if material is None:
+                material = self.describer.material(volume)
+                self.material_descriptions[material_key] = material
         material_text = (
             material.signature()
             if material is not None
@@ -278,33 +281,6 @@ def read_auxiliary(
     return tuple(sorted(entries))
 
 
-class _Scope:
-    """The definitions of one file."""
-
-    def __init__(self, index: int, prefix: str, names: base.FileScope) -> None:
-        self.index = index  # in reading order
-        self.prefix = prefix
-        self.names = names
-        self.stores: dict[str, dict[str, ET.Element]] = {
-            "isotope": {},
-            "element": {},
-            "material": {},
-        }
-        for el in names.materials if names.materials is not None else ():
-            store = self.stores.get(base.tag_name(el))
-            name = el.attrib.get("name")
-            if store is not None and name is not None:
-                store.setdefault(name, el)  # Geant4 uses the first
-
-    def number(self, text: str) -> float | None:
-        try:
-            return float(text)
-        except ValueError:
-            return base.evaluate_expression(
-                text, self.names.constants, self.names.matrices
-            )
-
-
 class _Describer:
     def __init__(self, walker: _StructureWalker) -> None:
         self.walker = walker
@@ -312,19 +288,14 @@ class _Describer:
             walker.constants, walker.matrices, base.child(walker.root, "materials")
         )
         self.scopes = {
-            prefix: _Scope(index, prefix, names)
-            for index, (prefix, names) in enumerate({"": main, **walker.scopes}.items())
+            prefix: materials.Scope(prefix, names)
+            for prefix, names in {"": main, **walker.scopes}.items()
         }
-        # The file whose definition of a material, element or isotope is read first.
-        self.first: dict[tuple[str, str], _Scope] = {}
-        for scope in self.scopes.values():
-            for kind, store in scope.stores.items():
-                for name in store:
-                    self.first.setdefault((kind, name), scope)
+        self.order = materials.ReadingOrder(self.scopes, walker.reading_order)
         self.scope = self.scopes[""]  # of the solid that is being described
         self.solid_cache: dict[str, Description] = {}
 
-    def scope_of(self, name: str) -> _Scope:
+    def scope_of(self, name: str) -> materials.Scope:
         """The file that defines a solid or volume, from the prefix of its name."""
         prefix, separator, _ = name.partition("::")
         return self.scopes.get(prefix + separator) or self.scopes[""]
@@ -477,63 +448,80 @@ class _Describer:
 
     # --- materials -------------------------------------------------------
 
-    def material_scope(self, volume: base.VolumeDef) -> _Scope | None:
-        """The file with the definition of a volume's material: the volume's own, or
-        else the first one. None if no file defines it (a Geant4 NIST material such
-        as G4_Si is only a name)."""
-        own = self.scope_of(volume.name)
-        if volume.material in own.stores["material"]:
-            return own
-        return self.first.get(("material", volume.material))
+    def volume_material(self, volume: base.VolumeDef) -> materials.Definition | None:
+        """The definition of a volume's material in its own file, or else the one that
+        Geant4 finds. None if this is a material of its database, which is only a name
+        here, or if there is none."""
+        own = self.scope_of(volume.name).stores["material"].get(volume.material)
+        found = self.order.found(volume.element)
+        return own or (found if found and found.scope else None)
 
-    def material(self, ref: str, scope: _Scope) -> Description:
-        return self._material("material", ref, scope, frozenset())
-
-    def _component_scope(self, kind: str, ref: str, scope: _Scope) -> _Scope | None:
-        """Like material_scope(), for a reference inside <materials>: Geant4 has not
-        read the files that come later."""
-        if ref in scope.stores[kind]:
-            return scope
-        first = self.first.get((kind, ref))
-        return first if first is not None and first.index < scope.index else None
+    def material(self, volume: base.VolumeDef) -> Description:
+        own = self.scope_of(volume.name).stores["material"].get(volume.material)
+        found = self.order.found(volume.element)
+        return self._material("material", volume.material, own, found, frozenset())
 
     def _material(
-        self, kind: str, ref: str, scope: _Scope | None, ancestors: frozenset[str]
+        self,
+        kind: str,
+        ref: str,
+        own: materials.Definition | None,
+        found: materials.Definition | None,
+        ancestors: frozenset[int],
     ) -> Description:
-        out = Description()
-        if scope is None:
-            out.values["type"] = ("text", "external")
-            out.values["name"] = ("text", base.semantic_name(ref))
+        """Describe what ``ref`` names, from the definition in the same file and the one
+        that Geant4 finds, which can be from another file or its database."""
+        if found is not None and (own is None or found.element is own.element):
+            return self._definition(found, ref, ancestors)
+        if own is None:
+            out = _external(ref)
             out.issues.append(f"{kind} {ref!r} is not defined in the file")
             return out
-        self._material_into(kind, ref, scope, out, ancestors)
-        first = self.first[kind, ref]
-        if first is not scope:
-            # Geant4 has one table for all files and uses the first definition of a
-            # name everywhere. If it says something else, it is compared as well.
-            other = Description()
-            self._material_into(kind, ref, first, other, ancestors)
-            if compare_values(out.values, other.values, _SAME_DEFINITION):
-                for key, value in other.values.items():
-                    out.values[f"firstDefinition.{key}"] = value
-                out.issues.extend(other.issues)
+        described = self._definition(own, ref, ancestors)
+        out = Description(dict(described.values), list(described.issues))
+        if found is None:
+            out.issues.append(f"{own.kind} {ref!r} is used before it is defined")
+            return out
+        z, n, mass = (
+            out.values.get(key, (kind, None))[1] for key in ("Z", "N", "atom")
+        )
+        composed = "fraction[0].type" in out.values
+        if found.scope is None and not composed:
+            if materials.same_as_database(found, z, n, mass):
+                return out
+        # If the first definition says something else, it is compared as well.
+        other = self._definition(found, ref, ancestors)
+        if compare_values(out.values, other.values, _SAME_DEFINITION):
+            for key, value in other.values.items():
+                out.values[f"firstDefinition.{key}"] = value
+            out.issues.extend(other.issues)
+        return out
+
+    def _definition(
+        self,
+        definition: materials.Definition,
+        ref: str,
+        ancestors: frozenset[int],
+    ) -> Description:
+        if definition.scope is None:
+            return _external(ref)
+        out = Description()
+        self._material_into(definition, out, ancestors)
         return out
 
     def _material_into(
         self,
-        kind: str,
-        ref: str,
-        scope: _Scope,
+        definition: materials.Definition,
         out: Description,
-        ancestors: frozenset[str],
+        ancestors: frozenset[int],
     ) -> None:
-        el = scope.stores[kind][ref]
-        key = f"{scope.prefix}{kind}:{ref}"
-        if key in ancestors:
+        kind, ref, scope, el = definition
+        assert scope is not None and el is not None
+        if id(el) in ancestors:
             out.values["type"] = ("text", "cyclic")
             out.issues.append(f"{kind} {ref!r} refers to itself")
             return
-        ancestors = ancestors | {key}
+        ancestors = ancestors | {id(el)}
         out.values["type"] = ("text", kind)
         for key, text in el.attrib.items():
             if key == "name":
@@ -550,17 +538,14 @@ class _Describer:
             tag = base.tag_name(child_el)
             if tag in {"fraction", "composite"}:
                 child_ref = child_el.attrib.get("ref", "")
-                # Like G4GDMLReadMaterials, a fraction names an element before
-                # a material; inside an element it names an isotope.
-                if kind == "element":
-                    child_kind = "isotope"
-                elif self._component_scope("element", child_ref, scope):
-                    child_kind = "element"
-                else:
-                    child_kind = "material"
-                child_scope = self._component_scope(child_kind, child_ref, scope)
+                kinds = materials.component_kinds(kind, tag)
+                own = (scope.stores[child_kind].get(child_ref) for child_kind in kinds)
                 component = self._material(
-                    child_kind, child_ref, child_scope, ancestors
+                    kinds[-1],
+                    child_ref,
+                    next((definition for definition in own if definition), None),
+                    self.order.found(child_el),
+                    ancestors,
                 )
                 amount = scope.number(child_el.attrib.get("n", ""))
                 if amount is None:
@@ -616,7 +601,9 @@ class _Describer:
             out.issues.extend(component.issues)
 
     @staticmethod
-    def _quantity(el: ET.Element, tag: str, scope: _Scope, out: Description) -> None:
+    def _quantity(
+        el: ET.Element, tag: str, scope: materials.Scope, out: Description
+    ) -> None:
         name = el.attrib.get("ref", "")
         value = scope.names.constants.get(name)
         if value is None:
@@ -628,7 +615,9 @@ class _Describer:
             out.values[tag] = ("number", value)
 
     @staticmethod
-    def _property(el: ET.Element, key: str, scope: _Scope, out: Description) -> None:
+    def _property(
+        el: ET.Element, key: str, scope: materials.Scope, out: Description
+    ) -> None:
         name = el.attrib.get("ref", "")
         matrix = scope.names.matrices.get(name)
         if matrix is None:
@@ -642,11 +631,19 @@ class _Describer:
             out.values[f"{key}.values[{row + 1},{column + 1}]"] = ("number", value)
 
 
+def _external(ref: str) -> Description:
+    values: dict[str, Value] = {
+        "type": ("text", "external"),
+        "name": ("text", base.semantic_name(ref)),
+    }
+    return Description(values)
+
+
 # Tolerances for definitions that say the same in other units.
 _SAME_DEFINITION = {"length": 0.0, "angle": 0.0, "relative": 1e-12}
 
 
-def _unexpanded(volume: base.VolumeDef, scope: _Scope) -> Description:
+def _unexpanded(volume: base.VolumeDef, scope: materials.Scope) -> Description:
     out = Description()
     counts: dict[str, int] = {}
     for el in volume.element:
@@ -661,7 +658,9 @@ def _unexpanded(volume: base.VolumeDef, scope: _Scope) -> Description:
     return out
 
 
-def _raw_into(el: ET.Element, prefix: str, out: Description, scope: _Scope) -> None:
+def _raw_into(
+    el: ET.Element, prefix: str, out: Description, scope: materials.Scope
+) -> None:
     """Attributes as declared, numbers evaluated but units left as text."""
     for key, text in el.attrib.items():
         if key == "name":

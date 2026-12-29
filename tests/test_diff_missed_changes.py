@@ -265,6 +265,7 @@ def test_every_diagnostic_code_has_a_decision():
         "external-file",
         "invalid-scale",
         "missing-setup",
+        "undefined-material",
         "missing-volume-reference",
         "unevaluable-expression",
         "unknown-unit",
@@ -565,6 +566,161 @@ def test_a_solid_in_an_external_file_uses_its_own_definitions(geometry):
 
     assert_same(compare(write(0.1, 0.5), write(0.1, 0.6)))
     assert list(changes(compare(write(0.1, 0.5), write(0.2, 0.5)))) == ["world/part"]
+
+
+# --- The order in which Geant4 reads definitions --------------------------------
+
+
+def germanium(density):
+    return f'<material name="G4_Ge" Z="32"><D value="{density}"/></material>'
+
+
+def incomplete(report, text):
+    assert report["complete"] is False
+    return any(text in reason for reason in incomplete_texts(report))
+
+
+def incomplete_texts(report):
+    entries = [*report["uncomparable"], *report["changed"]]
+    return [
+        *report["incompleteReasons"],
+        *(text for e in entries for text in e.get("reasons", e.get("incomplete", []))),
+    ]
+
+
+def test_the_order_of_files_decides_about_a_material_of_the_database(geometry):
+    # If the file without a definition is read first, Geant4 creates its own G4_Ge,
+    # and the other file's definition has no effect.
+    parts = {
+        "one": part("one", "", ref="G4_Ge"),
+        "two": part("two", germanium(9), ref="G4_Ge"),
+    }
+    first = with_parts(geometry, parts, placed=("one", "two"))
+    second = with_parts(geometry, parts, placed=("two", "one"))
+    assert_same(compare(first, first))
+    report = compare(first, second)
+    entry = changes(report)["world/two"]["material"]["properties"]
+    assert entry["firstDefinition.type"] == {"from": "external", "to": None, "unit": ""}
+    # The volume of the other file has no definition to compare with.
+    assert [e["semanticPath"] for e in report["uncomparable"]] == ["world/one"]
+
+
+@pytest.mark.parametrize("before", [True, False], ids=["before", "after"])
+def test_a_volume_before_the_file_uses_the_database(geometry, before):
+    def write(density):
+        leaf = volume("leaf", ref="G4_Ge")
+        module = (
+            f'<volume name="holder">{WORLD.replace("world_box", "shape")}'
+            f"{external('part')}</volume>"
+        )
+        structure = (leaf + module) if before else (module + leaf)
+        placed = "".join(
+            place(name, f'<volumeref ref="{name}"/>') for name in ("leaf", "holder")
+        )
+        return geometry(
+            {"part": part("part", germanium(density), ref="G4_Ge")},
+            structure=f'{structure}<volume name="world">{WORLD}{placed}</volume>',
+        )
+
+    assert_same(compare(write(5), write(5)))
+    entry = changes(compare(write(5), write(6)))
+    assert ("world/leaf" in entry) is not before
+
+
+@pytest.mark.parametrize("before", [True, False], ids=["before", "after"])
+def test_a_material_that_is_read_too_late_is_incomplete(geometry, before):
+    placed = [external("part"), external("user")]
+    path = geometry(
+        {"part": part("part", material("Mix", 1)), "user": part("user", "")},
+        structure=f'<volume name="world">{WORLD}'
+        f"{''.join(reversed(placed) if before else placed)}</volume>",
+    )
+    report = compare(path, path)
+    if before:
+        assert incomplete(report, "Material 'Mix' is not defined")
+    else:
+        assert_same(report)
+
+
+@pytest.mark.parametrize("tag", ["fraction", "composite"])
+def test_a_component_must_be_defined_before_it_is_used(geometry, tag):
+    element = '<element name="E" Z="8"><atom value="16"/></element>'
+    mixture = f'<material name="Mix"><D value="3"/><{tag} n="1" ref="E"/></material>'
+
+    def write(materials):
+        return geometry(materials=materials, structure=leaf_and_world(ref="Mix"))
+
+    assert_same(compare(write(element + mixture), write(element + mixture)))
+    late = write(mixture + element)
+    assert incomplete(compare(late, late), "element 'E' is used before it is defined")
+
+
+def germanium_mixture(value, *, first="", kind="element"):
+    """An element or isotope with the name of one in Geant4's database."""
+    if kind == "element":
+        text = f'<element name="Ge" Z="32"><atom value="{value}"/></element>'
+    else:
+        text = (
+            f'<isotope name="Ge74" Z="32" N="74"><atom value="{value}"/></isotope>'
+            '<element name="Own"><fraction n="1" ref="Ge74"/></element>'
+        )
+    ref = "Ge" if kind == "element" else "Own"
+    mixture = f'<material name="Mix"><D value="3"/><fraction n="1" ref="{ref}"/>'
+    return f"{first}{text}{mixture}</material>"
+
+
+@pytest.mark.parametrize("kind", ["element", "isotope"])
+def test_a_component_with_a_predefined_name_depends_on_the_order(geometry, kind):
+    # A material that is given by Z=32 creates Geant4's germanium and its isotopes.
+    plain = material("Plain", 2).replace('Z="6"', 'Z="32"')
+
+    def write(value, first):
+        return geometry(
+            materials=germanium_mixture(value, first=first, kind=kind),
+            structure=leaf_and_world(ref="Mix"),
+        )
+
+    own, database = write(40, ""), write(40, plain)
+    assert_same(compare(own, own))
+    assert_same(compare(database, database))
+    entry = changes(compare(own, database))["world/placed"]["material"]["properties"]
+    assert any("firstDefinition" in key for key in entry)
+    # The usual values are those of the database.
+    usual = 72.61 if kind == "element" else 73.92
+    assert_same(compare(write(usual, ""), write(usual, plain)))
+
+
+def test_an_element_creates_its_isotopes(geometry):
+    # So an isotope that is defined after it has no effect.
+    element = '<element name="Any" Z="32"><atom value="72.61"/></element>'
+    paths = [
+        geometry(
+            materials=germanium_mixture(40, first=first, kind="isotope"),
+            structure=leaf_and_world(ref="Mix"),
+        )
+        for first in ("", element)
+    ]
+    entry = changes(compare(*paths))["world/placed"]["material"]["properties"]
+    assert any("firstDefinition" in key for key in entry)
+
+
+def test_a_component_can_be_an_element_of_the_database(geometry):
+    def write(ref):
+        mixture = f'<material name="Mix"><D value="3"/><fraction n="1" ref="{ref}"/>'
+        return geometry(
+            materials=f"{mixture}</material>", structure=leaf_and_world(ref="Mix")
+        )
+
+    assert_same(compare(write("Ge"), write("Ge")))
+    assert_same(compare(write("G4_WATER"), write("G4_WATER")))
+    assert "world/placed" in changes(compare(write("Ge"), write("Si")))
+    unknown = write("Unknown")
+    assert incomplete(compare(unknown, unknown), "'Unknown' is not defined")
+
+
+def test_an_undefined_material_counts_in_a_volume_that_is_not_placed(geometry):
+    path = geometry(structure=volume("unused", ref="Nowhere") + leaf_and_world())
+    assert incomplete(compare(path, path), "Material 'Nowhere' is not defined")
 
 
 # --- Values a material refers to ---------------------------------------------

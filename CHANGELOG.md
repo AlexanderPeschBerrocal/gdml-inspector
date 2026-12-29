@@ -183,6 +183,8 @@ process.
     unit;
   - values such as `PhiTwist` or a density that use the variable of a `<loop>`, in the
     loop or before it: all of them had the value of its last step;
+  - the definition that Geant4 reads first, when several files or Geant4 itself have a
+    material, element or isotope of the same name;
   - copy numbers and auxiliary entries such as `SensDet`.
 - When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
   and the reasons, and neither it nor the comparison page says "No differences in the

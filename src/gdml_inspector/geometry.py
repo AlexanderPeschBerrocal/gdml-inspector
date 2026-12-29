@@ -1679,8 +1679,10 @@ class GDMLSceneBuilder:
         self.scales: dict[str, ET.Element] = {}
         self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
-        # External files by the prefix of their names, in Geant4's reading order.
+        # External files by the prefix of their names.
         self.scopes: dict[str, FileScope] = {}
+        # The order in which Geant4 reads the files (with None) and their volumes.
+        self.reading_order: list[tuple[str, ET.Element | None]] = []
         self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = dict(document.files)
         self.has_files = bool(document.files or document.problems)
