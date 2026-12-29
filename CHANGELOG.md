@@ -80,6 +80,11 @@ process.
   before (#114).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
+  the previous export to `g.gltf`, or has another size now. It was replaced without a
+  message before. Remove the file or choose another name (#193).
+- An existing `.gdml` file is never replaced by an output, whether it is an input or
+  not. The export stops with exit code 2 (#193).
 - A placement `scale` with components other than 1 and -1 gives an error, so
   `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
   stretched without a message. `--diff` no longer reports such a scale as a change,
@@ -89,6 +94,12 @@ process.
 
 ### Command line
 
+- An output path that is also an input no longer replaces the GDML file: the export
+  stops with exit code 2 and writes nothing. This covers `--out`, `--report`,
+  `--bundle` and the files written beside them, and as inputs also the files that the
+  GDML file refers to, `--view-state` and `--grouping-rules`. Two outputs with the same
+  path are refused too, and so is an output in a folder whose path is that of another
+  output (#193).
 - Options that have no effect give a warning, such as `--port` without `--serve`,
   `--fail-on` without `--strict` or a `--default-load` name that does not exist
   (#114).

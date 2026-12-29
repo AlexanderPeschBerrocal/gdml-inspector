@@ -1578,6 +1578,7 @@ class GDMLSceneBuilder:
         max_objects: int,
         max_vertices: int,
         input_directory: Path | None = None,
+        referenced: set[Path] | None = None,
     ) -> None:
         self.gdml = gdml
         self.quality = quality
@@ -1586,8 +1587,14 @@ class GDMLSceneBuilder:
         self.include_world = include_world
         self.max_objects = max_objects
         self.max_vertices = max_vertices
+        # Every other file named so far, also those that could not be read.
+        self.referenced: set[Path] = set() if referenced is None else referenced
+        # Called once all files are read, before anything is meshed.
+        self.on_parsed: Callable[[], None] | None = None
         # Files named inside the GDML must be in this directory, by default its own.
-        document = xmlfile.Document(gdml, input_directory or gdml.resolve().parent)
+        document = xmlfile.Document(
+            gdml, input_directory or gdml.resolve().parent, self.referenced
+        )
         self.root = document.root
         self.entity_problems = document.problems
         self.solids: dict[str, ET.Element] = {}
@@ -1733,6 +1740,8 @@ class GDMLSceneBuilder:
         placements.resolve_files(self)
         placements.expand(self)
         self._inventory_cache = None
+        if self.on_parsed is not None:
+            self.on_parsed()
 
     def diagnose_missing_setup(self, name: str, world: str) -> None:
         self.scene.diagnose(
