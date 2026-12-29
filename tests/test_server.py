@@ -14,7 +14,7 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 
-from gdml_inspector import cli, server
+from gdml_inspector import cli, lazy, server
 
 
 def get(base, path, host=None):
@@ -320,11 +320,13 @@ except Exception:
 
 
 def test_a_failed_export_names_the_folder_with_its_files(
-    example_gdml, fake_serve, tmp_path, capsys
+    example_gdml, fake_serve, tmp_path, monkeypatch, capsys
 ):
-    blocker = tmp_path / "file"
-    blocker.write_text("")
-    argv = ["--lazy", str(example_gdml), "--bundle", str(blocker / "x.zip")]
+    def fail(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(lazy, "write_bundle", fail)
+    argv = ["--lazy", str(example_gdml), "--bundle", str(tmp_path / "x.zip")]
     assert cli.main(argv) == 1
     (folder,) = (tmp_path / "tmp").iterdir()
     printed = capsys.readouterr()
