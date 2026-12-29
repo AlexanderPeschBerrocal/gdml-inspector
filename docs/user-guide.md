@@ -19,6 +19,11 @@ the same machine can open those while it runs.
 Without `--out`, the destination is in the system temporary directory, with `--serve`
 in a new private folder there, and is printed on completion. `python -m gdml_inspector` provides the same CLI.
 
+Exporting to the same path again replaces the previous export. No mode writes over
+a file that it reads, including files that the GDML file refers to, or uses one path
+for two outputs, such as `--out` and `--report`. It stops with exit code 2 before
+anything is written.
+
 For larger geometries, export independently loadable layers:
 
 ```bash
@@ -387,7 +392,7 @@ entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
 quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
-or unreadable file or a wrong option.
+or unreadable file, a wrong option or a `--report` path that is one of the inputs.
 
 ### View two geometries side by side
 
@@ -468,7 +473,9 @@ gdml-inspector --gltf examples/detector.gdml --backend python --out exports/dete
 ```
 
 GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`. Other
-extensions are refused.
+extensions are refused. An existing `.bin` file of that name is replaced only if the
+existing `.gltf` file uses it, as after a previous export; otherwise the export stops
+with exit code 2.
 Placements retain hierarchy and repeated volumes share meshes. Standard backend,
 quality, container/world and object/vertex options apply; `--report FILE` exports
 diagnostics. Coordinates convert from mm to metres without an axis remap.

@@ -20,8 +20,13 @@ MAX_ENTITY_DEPTH = 64
 class Document:
     """A parsed file with the entity files it used and those it could not use."""
 
-    def __init__(self, path: Path, input_directory: Path) -> None:
+    def __init__(
+        self, path: Path, input_directory: Path, referenced: set[Path] | None = None
+    ) -> None:
         self.path = path
+        # Every entity file named, readable or not. The caller's set, if given,
+        # is also filled when reading fails.
+        self.referenced = set() if referenced is None else referenced
         self.input_directory = input_directory
         self.files: dict[Path, str] = {}  # sha256 by path, in reading order
         self.problems: dict[str, str] = {}  # reason by entity file name
@@ -116,6 +121,7 @@ class Document:
         path = (directory / name).resolve()
         if not path.is_file():
             path = (directory / unquote(name)).resolve()  # it is a URI reference
+        self.referenced.add(path)
         if (
             not name
             or "://" in name

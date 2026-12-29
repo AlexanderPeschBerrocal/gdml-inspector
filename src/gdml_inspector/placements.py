@@ -373,6 +373,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 name = file.get("name", "")
                 try:
                     path = (stack[-1].parent / name).resolve()
+                    builder.referenced.add(path)
                     if (
                         not name
                         or Path(name).is_absolute()
@@ -394,6 +395,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             0,
                             0,
                             input_directory=root.parent,
+                            referenced=builder.referenced,
                         )
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)

@@ -80,9 +80,17 @@ process.
   before (#114).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that the existing
+  `g.gltf` does not use. It was replaced without a message before. Remove the file or
+  choose another name (#193).
 
 ### Command line
 
+- An output path that is also an input no longer replaces the GDML file: the export
+  stops with exit code 2 and writes nothing. This covers `--out`, `--report`,
+  `--bundle` and the files written beside them, and as inputs also the files that the
+  GDML file refers to, `--view-state` and `--grouping-rules`. Two outputs with the same
+  path are refused too (#193).
 - Options that have no effect give a warning, such as `--port` without `--serve`,
   `--fail-on` without `--strict` or a `--default-load` name that does not exist
   (#114).

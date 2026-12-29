@@ -7,6 +7,7 @@ from collections.abc import Callable, Sequence
 from xml.etree.ElementTree import ParseError
 
 from . import compare, diff, gltf, lazy, standalone
+from ._outputs import OutputConflict
 
 MODES = {
     "--gltf": gltf.main,
@@ -25,6 +26,9 @@ def _run(
         return command(argv)
     except KeyboardInterrupt:
         return 130
+    except OutputConflict as exc:
+        print(f"gdml-inspector: {exc}", file=sys.stderr)
+        return 2
     except (OSError, ValueError, RuntimeError, ParseError, RecursionError) as exc:
         print(f"gdml-inspector: {exc}", file=sys.stderr)
         return failure

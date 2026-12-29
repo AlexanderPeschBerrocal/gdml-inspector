@@ -33,6 +33,7 @@ from ._options import (
     warn_without_partner,
     whole_number,
 )
+from ._outputs import check_outputs
 from .feature_edges import feature_edge_masks
 from .grouping import (
     GROUPING_STRATEGIES,
@@ -86,6 +87,11 @@ PLACEMENTS_NAME = "placements.json"
 PLACEMENTS_FORMAT = 2
 SHARD_NAME = "placements.shard-{index:04d}.json"
 CONTAINERS_SHARD_NAME = "placements.containers.json"
+# Every name that an export can use in its assets folder.
+ASSET_NAME = re.compile(
+    r".+\.part\d{3,}\.bin|placements(\.shard-\d{4,}|\.containers)?\.json"
+)
+SPILL_FOLDER = ".spill"
 assert array("I").itemsize == 4, "the chunk id section needs 32-bit unsigned items"
 SUBSYSTEM_ORDER = {
     "Tracker": 0,
@@ -873,6 +879,26 @@ _SETTING_OPTIONS = {
 }
 
 
+def possible_assets(output: Path, others: Iterable[Path | None]) -> list[Path]:
+    """The paths in the assets folder of ``output`` that matter for a comparison
+    with ``others``, before the names of the new files are known: the folder, the
+    files that an export can replace, and those of ``others`` that are where it
+    can write or, in the spill folder, delete."""
+    folder = output.parent / f"{output.stem}.assets"
+    spill = (folder / SPILL_FOLDER).resolve()
+    paths = [folder]
+    names = {entry.name for entry in folder.iterdir()} if folder.is_dir() else set()
+    for other in others:
+        if other is not None:
+            resolved = other.resolve()
+            names |= {other.name, resolved.name}
+            if resolved.is_relative_to(spill):
+                paths.append(resolved)
+    return paths + [
+        folder / name for name in sorted(names) if ASSET_NAME.fullmatch(name)
+    ]
+
+
 def chunk_path(output: Path, chunk: dict) -> Path:
     """Where a manifest chunk entry lives on disk (its url is percent-encoded)."""
     return output.parent / unquote(str(chunk.get("url", "")))
@@ -1292,9 +1318,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"gdml-inspector-lazy: --view-state: {exc}", file=sys.stderr)
             return 2
     default_name = f"{args.gdml.stem}.lazy.html"
+    inputs = [
+        ("the input file", args.gdml),
+        ("the --view-state file", args.view_state),
+        ("the --grouping-rules file", args.grouping_rules),
+    ]
 
     if args.reuse_assets:
         output = (args.out or default_output(default_name, private=False)).resolve()
+        outputs = [("--out", output), ("--bundle", args.bundle)]
+        check_outputs(outputs, inputs)
         if not output.exists():
             print(f"Existing lazy-viewer HTML not found: {output}", file=sys.stderr)
             return 4
@@ -1314,6 +1347,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if reason is not None:
             print(reason, file=sys.stderr)
             return 4
+        reused = [*manifest["chunks"], *placement_assets(manifest)]
+        check_outputs(
+            outputs,
+            [("a reused asset file", chunk_path(output, entry)) for entry in reused],
+        )
         if args.default_load:
             check_default_load(args.default_load, manifest)
             manifest["defaultLoad"] = list(args.default_load)
@@ -1360,7 +1398,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         default_name, private=args.serve and not args.validate_only
     )
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+
+    def prepare_output() -> None:
+        outputs = [("--report", args.report)]
+        if not args.validate_only:
+            outputs += [("--out", output), ("--bundle", args.bundle)]
+            others = [path for _, path in [*inputs, *outputs]]
+            assets = possible_assets(output, [*others, *builder.referenced])
+            outputs += [("an asset file of --out", path) for path in assets]
+        check_outputs(outputs, inputs, builder.referenced)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        if not args.validate_only:
+            spill_dir = output.parent / f"{output.stem}.assets" / SPILL_FOLDER
+            spill_dir.mkdir(parents=True, exist_ok=True)
+            builder.spill_dir = spill_dir
+
     builder = builder_cls(
         args.gdml,
         quality=args.quality,
@@ -1374,20 +1426,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         grouping=grouping,
     )
     builder.redact_paths = args.redact_paths
-    spill_dir = (
-        None
-        if args.validate_only
-        else output.parent / f"{output.stem}.assets" / ".spill"
-    )
+    builder.on_parsed = prepare_output
     try:
-        if spill_dir is not None:
-            spill_dir.mkdir(parents=True, exist_ok=True)
-            builder.spill_dir = spill_dir
         builder.build_chunks()
         return _finish_lazy_export(builder, args, output, view_state)
     finally:
-        if spill_dir is not None:
-            shutil.rmtree(spill_dir, ignore_errors=True)
+        if builder.spill_dir is not None:
+            shutil.rmtree(builder.spill_dir, ignore_errors=True)
 
 
 def _lazy_provenance(builder: LazyBuilderMixin) -> dict[str, object]:
