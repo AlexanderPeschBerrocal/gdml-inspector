@@ -94,8 +94,9 @@ process.
 - Exporting a lazy viewer to the same place again removes the files of the previous
   export that are no longer used. Files left behind by earlier versions stay: delete
   the `.assets` folder once and export again to get rid of them (#115).
-- An export without `--out` that fails or is stopped no longer leaves an empty folder
-  in the temporary directory (#232).
+- An export without `--out` that fails or is stopped with Ctrl+C no longer leaves an
+  empty folder in the temporary directory. If it has already written files, it says
+  in which folder they are (#232).
 - Every option has a help text, and `--help` shows the defaults in all modes.
   Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
 

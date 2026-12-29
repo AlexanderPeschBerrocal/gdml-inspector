@@ -3,6 +3,7 @@
 import http.client
 import os
 import re
+import socket
 import stat
 import subprocess
 import sys
@@ -216,7 +217,7 @@ def test_validate_only_does_not_use_the_current_directory(
 
 
 def run_process(argv, tmp_path, before=""):
-    """The command in its own process, since the clean-up is done when it ends.
+    """The command in its own process, with the clean-up that is done at its end.
     ``before`` is code to run first. Returns (exit code, files and folders left)."""
     temporary = tmp_path / "process-tmp"
     temporary.mkdir()
@@ -279,11 +280,129 @@ def test_only_folders_without_files_are_removed(tmp_path):
     (used / "notes.txt").write_text("mine")
     linked.mkdir()
     (linked / "link").symlink_to(tmp_path / "used", target_is_directory=True)
-    for folder in (empty, used, linked, tmp_path / "missing"):
+    target, replaced = tmp_path / "target", tmp_path / "replaced"
+    (target / "empty").mkdir(parents=True)
+    replaced.symlink_to(target, target_is_directory=True)
+    for folder in (empty, used, linked, replaced, tmp_path / "missing"):
         server.remove_if_empty(folder)
+    assert replaced.is_symlink() and (target / "empty").is_dir()
     assert not empty.exists()
     assert (used / "view.assets").is_dir() and (used / "notes.txt").is_file()
     assert (linked / "link").is_symlink()
+
+
+@pytest.mark.parametrize("mode", MODE_ARGUMENTS)
+def test_failed_calls_from_python_leave_no_folder(
+    example_gdml, fake_serve, tmp_path, monkeypatch, capsys, mode
+):
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    writer, argv = MODE_ARGUMENTS[mode]
+    monkeypatch.setattr(f"gdml_inspector.{writer}", interrupt)
+    files = [str(example_gdml)] * (2 if mode == "compare" else 1)
+    for _ in range(2):
+        assert cli.main([*argv, *files]) == 130
+        assert not list((tmp_path / "tmp").iterdir())
+    assert capsys.readouterr().err == ""
+
+
+def test_a_mode_called_without_the_command_line_cleans_up_at_the_end(tmp_path):
+    bad = tmp_path / "bad.gdml"
+    bad.write_text("<gdml")
+    before = f"""
+try:
+    standalone.main([{str(bad)!r}])
+except Exception:
+    sys.exit(7)
+"""
+    assert run_process([], tmp_path, before) == (7, [])
+
+
+def test_a_failed_export_names_the_folder_with_its_files(
+    example_gdml, fake_serve, tmp_path, capsys
+):
+    blocker = tmp_path / "file"
+    blocker.write_text("")
+    argv = ["--lazy", str(example_gdml), "--bundle", str(blocker / "x.zip")]
+    assert cli.main(argv) == 1
+    (folder,) = (tmp_path / "tmp").iterdir()
+    printed = capsys.readouterr()
+    assert f"Wrote {folder}" in printed.out
+    assert f"Assets: {folder}" in printed.out
+    assert printed.err.count(str(folder)) == 1
+
+    # Not for a folder that the user chose, nor after a successful export.
+    out = tmp_path / "chosen" / "view.html"
+    assert cli.main([*argv, "--out", str(out)]) == 1
+    printed = capsys.readouterr()
+    assert f"Wrote {out}" in printed.out
+    assert str(out.parent) not in printed.err
+    assert cli.main(argv[:2]) == 0
+    assert capsys.readouterr().err == ""
+
+    # The page of an existing export is rewritten before its bundle, too.
+    assert cli.main([*argv, "--out", str(out), "--reuse-assets"]) == 1
+    assert f"Rewrote {out}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode", MODE_ARGUMENTS)
+@pytest.mark.parametrize("error", [OSError("disk full"), KeyboardInterrupt()])
+def test_a_partly_written_export_is_named(
+    example_gdml, fake_serve, tmp_path, monkeypatch, capsys, mode, error
+):
+    def write_part(*args, **kwargs):
+        (folder,) = (tmp_path / "tmp").iterdir()
+        (folder / "part").write_text("cut o")
+        raise error
+
+    writer, argv = MODE_ARGUMENTS[mode]
+    monkeypatch.setattr(f"gdml_inspector.{writer}", write_part)
+    files = [str(example_gdml)] * (2 if mode == "compare" else 1)
+    assert cli.main([*argv, *files]) == (1 if isinstance(error, OSError) else 130)
+    (folder,) = (tmp_path / "tmp").iterdir()
+    assert (folder / "part").is_file()
+    assert str(folder) in capsys.readouterr().err
+
+
+def test_stopping_the_server_is_not_a_failure(
+    example_gdml, tmp_path, monkeypatch, capsys
+):
+    """Ctrl+C is how --serve ends, but a port in use is a failure."""
+
+    def interrupt(url):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(server.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(server.webbrowser, "open", interrupt)
+    argv = [str(example_gdml), "--serve", "--port"]
+    assert cli.main([*argv, "0"]) == 130
+    printed = capsys.readouterr()
+    assert Path(re.search(r"^Wrote (.+)$", printed.out, re.M)[1]).is_file()
+    assert printed.err == ""
+
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        assert cli.main([*argv, str(other.getsockname()[1])]) == 1
+    printed = capsys.readouterr()
+    page = Path(re.search(r"^Wrote (.+)$", printed.out, re.M)[1])
+    assert str(page.parent) in printed.err
+
+
+def test_a_served_folder_stays_while_other_exports_fail(
+    example_gdml, tmp_path, monkeypatch, fake_serve
+):
+    bad = tmp_path / "bad.gdml"
+    bad.write_text("<gdml")
+    served = []
+
+    def serve(path, port, **kwargs):
+        assert cli.main([str(bad)]) == 1
+        served.append(path)
+        assert path.is_file()
+
+    monkeypatch.setattr("gdml_inspector.standalone.serve_file", serve)
+    assert cli.main([str(example_gdml), "--serve"]) == 0
+    assert list((tmp_path / "tmp").iterdir()) == [served[0].parent]
 
 
 def test_a_renamed_lazy_export_is_served_with_its_assets(

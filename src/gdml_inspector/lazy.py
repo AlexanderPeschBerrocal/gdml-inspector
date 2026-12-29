@@ -1332,12 +1332,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if view_state is not None:
             manifest["viewState"] = view_state
         write_html(manifest, output)
-        if args.bundle is not None:
-            write_bundle(manifest, output, args.bundle)
-            print(f"Wrote bundle {args.bundle}")
         print(
             f"Rewrote {output} using {len(manifest['chunks']):,} existing binary chunks."
         )
+        if args.bundle is not None:
+            write_bundle(manifest, output, args.bundle)
+            print(f"Wrote bundle {args.bundle}")
         if args.serve:
             serve_file(
                 output,
@@ -1438,6 +1438,8 @@ def _finish_lazy_export(
                 print(f"Warning: {note}.", file=sys.stderr)
             manifest["viewState"] = view_state
         write_html(manifest, output)
+        print(f"Wrote {output}")
+        print(f"Assets: {output.parent / (output.stem + '.assets')}")
         # Only now, so that a failed export does not delete anything.
         removed = remove_stale_files(output, previous)
         if args.bundle is not None:
@@ -1446,8 +1448,6 @@ def _finish_lazy_export(
         diagnostics = manifest["diagnostics"]
         warnings = manifest["warnings"]
         asset_bytes = sum(int(chunk["bytes"]) for chunk in manifest["chunks"])
-        print(f"Wrote {output}")
-        print(f"Assets: {output.parent / (output.stem + '.assets')}")
         if removed:
             print(f"Removed {removed} unused file(s) of the previous export")
         print(
