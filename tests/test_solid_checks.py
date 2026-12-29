@@ -9,7 +9,7 @@ import math
 import pytest
 
 from gdml_inspector import cli
-from gdml_inspector.geometry import has_volume
+from gdml_inspector.geometry import has_volume, mesh_box
 from gdml_inspector.pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 from .helpers import (
@@ -53,9 +53,19 @@ def cut_tube(attributes, z=10):
     return f'<cutTube name="shape" rmax="5" z="{z}" {FULL} {attributes}/>'
 
 
+def full_cut_tube(high):
+    """A full turn from 6 degrees whose cuts almost touch at the wall."""
+    return (
+        '<cutTube name="shape" rmax="10" z="9.97" startphi="6" deltaphi="360" '
+        f'aunit="deg" lowZ="-1" {high} highZ="1"/>'
+    )
+
+
 SQUARE = [(0, 0), (4, 0), (4, 4), (0, 4)]
 
 REJECTED = {
+    # For a full turn Geant4 looks at 0, 12, 24, ... degrees whatever startphi is.
+    "cutTube-crossing-at-0": (full_cut_tube('highX="-1"'), "the two cuts cross"),
     "box-negative": ('<box name="shape" x="-2" y="4" z="6"/>', "x is -2 mm"),
     "box-zero": ('<box name="shape" x="0" y="4" z="6"/>', "x is 0 mm"),
     "box-missing": ('<box name="shape" y="4" z="6"/>', "x is missing"),
@@ -216,6 +226,9 @@ ACCEPTED = {
     "trd-wedge": '<trd name="shape" x1="0" x2="3" y1="2" y2="0" z="5"/>',
     "trap": f'<trap {TRAP} x4="4" alpha1="10" alpha2="10" aunit="deg"/>',
     "cutTube-no-normals": cut_tube(""),
+    "cutTube-crossing-between-the-points": full_cut_tube(
+        'highX="-0.994522" highY="-0.104528"'
+    ),
     "cutTube-touching": cut_tube('lowZ="-1" highX="-1" highZ="1"'),
     "ellipsoid-half": '<ellipsoid name="shape" ax="3" by="4" cz="5" zcut2="9"/>',
     "tet-flat": tet("almost"),
@@ -261,6 +274,10 @@ def test_an_unusual_solid_geant4_loads_is_drawn(build, solid):
         '<tessellated name="shape"><triangular vertex1="v0" vertex2="v1" '
         'vertex3="v2"/><triangular vertex1="v1" vertex2="flat" vertex3="v2"/>'
         "</tessellated>",
+        # One side over a full turn: all triangles are lines except for rounding.
+        '<polyhedra name="shape" aunit="mrad" lunit="m" startphi="-523.5987755982989" '
+        'numsides="1"><zplane z="75" rmin="75" rmax="75"/>'
+        '<zplane z="177.5" rmin="0" rmax="182.5"/></polyhedra>',
         # An unknown length counts as 0.
         '<box name="shape" x="unknown_name" y="4" z="6"/>',
     ],
@@ -278,6 +295,71 @@ def test_an_unevaluable_number_is_not_called_missing(build):
     _, meta = build('<tube name="shape" rmax="5" z="10" deltaphi="unknown_name"/>')
     assert [d["code"] for d in meta["diagnostics"]] == ["unevaluable-expression"]
     assert meta["objects"] == 1
+
+
+def test_a_tet_with_an_unevaluable_vertex_is_not_checked(single_volume):
+    # The default value 0 would put the four vertices in one plane.
+    path = single_volume(
+        tet("top"),
+        define=DEFINE.replace('name="v2" x="0" y="1"', 'name="v2" y="unknown_name"'),
+    )
+    builder = scene_builder(path)
+    messages = [d["message"] for d in builder.build()["meta"]["diagnostics"]]
+    assert builder.rejected_solids == {}
+    assert not any("Geant4 cannot load" in message for message in messages)
+
+
+def moved(triangles, *offset):
+    return [
+        tuple(tuple(v + o for v, o in zip(p, offset, strict=True)) for p in t)
+        for t in triangles
+    ]
+
+
+def turns(triangles):
+    """The same triangles, starting at each of their corners."""
+    return [[t[i:] + t[:i] for t in triangles] for i in range(3)]
+
+
+@pytest.mark.parametrize("offset", [(0, 0, 0), (1000.1, 1000.1, 700.3), (0, -1e6, 3)])
+def test_volume_does_not_depend_on_vertex_order_or_position(offset):
+    ring = [(3 * math.cos(i), 3 * math.sin(i), 0.0) for i in range(6)]
+    pyramid = [((0.0, 0.0, 5.0), ring[i], ring[i + 1]) for i in range(5)]
+    points = [
+        [(offset[0] + 1.1 * i, offset[1] + 1.3 * j) for j in range(9)] for i in range(9)
+    ]
+    grid = [[(x, y, 0.3 * x + 0.7 * y) for x, y in row] for row in points]
+    sheet = []
+    for i in range(8):
+        for j in range(8):
+            a, b, c, d = grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]
+            sheet += [(a, b, c), (a, c, d)]
+    for triangles in turns(moved(pyramid, *offset)):
+        assert has_volume(triangles)
+        assert has_volume(triangles[::-1])
+    for triangles in turns(sheet):
+        assert not has_volume(triangles)
+        assert not has_volume(triangles[::-1])
+
+
+@pytest.mark.parametrize(
+    "x, y, z, offset",
+    [
+        (1e-3, 1e3, 1e3, 0),
+        (1e-3, 1e3, 1e3, 1e6),
+        (1e-3, 1e-3, 1e6, 0),
+        (4e-9, 1e4, 1e4, 0),
+    ],
+)
+def test_a_thin_solid_has_volume(x, y, z, offset):
+    for angle in 0, 0.7:
+        c, s = math.cos(angle), math.sin(angle)
+        box = [
+            tuple((c * p - s * q, s * p + c * q, r) for p, q, r in t)
+            for t in mesh_box({"x": str(x), "y": str(y), "z": str(z)})
+        ]
+        for triangles in turns(moved(box, offset, offset, offset)):
+            assert has_volume(triangles)
 
 
 def test_an_open_or_badly_wound_mesh_may_have_volume():
@@ -395,6 +477,24 @@ def test_copies_of_an_invalid_solid_are_not_made(write_gdml, bad):
     assert meta["completeness"]["placements"]["represented"] == 0
 
 
+def test_a_paramvol_does_not_need_the_solid_of_its_mother(write_gdml):
+    entries = "".join(
+        f'<parameters number="{i}"><position name="p{i}" x="{10 * i}" unit="mm"/>'
+        '<box_dimensions x="2" y="2" z="2" lunit="mm"/></parameters>'
+        for i in (1, 2)
+    )
+    path = write_gdml(
+        solids='<box name="cell" x="2" y="2" z="2"/>' + BAD_BOX,
+        structure=f"""<volume name="leaf"><solidref ref="cell"/></volume>
+<volume name="world"><solidref ref="bad"/><paramvol ncopies="2">
+<volumeref ref="leaf"/><parameterised_position_size>{entries}
+</parameterised_position_size></paramvol></volume>""",
+    )
+    meta = scene_builder(path).build()["meta"]
+    assert [d["code"] for d in meta["diagnostics"]] == ["invalid-solid"]
+    assert meta["completeness"]["placements"]["represented"] == 2
+
+
 def test_an_invalid_solid_in_an_external_file(write_gdml):
     part = write_gdml(
         solids=BAD_BOX,
@@ -446,6 +546,27 @@ def test_pyg4ometry_meshes_of_invalid_solids_are_not_used(single_volume):
     assert builder.solid_fidelity["shape"] == "approximated"
     codes = {d.code for d in builder.scene.diagnostics.values()}
     assert codes == {"invalid-solid", "boolean-approximated"}
+
+
+def test_pyg4ometry_placements_look_for_invalid_solids_once(single_volume, monkeypatch):
+    path = single_volume(
+        f'{BAD_BOX}<box name="good" x="1" y="1" z="1"/><union name="shape">'
+        '<first ref="good"/><second ref="bad"/></union>'
+    )
+    builder = _pyg4ometry_builder(path, {})
+    calls = []
+    search = builder._contains_rejected_solid
+    monkeypatch.setattr(
+        builder,
+        "_contains_rejected_solid",
+        lambda ref: calls.append(ref) or search(ref),
+    )
+    names = ("shape", "good", "bad")
+    first = [builder.solid_mesh(name) for name in names]
+    found = dict(builder.scene.diagnostics)
+    assert [builder.solid_mesh(name) for name in names * 3] == first * 3
+    assert sorted(calls) == sorted(names)
+    assert builder.scene.diagnostics == found
 
 
 def test_a_flat_pyg4ometry_mesh_is_replaced(single_volume):

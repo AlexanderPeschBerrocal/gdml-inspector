@@ -179,7 +179,10 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                 ref = _required(el, "volumeref").attrib["ref"]
                 daughter = builder.volumes[ref]
                 shape = builder.solids[daughter.solid]
-                for name in (volume.solid, daughter.solid):
+                needed = [daughter.solid]
+                if tag != "paramvol":  # the others divide the mother's solid
+                    needed.append(volume.solid)
+                for name in needed:
                     if name in builder.rejected_solids:
                         raise ValueError(f"solid {name!r} is invalid")
                 if tag == "paramvol":

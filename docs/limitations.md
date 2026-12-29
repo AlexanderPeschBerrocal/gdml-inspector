@@ -130,8 +130,8 @@ uncut, but a single zero is a cut at z = 0. `tet` and `tessellated` vertices nam
 `<define>` positions, which keep their own unit and are then scaled by the
 element's `lunit`, as in Geant4. Every primitive is a closed surface wound
 outwards, which the Boolean mesher relies on. A `tessellated` solid is only as
-closed and consistently wound as its facets; an open one is still drawn, but
-should not be used as a Boolean operand.
+closed and consistently wound as its facets; an open one is still drawn, unless all
+its facets are in one plane, but should not be used as a Boolean operand.
 
 ### Invalid solids
 
@@ -147,12 +147,17 @@ them all.
 
 The limits are those of Geant4's constructors with its default tolerance of
 1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
-with `rmin` above `rmax` at one end. If the mesh has no volume, for example for a
-`cone` with `z="0"` or with `rmin` equal to `rmax` at both ends, that is also an `invalid-solid` error, reported when the solid
-is drawn. So is a valid solid smaller than about 0.1 µm, because triangles up to
-5e-9 mm² are left out. Solids with a number that could not be evaluated and solid types that only
-pyg4ometry can mesh are not checked. An `xtru` outline that crosses itself is only
-found if it cannot be meshed or has four corners. Replicas and divisions of an invalid solid are not expanded.
+with `rmin` above `rmax` at one end. The exception is a solid without volume, which
+is not drawn: a flat one, such as a `cone` with `z="0"` or a `tessellated` solid with
+all facets in one plane, and a `cone` with `rmin` equal to `rmax` at both ends. That
+is also an `invalid-solid` error, reported when the solid would be drawn. So is a
+valid solid smaller than about 0.1 µm, because triangles up to 5e-9 mm² are left out.
+
+Solids with a number that could not be evaluated, also in a vertex of a `tet`, and
+solid types that only pyg4ometry can mesh are not checked. An `xtru` outline that
+crosses itself is only found if it cannot be meshed or has four corners. Replicas and
+divisions are not expanded if the solid of the mother or the daughter is invalid, and
+a `paramvol` if that of the daughter is.
 
 ### Boolean solids
 

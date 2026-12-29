@@ -438,18 +438,51 @@ def has_volume(tris: Sequence[Triangle], solid: ET.Element | None = None) -> boo
     The enclosed volume does not tell: Geant4 loads cones whose surfaces cross, so
     that parts of it cancel, and tessellated solids with badly wound facets.
     """
-    if not tris or (solid is not None and _is_shell(solid)):
-        return False
-    x, y, z = tris[0][0]
-    total = size = 0.0
-    for a, b, c in tris:
-        ax, ay, az = a[0] - x, a[1] - y, a[2] - z
-        bx, by, bz = b[0] - x, b[1] - y, b[2] - z
-        cx, cy, cz = c[0] - x, c[1] - y, c[2] - z
-        u, v, w = by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx
-        total += abs(ax * u + ay * v + az * w)
-        size += abs(ax * u) + abs(ay * v) + abs(az * w)
-    return total > 1e-14 * size
+    return bool(tris) and not (solid is not None and _is_shell(solid) or _is_flat(tris))
+
+
+def _is_flat(tris: Sequence[Triangle]) -> bool:
+    """Whether all corners are in the plane of the largest triangle, except for the
+    rounding of the coordinates."""
+
+    def minus(p: Vec3, q: Vec3) -> Vec3:
+        return p[0] - q[0], p[1] - q[1], p[2] - q[2]
+
+    def cross(p: Vec3, q: Vec3) -> Vec3:
+        return (
+            p[1] * q[2] - p[2] * q[1],
+            p[2] * q[0] - p[0] * q[2],
+            p[0] * q[1] - p[1] * q[0],
+        )
+
+    def dot(p: Vec3, q: Vec3) -> float:
+        return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+
+    def area(tri: Triangle) -> float:
+        n = cross(minus(tri[1], tri[0]), minus(tri[2], tri[0]))
+        return dot(n, n)
+
+    a, b, c = max(tris, key=area)
+    # Start at the corner opposite the longest side, which cancels the least.
+    a, b, c = max(
+        ((a, b, c), (b, c, a), (c, a, b)), key=lambda t: math.dist(t[1], t[2])
+    )
+    u, v = minus(b, a), minus(c, a)
+    n = cross(u, v)
+    n2 = dot(n, n)
+    corners = {p for tri in tris for p in tri}
+    rounding = 8 * 2.0**-52 * max(abs(x) for p in corners for x in p)
+    if math.sqrt(n2) <= 2 * rounding * math.dist(b, c):
+        return True  # even the largest triangle is only a line
+    for p in corners:
+        d = minus(p, a)
+        # In the plane, p is a + s*u + t*v. Far from the triangle, the rounding of
+        # its corners tilts the plane more.
+        s, t = dot(cross(d, v), n) / n2, dot(cross(u, d), n) / n2
+        reach = 1 + abs(1 - s - t) + abs(s) + abs(t)
+        if abs(dot(d, n)) > rounding * reach * math.sqrt(n2):
+            return False
+    return True
 
 
 def _is_shell(solid: ET.Element) -> bool:

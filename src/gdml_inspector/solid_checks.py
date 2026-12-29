@@ -16,6 +16,7 @@ from . import geometry as g
 # Geant4's default surface tolerance in mm, and its smallest half-length.
 TOLERANCE = 1e-9
 MIN_HALF_LENGTH = 2 * TOLERANCE
+ANGULAR_TOLERANCE = 1e-9  # in rad
 EPSILON = 2.0**-52  # DBL_EPSILON
 
 Point = tuple[float, float]
@@ -137,9 +138,10 @@ def _cut_tube(el: ET.Element) -> None:
         normals.append((x / z, y / z))
     (lx, ly), (hx, hy) = normals
     # Like G4CutTubs::IsCrossingCutPlanes, look at 31 points on the outer wall.
-    # Cuts that only touch there are left alone.
-    start = _angle(attrs, "startphi")
-    delta = min(_sweep(attrs), g.FULL_TURN)
+    # Cuts that only touch there are left alone. A full turn starts at 0.
+    start, delta = _angle(attrs, "startphi"), _sweep(attrs)
+    if delta >= g.FULL_TURN - 0.5 * ANGULAR_TOLERANCE:
+        start, delta = 0.0, g.FULL_TURN
     height = _length(attrs, "z") / _length(attrs, "rmax")
     for i in range(31):
         phi = start + delta * i / 30
@@ -249,6 +251,9 @@ def _tet(el: ET.Element, positions: Mapping[str, ET.Element]) -> None:
     v = g._facet_vertices(el, 4, positions)
     if v is None:
         raise _Rejected("a vertex is not a defined position")
+    for i in range(1, 5):
+        for axis in "xyz":
+            _number(positions[el.attrib[f"vertex{i}"]].attrib, axis)
     p, q, r = (_minus(x, v[0]) for x in v[1:])
     faces = [_cross(p, q), _cross(q, r), _cross(r, p)]
     faces.append(_cross(_minus(q, p), _minus(r, p)))

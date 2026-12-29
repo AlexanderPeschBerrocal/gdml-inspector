@@ -565,11 +565,13 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         if (
             ref in self.generated_solids
             or getattr(self, "pyg4ometry_read_error", None) is not None
-            or self._contains_rejected_solid(ref)
         ):
             return super().solid_mesh(ref, depth, ancestors)
         key = f"pyg4ometry:{ref}"
         if key in self.mesh_cache:
+            return self.mesh_cache[key]
+        if self._contains_rejected_solid(ref):
+            self.mesh_cache[key] = super().solid_mesh(ref, depth, ancestors)
             return self.mesh_cache[key]
         solid = getattr(self, "pyg4ometry_solids", {}).get(ref)
         reason = ""
