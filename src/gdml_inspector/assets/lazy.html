@@ -348,7 +348,7 @@ let selectedObjectId = null, selectedPath = null;
 // Counts the changes of what a saved view may have to set later, so that a view
 // waiting for the placement metadata does not undo a newer change. Hide and
 // isolate need that metadata themselves: only another view can come in between.
-const viewVersions = {filters:0, appearance:0, hierarchy:0, selection:0};
+const viewVersions = {appearance:0, hierarchy:0, selection:0};
 const selectedLayers = new Set();
 const layerChecks = new Map();
 const layerStatus = new Map();
@@ -1069,9 +1069,9 @@ function render() {
 }
 
 attachNavigation(canvas,{
-  orbit:(dx,dy)=>{ yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); cameraUp=[0,1,0]; requestRender(); },
-  pan:(dx,dy)=>{ panX-=dx*dist/900; panY+=dy*dist/900; requestRender(); },
-  zoom:factor=>{ dist=Math.max(radius*0.01,Math.min(radius*50,dist*factor)); requestRender(); },
+  orbit:(dx,dy)=>{ yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); cameraUp=[0,1,0]; cameraRequest++; requestRender(); },
+  pan:(dx,dy)=>{ panX-=dx*dist/900; panY+=dy*dist/900; cameraRequest++; requestRender(); },
+  zoom:factor=>{ dist=Math.max(radius*0.01,Math.min(radius*50,dist*factor)); cameraRequest++; requestRender(); },
   click:pickAtClick,
 });
 buildPanelToggle(requestRender);
@@ -1146,8 +1146,11 @@ function uploadAppearance(buffers) {
 const appearanceWaiters = []; // chunks waiting for metadata, which original colours do not need
 async function applyAppearance() {
   filterPanel.setMaterialColors(name => appearance.css(name));
-  if (!placements && !appearance.active()) { for (const wake of appearanceWaiters.splice(0)) wake(); return; }
-  if (!await ensurePlacements()) return;
+  if (placements) paintAppearance();
+  else if (appearance.active()) await ensurePlacements(); // paints when the metadata is there
+  else for (const wake of appearanceWaiters.splice(0)) wake();
+}
+function paintAppearance() {
   for (const state of Object.values(states)) if (state.loaded) uploadAppearance(state.buffers);
   enforceBudget(); updateStats(); requestRender();
 }
@@ -1159,7 +1162,6 @@ const filterPanel = buildFilterPanel(document.getElementById('filterPanel'), {
   onChange: () => filtersChanged(),
 });
 async function filtersChanged() {
-  viewVersions.filters++;
   if (!pickingSupported) {
     updateStatus('Filters need the placement metadata: this export predates it. Re-export with this version of gdml-inspector.', 'error');
     return;
@@ -1264,7 +1266,9 @@ function ensurePlacements() {
         // Detail shards already fetched (true) or in flight (promise), by chunk index.
         shards: new Map(), containers: null,
       };
-      recomputeVisibility(); // a filter may have been set before the metadata was there
+      // Filters and colours may have been set before the metadata was there.
+      recomputeVisibility();
+      if (appearance.active()) paintAppearance();
       return placements;
     })().catch(error => {
       placementsPromise = null;
@@ -1473,8 +1477,9 @@ async function focusOnPath(path) {
   focusInFlight++;
   try { await focusOnPathNow(path); } finally { focusInFlight--; }
 }
-// Focus and Fit all can wait for metadata. The camera buttons and saved
-// views take a new number too, and a request that is no longer the last one leaves the camera alone.
+// Focus and Fit all can wait for metadata. They take a number, as do the camera
+// buttons, saved views and moving the view by hand, and leave the camera alone
+// when theirs is no longer the last one.
 let cameraRequest = 0;
 async function focusOnPathNow(path) {
   if (!placements) return;
@@ -1615,7 +1620,7 @@ function captureViewSections() {
 // follows when that has arrived, section by section, unless the user or a newer
 // view has changed that section since. Only the report waits for the layers.
 async function applyViewSections(state, report) {
-  for (const section of ['filters', 'appearance', 'hierarchy']) if (state[section]) viewVersions[section]++;
+  for (const section of ['appearance', 'hierarchy']) if (state[section]) viewVersions[section]++;
   const input = document.getElementById.bind(document);
   const fire = (id, type) => input(id).dispatchEvent(new Event(type, {bubbles: true}));
   if (state.display) {
@@ -1700,12 +1705,13 @@ async function applyViewSections(state, report) {
   if (h && h.selectedPath !== null) waiting.push('selection');
   const versions = {...viewVersions};
   const loaded = placements || (waiting.length ? await ensurePlacements() : null);
+  // Filters are in the panel already, so a newer change comes on top of them.
   const current = section => versions[section] === viewVersions[section];
   const replaced = waiting.filter(section => !current(section));
   if (replaced.length) report.warnings.push(`Changed again before the placement metadata was there, so not applied: ${replaced.join(', ')}.`);
   const missing = loaded ? [] : waiting.filter(current);
-  if (missing.length) report.warnings.push(`The placement metadata could not be loaded, so not applied: ${missing.join(', ')}. Load the view again to retry.`);
-  const applies = section => current(section) && (loaded || !waiting.includes(section));
+  if (missing.length) report.warnings.push(`The placement metadata could not be loaded, so not applied: ${missing.join(', ')}. To retry, load the view again, or reload the page if the view is built into it.`);
+  const applies = section => !waiting.includes(section) || (loaded && current(section));
   if (state.filters && applies('filters')) report.applied.push('filters');
   if (a && appearanceNeedsMetadata && applies('appearance')) {
     report.unknown.push(...appearance.set(a, new Set(loaded.objects.map(o => o.path))));

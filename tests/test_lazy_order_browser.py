@@ -12,7 +12,7 @@ from .lazy_scene import _PIXEL, LAYER, object_center
 
 NOT_LOADED = (
     "The placement metadata could not be loaded, so not applied: {}. "
-    "Load the view again to retry."
+    "To retry, load the view again, or reload the page if the view is built into it."
 )
 CHANGED = "Changed again before the placement metadata was there, so not applied: {}."
 OTHER = "Other"  # the one subsystem with two layers
@@ -96,9 +96,9 @@ def tree_row(page, path):
     return page.locator(f'#hierarchyTree [data-path="{path}"]')
 
 
-def drawn(page):
-    """The placements whose pixels differ from the background, seen along y,
-    where none of them covers another."""
+def colours(page):
+    """The pixel at each placement that is drawn, i.e. not the background, seen
+    along y, where none of them covers another."""
     page.uncheck("#coordinateAxes")  # they would cover some centres
     page.click("#viewXZPos")
     page.evaluate("ensurePlacements()")
@@ -106,7 +106,18 @@ def drawn(page):
     centres = {path: object_center(page, path) for path in LAYER}
     next_frames(page)
     background = page.evaluate(_BACKGROUND)
-    return {p for p, c in centres.items() if page.evaluate(_PIXEL, c) != background}
+    pixels = {path: page.evaluate(_PIXEL, c) for path, c in centres.items()}
+    return {path: pixel for path, pixel in pixels.items() if pixel != background}
+
+
+def drawn(page):
+    return set(colours(page))
+
+
+def assert_colours_follow_the_panel(page):
+    before = colours(page)
+    page.evaluate("paintAppearance()")
+    assert before == colours(page)
 
 
 def shown_by_controls(page):
@@ -299,6 +310,28 @@ def test_a_late_focus_does_not_undo_a_later_camera_button(
     shard.open()
     page.wait_for_function("focusInFlight === 0")
     assert target(page) == before
+
+
+@pytest.mark.parametrize("move", ["zoom", "pan", "orbit"])
+@pytest.mark.parametrize("wait_for", ["focus", "fit"])
+def test_a_late_focus_or_fit_does_not_undo_moving_the_view(
+    watched_page, served, lazy_scene_dir, move, wait_for
+):
+    page = open_everything(watched_page, served, lazy_scene_dir)
+    tree_row(page, "world/front").locator("input").click()  # Fit all needs bounds
+    shard = hold_shard(page, "world/hcal_b")
+    if wait_for == "focus":
+        focus(page, "world/hcal_b")
+    else:
+        page.click("#fitAll")
+    shard.wait(page, 1)
+    page.locator("#canvas").focus()
+    page.keyboard.press({"zoom": "+", "pan": "Shift+ArrowLeft"}.get(move, "ArrowLeft"))
+    camera = "saveViewState().camera"
+    before = page.evaluate(camera)
+    shard.open()
+    page.wait_for_function("focusInFlight === 0 && fitInFlight === 0")
+    assert page.evaluate(camera) == before
 
 
 def test_a_late_fit_does_not_undo_a_later_focus(watched_page, served, lazy_scene_dir):
@@ -512,6 +545,51 @@ def test_a_view_says_when_the_placement_metadata_is_missing(
     assert report["warnings"] == [NOT_LOADED.format("filters, appearance")]
 
 
+def test_a_palette_whose_metadata_failed_is_drawn_once_the_metadata_is_there(
+    watched_page, served, lazy_scene_dir
+):
+    page = open_page(watched_page, served, lazy_scene_dir)
+    index = Requests(page, "**/placements.json")
+    page.uncheck("#shading")  # which differs between the two boxes
+    layer_box(page, FRONT).click()
+    settle(page)
+    page.select_option("#materialPalette", "accessible")
+    index.wait(page, 1)
+    index.finish(status=500)
+    page.wait_for_function("placementsPromise === null")
+    index.open()
+    page.fill("#search", "o")  # loads the metadata again
+    page.wait_for_function("placements !== null")
+    layer_box(page, BACK).click()
+    settle(page)
+    shown = colours(page)
+    assert set(shown) == {"world/front", "world/back"}
+    # The same material, loaded before and after the metadata.
+    assert shown["world/front"] == shown["world/back"]
+    page.select_option("#materialPalette", "backend")
+    assert colours(page)["world/front"] != shown["world/front"]
+
+
+@pytest.mark.parametrize("saved_search", ["", "o"])
+def test_filters_edited_while_a_view_waits_are_reported_as_applied(
+    watched_page, served, lazy_scene_dir, saved_search
+):
+    page = open_everything(watched_page, served, lazy_scene_dir)
+    isolate_and_hide(page)  # needs the metadata
+    page.fill("#search", saved_search)
+    saved = page.evaluate("saveViewState()")
+    page = open_page(watched_page, served, lazy_scene_dir)
+    index = Requests(page, "**/placements.json")
+    page.evaluate("v => { loadViewState(v, 'view'); }", saved)
+    index.wait(page, 1)
+    page.fill("#excludeSearch", "ecal")
+    index.open()
+    page.wait_for_function("window.lastViewReport")
+    report = page.evaluate("window.lastViewReport")
+    assert "filters" in report["applied"] and report["warnings"] == []
+    assert page.input_value("#search") == saved_search
+
+
 @pytest.mark.parametrize("in_flight", [False, True])
 @pytest.mark.parametrize("status", [None, 500])
 def test_a_view_in_original_colours_does_not_wait_for_the_metadata(
@@ -716,3 +794,4 @@ def test_any_order_of_clicks_and_responses_ends_as_the_controls_say(
     click_soon(page, "#retryFailed")
     settle(page)
     assert drawn(page) == shown_by_controls(page)
+    assert_colours_follow_the_panel(page)

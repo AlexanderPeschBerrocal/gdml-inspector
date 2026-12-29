@@ -227,10 +227,12 @@ process.
   - loading a view resets hide and isolate, as in the standalone viewer, also if the
     view was saved before the hierarchy was opened;
   - **Focus**, **Fit all** and **Load view** end on the last one clicked, also if the
-    data for an earlier one arrives later. A view without some sections, such as one
-    with only a camera, leaves those of the view before it alone;
+    data for an earlier one arrives later, and do not undo moving the view by hand
+    in the meantime. A view without some sections, such as one with only a camera,
+    leaves those of the view before it alone;
   - if the placement metadata cannot be loaded, **Load view** names the parts of the
-    view that were not applied;
+    view that were not applied. Filters and colours chosen before are drawn as soon
+    as the metadata is there;
   - a memory budget no longer unloads a part of a layer that is just being shown.
 - The layers of a subsystem or a saved view load in parallel, as with **Load all**
   (#202).
