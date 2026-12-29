@@ -109,7 +109,10 @@ The source digest and settings are provenance, not proof of geometry fidelity.
 
 `.view.json` uses a separate `format` discriminator and `version: 1`. It records:
 
-- Input name/digest/schema, camera target/orientation/distance/pan/up and projection.
+- Input name/digest/schema, camera target/orientation/distance/up and projection. The
+  camera looks at `viewCenter` plus `pan` (x and y only). The viewers save the whole
+  target in `viewCenter` and a `pan` of zero, which older viewers read correctly too;
+  files with another `pan` still load as before.
 - Display state: global opacity, axes, η lines, wireframe mode, theme/background, fill,
   transparency, shading and preset; appearance palettes and overrides.
 - Clipping, filters, selected/hidden/isolated placement paths, hierarchy search
