@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -377,6 +378,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 name = file.get("name", "")
                 try:
                     path = (stack[-1].parent / name).resolve()
+                    if name and not os.path.isdir(path):
+                        builder.referenced.add(path)
                     if (
                         not name
                         or Path(name).is_absolute()
@@ -398,6 +401,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             0,
                             0,
                             input_directory=root.parent,
+                            referenced=builder.referenced,
                         )
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)

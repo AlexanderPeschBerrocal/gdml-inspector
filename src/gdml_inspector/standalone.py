@@ -23,6 +23,7 @@ from ._options import (
     warn_ignored_with,
     warn_without_partner,
 )
+from ._outputs import check_outputs
 from .geometry import (
     DIAGNOSTIC_CATEGORIES,
     DIAGNOSTIC_SEVERITIES,
@@ -264,7 +265,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         else default_output(default_name)
     )
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+
+    def prepare_output() -> None:
+        check_outputs(
+            [
+                ("--out", None if args.validate_only else output),
+                ("--report", args.report),
+            ],
+            [("the input file", args.gdml), ("the --view-state file", args.view_state)],
+            builder.referenced,
+        )
+        output.parent.mkdir(parents=True, exist_ok=True)
 
     builder = builder_cls(
         args.gdml,
@@ -275,6 +286,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_vertices=args.max_vertices,
     )
     builder.redact_paths = args.redact_paths
+    builder.on_parsed = prepare_output
     scene = builder.build()
     meta = scene["meta"]
     if args.validate_only:

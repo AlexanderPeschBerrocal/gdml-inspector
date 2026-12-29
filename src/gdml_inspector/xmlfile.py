@@ -10,7 +10,7 @@ is in them. External DTDs are not read.
 from __future__ import annotations
 
 import hashlib
-import os.path
+import os
 import xml.etree.ElementTree as ET
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
@@ -23,8 +23,13 @@ ENTITY_SUFFIXES = (".xml", ".gdml")
 class Document:
     """A parsed file with the entity files it used and those it could not use."""
 
-    def __init__(self, path: Path, input_directory: Path) -> None:
+    def __init__(
+        self, path: Path, input_directory: Path, referenced: set[Path] | None = None
+    ) -> None:
         self.path = path
+        # Every entity file named, readable or not. The caller's set, if given,
+        # is also filled when reading fails.
+        self.referenced = set() if referenced is None else referenced
         self.input_directory = input_directory
         self.files: dict[Path, str] = {}  # sha256 by path, in reading order
         self.problems: dict[str, str] = {}  # reason by entity file name
@@ -120,6 +125,8 @@ class Document:
         if not named.is_file():
             named = directory / unquote(name)  # it is a URI reference
         path = named.resolve()
+        if name and not os.path.isdir(path):
+            self.referenced.add(path)
         if (
             not name
             or "://" in name

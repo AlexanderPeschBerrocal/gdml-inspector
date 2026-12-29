@@ -38,6 +38,7 @@ from ._options import (
     explicit_options,
     warn_without_partner,
 )
+from ._outputs import check_outputs
 from .diff import add_tolerance_options, build_report
 from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
@@ -196,6 +197,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if builder_cls is None:
         return 3
 
+    files = [("input file A", args.gdml_a), ("input file B", args.gdml_b)]
+    # Checked again below, when the files that these refer to are known.
+    check_outputs([("--out", args.out)], files)
+    referenced: set[Path] = set()
+
     inputs: list[dict[str, object]] = []
     boxes: list[dict[str, Box]] = []
     for path in (args.gdml_a, args.gdml_b):
@@ -209,6 +215,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         builder.redact_paths = args.redact_paths
         scene = builder.build()
+        referenced |= builder.referenced
         inputs.append(
             pane_input(scene, builder.hierarchy_nodes(), builder.solids_table())
         )
@@ -242,6 +249,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.out
         or default_output(f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html")
     ).resolve()
+    check_outputs([("--out", output)], files, referenced)
     output.parent.mkdir(parents=True, exist_ok=True)
     write_page(
         render_compare_page(inputs[0], inputs[1], label_a, label_b, report, items),

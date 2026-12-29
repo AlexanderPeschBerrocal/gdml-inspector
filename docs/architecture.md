@@ -58,6 +58,7 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `server.py` | Local HTTP server for one exported page and its assets; default output paths |
 | `cli.py` | Mode dispatch and concise exception/exit handling |
 | `_options.py` | Options shared by the export modes, value checks and warnings about options without effect |
+| `_outputs.py` | Refuses output paths that would replace an input or another output, before anything is written |
 
 ## Shared traversal and builder hooks
 
