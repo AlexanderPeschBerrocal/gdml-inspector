@@ -40,7 +40,7 @@ browser = [
     # over workers is what keeps the suite's wall time manageable.
     "pytest-xdist>=3.6,<4",
 ]
-lint = ["ruff==0.17.7"]
+lint = ["ruff==0.17.8"]
 typing = [
     "mypy==2.5.0",
     "typing-extensions>=4.12",
