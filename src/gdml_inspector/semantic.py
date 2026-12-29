@@ -120,6 +120,7 @@ class Placement:
 @dataclass
 class SemanticModel:
     source: Path
+    dependencies: tuple[Path, ...]
     placements: list[Placement]
     solids: dict[str, Description]
     materials: dict[str, Description]
@@ -505,6 +506,7 @@ def build_model(path: Path) -> SemanticModel:
     walker.walk()
     return SemanticModel(
         source=path,
+        dependencies=tuple(walker.dependencies),
         placements=walker.placements,
         solids=walker.solid_descriptions,
         materials=walker.material_descriptions,

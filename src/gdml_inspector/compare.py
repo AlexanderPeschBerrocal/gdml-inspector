@@ -192,6 +192,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     inputs: list[dict[str, object]] = []
     boxes: list[dict[str, Box]] = []
+    protected = [args.gdml_a, args.gdml_b]
     for path in (args.gdml_a, args.gdml_b):
         builder = builder_cls(
             path,
@@ -203,6 +204,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         builder.redact_paths = args.redact_paths
         scene = builder.build()
+        protected.extend(builder.dependencies)
         inputs.append(
             pane_input(scene, builder.hierarchy_nodes(), builder.solids_table())
         )
@@ -239,6 +241,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             private=args.serve,
         )
     ).resolve()
+    if not base.check_output_paths(protected, output):
+        return 2
     output.parent.mkdir(parents=True, exist_ok=True)
     write_page(
         render_compare_page(inputs[0], inputs[1], label_a, label_b, report, items),

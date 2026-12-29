@@ -605,9 +605,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"GDML file {label} not found: {path}", file=sys.stderr)
             return 2
 
+    a, b = build_model(args.gdml_a), build_model(args.gdml_b)
+    if not base.check_output_paths(
+        [a.source, b.source, *a.dependencies, *b.dependencies], args.report
+    ):
+        return 2
     report = build_report(
-        build_model(args.gdml_a),
-        build_model(args.gdml_b),
+        a,
+        b,
         tolerance=args.tolerance,
         angle_tolerance=args.angle_tolerance,
         relative_tolerance=args.relative_tolerance,

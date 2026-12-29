@@ -375,7 +375,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         Path(tempfile.gettempdir()) / f"{args.gdml.stem}.gdml_model.glb"
     )
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
 
     builder_cls: type[GltfGDMLSceneBuilder] | type[GltfPyg4ometrySceneBuilder] = (
         GltfGDMLSceneBuilder
@@ -402,6 +401,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_vertices=args.max_vertices,
     )
     gltf_json, binary_data = build_gltf(builder)
+    binary = (
+        output.with_suffix(".bin")
+        if output.suffix.lower() == ".gltf" and binary_data
+        else None
+    )
+    if not base.check_output_paths(
+        [args.gdml, *builder.dependencies], output, args.report, binary
+    ):
+        return 2
+    if binary is not None and binary.exists():
+        print(
+            f"Refusing to replace existing binary companion {binary}", file=sys.stderr
+        )
+        return 2
+    output.parent.mkdir(parents=True, exist_ok=True)
 
     if output.suffix.lower() == ".gltf":
         write_gltf_external(gltf_json, binary_data, output)

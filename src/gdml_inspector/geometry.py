@@ -12,7 +12,7 @@ import sys
 import xml.etree.ElementTree as ET
 from array import array
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
@@ -156,6 +156,22 @@ _EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
 
 
 MatrixValues = dict[str, tuple[int, list[float]]]
+
+
+def check_output_paths(inputs: Iterable[Path], *outputs: Path | None) -> bool:
+    """Reject aliases before creating any output, including hard links."""
+    protected = list(inputs)
+    for path in outputs:
+        if path is None:
+            continue
+        for other in protected:
+            if path.resolve() == other.resolve() or (
+                path.exists() and other.exists() and path.samefile(other)
+            ):
+                print(f"Output {path} conflicts with {other}", file=sys.stderr)
+                return False
+        protected.append(path)
+    return True
 
 
 def evaluate_expression(

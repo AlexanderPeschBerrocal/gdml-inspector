@@ -163,6 +163,26 @@ def test_nested_external_file_scopes_and_provenance(write_gdml, tmp_path):
     assert all(len(d["sha256"]) == 64 and "path" not in d for d in deps)
 
 
+@pytest.mark.parametrize("mode", [[], ["--lazy"], ["--gltf"]])
+def test_output_cannot_overwrite_placement_dependency(write_gdml, tmp_path, mode):
+    from gdml_inspector import cli
+
+    part = write_gdml(
+        solids=BOX,
+        structure='<volume name="part"><solidref ref="world_box"/></volume>',
+        world="part",
+    )
+    dependency = tmp_path / "part.gdml"
+    part.rename(dependency)
+    source = fixture(
+        write_gdml, '<physvol name="part"><file name="part.gdml"/></physvol>'
+    )
+    original = dependency.read_bytes()
+    option = "--report" if mode == ["--gltf"] else "--out"
+    assert cli.main([*mode, str(source), option, str(dependency)]) == 2
+    assert dependency.read_bytes() == original
+
+
 @pytest.mark.parametrize("main_size", [None, 9])
 def test_external_solids_use_the_vertices_of_their_own_file(
     write_gdml, tmp_path, main_size
