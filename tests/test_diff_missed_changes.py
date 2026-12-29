@@ -281,3 +281,146 @@ def test_ambiguous_and_uncomparable_placements_are_reasons(geometry):
     assert compare(path, path)["incompleteReasons"] == [
         "1 ambiguous group(s) were not paired"
     ]
+
+
+# --- Solids that refer to other solids ----------------------------------------
+
+SOLIDS_WITH_PARTS = {
+    "reflectedSolid": '<reflectedSolid name="shape" solid="{ref}" sx="-1"/>',
+    "scaledSolid": '<scaledSolid name="shape"><solidref ref="{ref}"/>'
+    '<scale x="1" y="2" z="1"/></scaledSolid>',
+    "multiUnion": '<multiUnion name="shape"><multiUnionNode name="n">'
+    '<solid ref="{ref}"/><position x="1"/></multiUnionNode></multiUnion>',
+    "union": '<union name="shape"><first ref="{ref}"/><second ref="{ref}"/></union>',
+}
+
+
+def solid_with_part(kind, x, name="inner", y=4):
+    return f'<box name="{name}" x="{x}" y="{y}" z="6"/>' + SOLIDS_WITH_PARTS[
+        kind
+    ].format(ref=name)
+
+
+@pytest.mark.parametrize("kind", SOLIDS_WITH_PARTS)
+def test_a_change_inside_a_referenced_solid_is_reported(geometry, kind):
+    before = geometry(solids=solid_with_part(kind, 2))
+    assert_same(compare(before, geometry(solids=solid_with_part(kind, 2, "renamed"))))
+    entry = changes(compare(before, geometry(solids=solid_with_part(kind, 3))))
+    dimensions = entry["world/placed"]["dimensions"]
+    assert all(key.endswith(".x") for key in dimensions)
+    assert [c["to"] for c in dimensions.values()] == [3.0] * len(dimensions)
+
+
+@pytest.mark.parametrize("kind", SOLIDS_WITH_PARTS)
+def test_a_referenced_solid_that_is_missing_is_incomplete(geometry, kind):
+    path = geometry(solids=SOLIDS_WITH_PARTS[kind].format(ref="nowhere"))
+    report = compare(path, path)
+    assert report["complete"] is False
+    (entry,) = report["uncomparable"]
+    assert "solid 'nowhere' is not defined" in entry["reasons"][0]
+
+
+@pytest.mark.parametrize("kind", SOLIDS_WITH_PARTS)
+def test_solids_in_external_files_are_followed(geometry, kind):
+    def write(x, main=2):
+        solids = solid_with_part(kind, x).replace("shape", "part_shape")
+        parts = {"part": part("part", "", ref="G4_Si") | {"solids": solids}}
+        return geometry(
+            parts,
+            solids=f'<box name="other" x="{main}" y="1" z="1"/>',
+            structure=f'<volume name="world">{WORLD}{external("part")}</volume>',
+        )
+
+    assert_same(compare(write(2), write(2)))
+    assert_same(compare(write(2), write(2, main=9)))
+    assert list(changes(compare(write(2), write(3)))) == ["world/part"]
+
+
+@pytest.mark.parametrize("kind", SOLIDS_WITH_PARTS)
+def test_a_part_shared_by_name_with_another_file_is_the_first_one(geometry, kind):
+    """Geant4 uses the first solid of a name in every file."""
+
+    def write(main, own):
+        solids = solid_with_part(kind, own).replace("shape", "part_shape")
+        parts = {"part": part("part", "", ref="G4_Si") | {"solids": solids}}
+        return geometry(
+            parts,
+            solids=f'<box name="inner" x="{main}" y="4" z="6"/>',
+            structure=f'<volume name="world">{WORLD}{external("part")}</volume>',
+        )
+
+    assert_same(compare(write(2, 3), write(2, 4)))
+    assert list(changes(compare(write(2, 3), write(5, 3)))) == ["world/part"]
+
+
+# --- Attributes that are angles or plain numbers ------------------------------
+
+ANGLES = [
+    ("twistedbox", "PhiTwist"),
+    ("twistedtrd", "PhiTwist"),
+    ("twistedtrap", "PhiTwist"),
+    ("twistedtrap", "Theta"),
+    ("twistedtrap", "Phi"),
+    ("twistedtrap", "Alph"),
+    ("twistedtubs", "twistedangle"),
+    ("twistedtubs", "phi"),
+    ("twistedtubs", "totphi"),
+    ("hype", "inst"),
+    ("hype", "outst"),
+    ("trap", "alpha1"),
+    ("reflectedSolid", "rx"),
+    ("reflectedSolid", "ry"),
+    ("reflectedSolid", "rz"),
+]
+NUMBERS = [
+    ("twistedtubs", "nseg"),
+    ("elcone", "dx"),
+    ("elcone", "dy"),
+    ("polyhedra", "numsides"),
+    ("reflectedSolid", "sx"),
+    ("reflectedSolid", "sz"),
+    *(("cutTube", f"{end}{axis}") for end in ("low", "high") for axis in "XYZ"),
+]
+LENGTHS = [
+    ("eltube", "dx"),
+    ("reflectedSolid", "dx"),
+    ("twistedtubs", "zlen"),
+    ("arb8", "v1x"),
+]
+
+
+def one_attribute(geometry, kind, attribute, value, units):
+    part = '<box name="inner" x="1" y="1" z="1"/>' if kind == "reflectedSolid" else ""
+    ref = 'solid="inner"' if part else ""
+    return geometry(
+        solids=f'{part}<{kind} name="shape" {ref} {attribute}="{value}" {units}/>'
+    )
+
+
+@pytest.mark.parametrize("kind, attribute", ANGLES)
+def test_angles_are_compared_with_their_unit(geometry, kind, attribute):
+    def write(value, unit):
+        return one_attribute(geometry, kind, attribute, value, f'aunit="{unit}"')
+
+    assert_same(compare(write(180, "deg"), write("pi", "rad")))
+    entry = changes(compare(write(1, "deg"), write(1, "rad")))["world/placed"]
+    assert entry["dimensions"][attribute]["unit"] == "rad"
+
+
+@pytest.mark.parametrize("kind, attribute", NUMBERS)
+def test_numbers_do_not_depend_on_the_length_unit(geometry, kind, attribute):
+    def write(value, unit):
+        return one_attribute(geometry, kind, attribute, value, f'lunit="{unit}"')
+
+    assert_same(compare(write(5, "mm"), write(5, "cm")))
+    entry = changes(compare(write(5, "mm"), write(0.5, "cm")))["world/placed"]
+    assert entry["dimensions"][attribute] == {"from": 5.0, "to": 0.5, "unit": ""}
+
+
+@pytest.mark.parametrize("kind, attribute", LENGTHS)
+def test_lengths_are_compared_with_their_unit(geometry, kind, attribute):
+    def write(value, unit):
+        return one_attribute(geometry, kind, attribute, value, f'lunit="{unit}"')
+
+    assert_same(compare(write(5, "mm"), write(0.5, "cm")))
+    assert changes(compare(write(5, "mm"), write(5, "cm")))

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import geometry as g
@@ -238,6 +239,21 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                 volume.element.append(pv)
 
 
+def _solid_references(solid: ET.Element) -> Iterator[tuple[ET.Element, str]]:
+    """The elements and attributes with which a solid names the solids it is made of."""
+    kind = g.tag_name(solid)
+    if kind in g.BOOLEAN_SOLIDS or kind == "scaledSolid":
+        for part in solid:
+            if g.tag_name(part) in {"first", "second", "solidref"}:
+                yield part, "ref"
+    elif kind == "multiUnion":
+        for node in g.children(solid, "multiUnionNode"):
+            for part in g.children(node, "solid"):
+                yield part, "ref"
+    elif kind == "reflectedSolid":
+        yield solid, "solid"
+
+
 def _same_shape(a: ET.Element, b: ET.Element) -> bool:
     """Whether two solids without parts of their own differ only in name."""
     return (
@@ -267,9 +283,8 @@ class _SharedNames:
 
     def read_solids(self, document: g.GDMLSceneBuilder, prefix: str) -> None:
         for name, solid in document.solids.items():
-            if g.tag_name(solid) in g.BOOLEAN_SOLIDS:
-                for role in ("first", "second"):
-                    self.redirect_solid(document, prefix, g.child(solid, role))
+            for part, key in _solid_references(solid):
+                self.redirect_solid(document, prefix, part, key)
             self.solids.setdefault(
                 name.removeprefix(prefix), (name, document.gdml.name)
             )
@@ -289,18 +304,22 @@ class _SharedNames:
         self.open.append(name)
 
     def redirect_solid(
-        self, document: g.GDMLSceneBuilder, prefix: str, ref: ET.Element | None
+        self,
+        document: g.GDMLSceneBuilder,
+        prefix: str,
+        ref: ET.Element | None,
+        key: str = "ref",
     ) -> None:
-        if ref is None or "ref" not in ref.attrib:
+        if ref is None or key not in ref.attrib:
             return
-        own = ref.attrib["ref"]
+        own = ref.attrib[key]
         first, file = self.solids.get(own.removeprefix(prefix), (own, ""))
         if first != own:
             if own in document.solids and not _same_shape(
                 document.solids[own], self.builder.solids[first]
             ):
                 self._report("solid", document, prefix, own, file)
-            ref.set("ref", first)
+            ref.set(key, first)
 
     def volume(self, document: g.GDMLSceneBuilder, prefix: str, own: str) -> str:
         """The volume or assembly a reference in ``document`` places."""
@@ -498,6 +517,7 @@ def _merge_document(
                 "firstrotationref",
                 "first",
                 "second",
+                "solid",
                 "world",
             }
             and "ref" in node.attrib
@@ -515,6 +535,8 @@ def _merge_document(
             and "name" in node.attrib
         ):
             node.set("name", prefix + node.attrib["name"])
+        if tag == "reflectedSolid" and "solid" in node.attrib:
+            node.set("solid", prefix + node.attrib["solid"])
         # Tet and tessellated facet vertices name positions without a reference.
         for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
             if key in node.attrib:

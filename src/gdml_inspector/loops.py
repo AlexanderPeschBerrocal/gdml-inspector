@@ -18,7 +18,7 @@ from . import geometry as g
 LOOP_PARENTS = {"solids", "structure", "volume"}
 # Copies of loop bodies made for one document, nested loops included.
 MAX_LOOP_COPIES = 1_000_000
-_NAME_KEYS = ("name", "ref", "vertex1", "vertex2", "vertex3", "vertex4")
+_NAME_KEYS = ("name", "ref", "solid", "vertex1", "vertex2", "vertex3", "vertex4")
 _BRACKETS = re.compile(r"\[([^\[\]]*)\]")
 
 

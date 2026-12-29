@@ -35,7 +35,8 @@ from . import geometry as base
 Value = tuple[str, float | str]
 
 # Solid attributes holding angles; every other numeric solid attribute is a
-# length unless it is listed as dimensionless.
+# length unless it is listed as dimensionless. The names are spelled as in Geant4's
+# reader (G4GDMLReadSolids.cc), which decides what a unit applies to.
 _ANGLE_ATTRIBUTES = {
     "startphi",
     "deltaphi",
@@ -47,11 +48,24 @@ _ANGLE_ATTRIBUTES = {
     "alpha1",
     "alpha2",
     "PhiTwist",
+    "Theta",
+    "Phi",
+    "Alph",
     "twistedangle",
+    "totphi",
     "inst",
     "outst",
 }
-_DIMENSIONLESS_ATTRIBUTES = {"numsides", "n", "zOrder", "scalingFactor"}
+_DIMENSIONLESS_ATTRIBUTES = {"numsides", "n", "zOrder", "scalingFactor", "nseg"}
+# Attributes that mean something else in one type of solid.
+_SPECIAL_ATTRIBUTES = {
+    "cutTube": dict.fromkeys(
+        ("lowX", "lowY", "lowZ", "highX", "highY", "highZ"), "number"
+    ),
+    "elcone": {"dx": "number", "dy": "number"},
+    "reflectedSolid": dict.fromkeys(("sx", "sy", "sz"), "number")
+    | dict.fromkeys(("rx", "ry", "rz"), "angle"),
+}
 _UNIT_ATTRIBUTES = {"lunit", "aunit", "unit"}
 # Child elements that name another solid, and the transform each Boolean or
 # multi-union child may carry, inline or by reference.
@@ -257,6 +271,9 @@ class _Describer:
         out.values[f"{prefix}type"] = ("text", base.tag_name(el))
         lunit, aunit = self._units(el.attrib, 1.0, 1.0)
         self._attributes(el, prefix, out, lunit, aunit)
+        if base.tag_name(el) == "reflectedSolid":  # names its solid in an attribute
+            part = el.attrib.get("solid", "")
+            self._solid_into(part, f"{prefix}solid.", out, ancestors | {ref})
         self._children(el, prefix, out, lunit, aunit, ancestors | {ref})
 
     @staticmethod
@@ -273,8 +290,9 @@ class _Describer:
     def _attributes(
         self, el: ET.Element, prefix: str, out: Description, lunit: float, aunit: float
     ) -> None:
+        special = _SPECIAL_ATTRIBUTES.get(base.tag_name(el), {})
         for key, text in el.attrib.items():
-            if key == "name" or key in _UNIT_ATTRIBUTES:
+            if key in {"name", "solid"} or key in _UNIT_ATTRIBUTES:
                 continue
             if key in _VERTEX_ATTRIBUTES:
                 self._position_ref(text, f"{prefix}{key}", out)
@@ -286,9 +304,9 @@ class _Describer:
             if value is None:
                 out.values[f"{prefix}{key}"] = ("text", text)
                 out.issues.append(f"{prefix}{key}={base.quoted(text)} is not a number")
-            elif key in _DIMENSIONLESS_ATTRIBUTES:
+            elif key in _DIMENSIONLESS_ATTRIBUTES or special.get(key) == "number":
                 out.values[f"{prefix}{key}"] = ("number", value)
-            elif key in _ANGLE_ATTRIBUTES:
+            elif key in _ANGLE_ATTRIBUTES or special.get(key) == "angle":
                 out.values[f"{prefix}{key}"] = ("angle", value * aunit)
             else:
                 out.values[f"{prefix}{key}"] = ("length", value * lunit)
