@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from gdml_inspector import cli, diff, lazy
+from gdml_inspector import cli, diff, geometry, lazy
 from gdml_inspector.api import Geometry
 from gdml_inspector.semantic import build_model
 
@@ -173,7 +173,7 @@ def test_external_files_with_the_same_name_have_a_message_each(
     found = {d.identifier: d for d in geometry.diagnostics if d.construct == "setup"}
     assert found.keys() == expected.keys()
     for name, used in expected.items():
-        assert found[name].count == 2
+        assert found[name].count == 1  # not one per placement
         assert found[name].message.startswith(f"{name} ")
         assert used in found[name].message
     report = compare(path, path)
@@ -273,8 +273,112 @@ def test_a_world_of_an_external_file_that_does_not_exist(
 ):
     write(setups, "part")
     diagnostics = Geometry.load(write_main(), backend="python").diagnostics
-    (diagnostic,) = [d for d in diagnostics if d.code == "external-file"]
+    # Not also the warning that a world is used.
+    (diagnostic,) = diagnostics
+    assert diagnostic.code == "external-file"
     assert diagnostic.message.endswith(f": {message}")
+
+
+@pytest.fixture
+def write_files(write_main):
+    """main.gdml, or another file, that places these files without a name."""
+
+    def write_files(*names, main="main.gdml"):
+        path = write_main()
+        text = path.read_text(encoding="utf-8")
+        placed = "".join(f'<physvol><file name="{n}"/></physvol>' for n in names)
+        text = re.sub("<physvol.*</physvol>", lambda _: placed, text)
+        path = path.parent / main
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    return write_files
+
+
+def test_errors_name_external_files_by_their_path(write, write_files, tmp_path):
+    write(setup("A", "x"), "a/part")
+    write(setup("A", "y"), "b/part")
+    (tmp_path / "c").mkdir()
+    names = ["a/part.gdml", "b/part.gdml", "c/part.gdml"]
+    # Folders that are not in the input directory are not shown.
+    names += ["../part.gdml", str(tmp_path.parent / "part.gdml")]
+    names += ["file:///home/private/part.gdml", "C:\\private\\part.gdml", "."]
+    diagnostics = Geometry.load(write_files(*names), backend="python").diagnostics
+    assert [(d.identifier, d.count) for d in diagnostics] == [
+        ("world/a/part.gdml", 1),
+        ("world/b/part.gdml", 1),
+        ("world/c/part.gdml", 1),
+        ("world/part.gdml", 4),
+        ("world/", 1),
+    ]
+    assert "private" not in str(diagnostics)
+    assert str(tmp_path.parent) not in str(diagnostics)
+    for diagnostic, reason in zip(
+        diagnostics,
+        ("'x'", "'y'", "missing file", "a relative file", "missing file"),
+        strict=True,
+    ):
+        assert reason in diagnostic.message
+        file = diagnostic.identifier.removeprefix("world/")
+        assert f"Cannot expand file {file!r} in" in diagnostic.message
+
+
+def test_a_linked_main_file_with_the_name_of_an_external_file(
+    write, write_files, tmp_path
+):
+    write(TEST + DEFAULT, "real/part")
+    main = write_files("part.gdml", main="real/main.gdml")
+    text = main.read_text(encoding="utf-8")
+    main.write_text(text.replace("<setup", f"{TEST}<setup"), encoding="utf-8")
+    link = tmp_path / "part.gdml"
+    try:
+        link.symlink_to(main)
+    except OSError:
+        pytest.skip("no symbolic links")
+    diagnostics = Geometry.load(link, backend="python").diagnostics
+    messages = [d.message for d in diagnostics if d.construct == "setup"]
+    assert len(messages) == 2
+    assert messages[0].startswith("part.gdml names several worlds")
+    assert "using 'world' from" in messages[0]
+    assert messages[1].startswith("part.gdml (external file) names several worlds")
+    assert "using 'one' from" in messages[1]
+
+
+def test_a_setup_with_an_empty_world_is_not_another_world(write, write_main):
+    empty = setup("Test", "")
+    for setups in (empty + DEFAULT, setup("Default", "", "one")):
+        check(write(setups), "one", None, "main.gdml")
+        write(setups, "part")
+        check(write_main(), "one", None, "part.gdml")
+    # Geant4 still counts it as a second setup.
+    path = write(setup("A", "one") + empty)
+    (diagnostic,) = Geometry.load(path, backend="python").diagnostics
+    assert diagnostic.message == (
+        "main.gdml has several setups, but none is named 'Default'; using 'one' from "
+        "setup 'A'. Geant4 finds no world in this file by default."
+    )
+
+
+@pytest.mark.parametrize("default", ["one", "nowhere"])
+def test_messages_about_many_setups_take_little_work(
+    write, write_files, monkeypatch, default
+):
+    """The names are looked at once per file, not for each setup or placement."""
+    setups = "".join(setup(f"S{i}", f"w{i}") for i in range(300))
+    write(setups + setup("Default", default), "part")
+    path = write_files(*["part.gdml"] * 20)
+    calls = 0
+    semantic_name = geometry.semantic_name
+
+    def counted(name):
+        nonlocal calls
+        calls += 1
+        return semantic_name(name)
+
+    monkeypatch.setattr(geometry, "semantic_name", counted)
+    diagnostics = Geometry.load(path, backend="python").diagnostics
+    assert "295 more" in diagnostics[0].message
+    assert calls < 1000
 
 
 def test_the_pyg4ometry_backend_reads_the_same_setup(write):

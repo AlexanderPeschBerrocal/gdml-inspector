@@ -14,6 +14,7 @@ from array import array
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 from pathlib import Path
@@ -285,6 +286,7 @@ class Setups:
 
     # Pairs of setup name and world. None if no setup names a world.
     used: tuple[str, str] | None
+    # Without those that have an empty world.
     others: tuple[tuple[str, str], ...]
     # Whether Geant4 finds this world too. It takes the setup named "Default", or
     # the only one whatever its name is. The last world of a name replaces the
@@ -303,16 +305,23 @@ class Setups:
             return cls(None, (), False)
         name = "Default" if "Default" in worlds else next(iter(worlds))
         used = (name, worlds[name])
-        others = tuple(pair for pair in dict.fromkeys(named) if pair != used)
+        others = tuple(p for p in dict.fromkeys(named) if p != used and p[1])
         return cls(used, others, name == "Default" or len(worlds) == 1)
+
+    @cached_property
+    def _shared_names(self) -> set[str]:
+        """Names of several worlds that differ only in the address."""
+        pairs = (*self.others, self.used) if self.used else ()
+        count = Counter(semantic_name(world) for world in {w for _, w in pairs})
+        return {name for name, number in count.items() if number > 1}
 
     def _plain(self, world: str, prefix: str) -> str:
         """A world for a message, without the prefix of an external file. It keeps the
         address that Geant4 appended only if another world has the same name."""
-        pairs = (*self.others, self.used) if self.used else ()
-        same = {w for _, w in pairs if semantic_name(w) == semantic_name(world)}
-        name = world.removeprefix(prefix)
-        return quoted(name if len(same) > 1 else semantic_name(name))
+        name = semantic_name(world)
+        if name in self._shared_names:
+            name = world
+        return quoted(name.removeprefix(prefix))
 
     def used_text(self, prefix: str) -> str:
         assert self.used is not None
@@ -320,9 +329,11 @@ class Setups:
         return f"{self._plain(world, prefix)} from setup {quoted(setup)}"
 
     def others_text(self, prefix: str) -> str:
-        shown = [f"{self._plain(w, prefix)} from {quoted(s)}" for s, w in self.others]
-        if len(shown) > 5:
-            shown[5:] = [f"{len(shown) - 5} more"]
+        # A file can have thousands of setups.
+        first = self.others[:5]
+        shown = [f"{self._plain(w, prefix)} from {quoted(s)}" for s, w in first]
+        if len(self.others) > 5:
+            shown.append(f"{len(self.others) - 5} more")
         return ", ".join(shown)
 
     def missing_text(self, world: str, prefix: str = "") -> str:
@@ -1916,14 +1927,14 @@ class GDMLSceneBuilder:
             )
             return
         using = f"using {setups.used_text(prefix)}"
-        others = f"Not used: {setups.others_text(prefix)}."
+        others = f" Not used: {setups.others_text(prefix)}." if setups.others else ""
         if not setups.found_by_geant4:
             self.scene.diagnose(
                 "missing-setup",
                 "warning",
                 "reference",
                 "setup",
-                f"{name} has several setups, but none is named 'Default'; {using}. "
+                f"{name} has several setups, but none is named 'Default'; {using}."
                 f"{others} Geant4 finds no world in this file by default.",
                 identifier=name,
             )
@@ -1934,7 +1945,7 @@ class GDMLSceneBuilder:
                 "reference",
                 "setup",
                 f"{name} names several worlds in <setup>; {using}, as Geant4 does by "
-                f"default. {others}",
+                f"default.{others}",
                 identifier=name,
             )
 

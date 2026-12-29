@@ -176,6 +176,8 @@ process.
   none is named `Default`, because Geant4 then finds no world by default. If the
   world does not exist, the error names its setup and the others, also with `--gltf`,
   which gave a traceback before (#198).
+- If an external file cannot be used, the error names it by its path below the input
+  directory, so files with the same name in different folders can be told apart (#198).
 - Files that include parts of themselves from other files as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
   `.gdml` files in the input directory are opened, and no hidden ones, so that an
