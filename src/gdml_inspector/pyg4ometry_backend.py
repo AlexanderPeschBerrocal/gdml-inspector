@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import traceback
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -340,11 +341,20 @@ def _checked_copy(gdml: Path) -> Iterator[Path]:
         # with "&" for entities, so the copy has no line breaks or indentation.
         element.text = " ".join((element.text or "").split()) or None
         element.tail = None
-    with tempfile.TemporaryDirectory(prefix=_COPY_PREFIX) as folder:
+    # A folder that cannot be removed must not hide the result or the error.
+    with tempfile.TemporaryDirectory(
+        prefix=_COPY_PREFIX, ignore_cleanup_errors=True
+    ) as folder:
         copy = Path(folder) / gdml.name  # the reader's errors can name it
         # ASCII, because the reader uses the encoding of the locale.
         copy.write_bytes(ET.tostring(document.root, encoding="us-ascii"))
-        yield copy
+        try:
+            yield copy
+        except Exception as exc:
+            # The reader leaves the copy open if it fails. This closes it: Windows
+            # and network file systems cannot remove the folder of an open file.
+            traceback.clear_frames(exc.__traceback__)
+            raise
 
 
 def _read_registry(gdml: Path) -> object:

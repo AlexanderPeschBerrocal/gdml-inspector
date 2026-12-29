@@ -5,10 +5,13 @@ different, additive layer to tests/test_diagnostics.py's own
 `_diagnose_fallback()` shape test, which needs no real pyg4ometry at all:
 here the real package actually meshes real GDML files."""
 
+import errno
 import json
 import math
+import os
 import sys
 import tempfile
+import weakref
 from pathlib import Path
 
 import pytest
@@ -161,6 +164,47 @@ def test_a_reader_error_does_not_name_the_temporary_file(
     monkeypatch.setattr(pyg4ometry.gdml, "Reader", broken_reader)
     (warning,) = pyg4ometry_builder(path).build()["meta"]["warnings"]
     assert f"(RuntimeError: cannot load {path.name})" in warning
+
+
+TWO_SOLIDS_WITH_ONE_NAME = '<box name="s" x="5" y="5" z="5"/>' * 2
+
+
+def test_the_copy_is_closed_before_it_is_removed(single_volume, monkeypatch):
+    """The reader leaves it open if it fails, and then a network file system or
+    Windows cannot remove the folder."""
+    files, closed = [], []
+
+    def recording_open(*args, **kwargs):
+        file = open(*args, **kwargs)
+        files.append(weakref.ref(file))
+        return file
+
+    class Folder(tempfile.TemporaryDirectory):
+        def cleanup(self):
+            closed.extend(ref() is None or ref().closed for ref in files)
+            super().cleanup()
+
+    module = sys.modules["pyg4ometry.gdml.Reader"]
+    monkeypatch.setattr(module, "open", recording_open, raising=False)
+    monkeypatch.setattr(tempfile, "TemporaryDirectory", Folder)
+    builder = pyg4ometry_builder(single_volume(TWO_SOLIDS_WITH_ONE_NAME))
+    builder.parse()
+    assert closed == [True]
+
+
+def test_a_folder_that_stays_does_not_hide_the_reader_error(single_volume, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise OSError(errno.ENOTEMPTY, "Directory not empty")
+
+    builder = pyg4ometry_builder(single_volume(TWO_SOLIDS_WITH_ONE_NAME))
+    monkeypatch.setattr(os, "rmdir", refuse)
+    (message,) = [
+        d["message"]
+        for d in builder.build()["meta"]["diagnostics"]
+        if d["code"] == "pyg4ometry-fallback"
+    ]
+    assert "IdenticalNameError" in message
+    assert "Directory not empty" not in message
 
 
 def test_the_copy_keeps_names_and_expressions(write_gdml):
