@@ -218,6 +218,9 @@ process.
 - Rotating or panning no longer changes the selection in the standalone viewer and
   in comparisons. In the lazy viewer this still happened when a drag ended where it
   began (#199).
+- Panning moves the picture with the pointer in every view direction and window size.
+  Before, it was reversed in some axis views, and vertical drags did nothing or moved
+  the picture sideways in the XZ and YZ views (#201).
 
 ## [2026.12.0] - 2026-12-23
 
