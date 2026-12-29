@@ -71,6 +71,7 @@ def write(tmp_path):
     1, 2 and 3 mm."""
 
     def write(setups, name="main"):
+        (tmp_path / name).parent.mkdir(exist_ok=True)
         solids = "".join(
             f'<box name="{world}_box" x="{size}" y="{size}" z="{size}"/>'
             for size, world in enumerate(("one", "two", "last"), 1)
@@ -144,6 +145,72 @@ def test_the_messages_name_the_used_setup_and_the_others(write, write_main):
     )
 
 
+def test_external_files_with_the_same_name_have_a_message_each(
+    write, write_main, tmp_path
+):
+    write(DEFAULT, "part")
+    write(TEST + DEFAULT, "a/part")
+    write(DEFAULT + setup("Default", "two"), "b/part")
+    write("", "c/part")
+    write("", "d/part")
+    files = "".join(
+        f'<physvol name="{folder}{i}"><file name="{folder}/part.gdml"/></physvol>'
+        for folder in "abcd"
+        for i in range(2)
+    )
+    path = write_main()
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("</volume>", f"{files}</volume>"), "utf-8")
+    several = {
+        "a/part.gdml": "using 'one' from setup 'Default'",
+        "b/part.gdml": "using 'two' from setup 'Default'",
+    }
+    missing = {
+        f"{folder}/part.gdml": "using the last volume, 'last'" for folder in "cd"
+    }
+    expected = several | missing
+    geometry = Geometry.load(path, backend="python")
+    found = {d.identifier: d for d in geometry.diagnostics if d.construct == "setup"}
+    assert found.keys() == expected.keys()
+    for name, used in expected.items():
+        assert found[name].count == 2
+        assert found[name].message.startswith(f"{name} ")
+        assert used in found[name].message
+    report = compare(path, path)
+    for source in "AB":
+        texts = [f"Source {source}: {d.message}" for d in found.values()]
+        assert set(texts) <= set(report["limitations"])
+        reasons = {t for t in report["incompleteReasons"] if t in texts}
+        assert reasons == {t for t in texts if "has no <setup>" in t}
+    # --redact-paths keeps these names, which are never absolute paths.
+    page, saved = tmp_path / "v.html", tmp_path / "report.json"
+    args = [str(path), *BUILD, "--out", str(page), "--redact-paths"]
+    assert cli.main([*args, "--report", str(saved)]) == 0
+    diagnostics = json.loads(saved.read_text())
+    names = {d["identifier"] for d in diagnostics if d["construct"] == "setup"}
+    assert names == set(expected)
+    assert str(tmp_path) not in page.read_text(encoding="utf-8")
+
+
+def test_worlds_that_differ_only_in_the_address_are_named_in_full(write, write_main):
+    """The address is left out otherwise."""
+    setups = (
+        setup("T", "W0x7f01") + setup("U", "two0x7f03") + setup("Default", "W0x7f02")
+    )
+    volumes = {"one": "W0x7f01", "two": "two0x7f03", "last": "W0x7f02"}
+    for name, external in (("main", False), ("part", True)):
+        path = write(setups, name)
+        text = path.read_text(encoding="utf-8")
+        for old, new in volumes.items():
+            text = text.replace(f'volume name="{old}"', f'volume name="{new}"')
+        path.write_text(text, encoding="utf-8")
+        if external:
+            path = write_main()
+        (diagnostic,) = Geometry.load(path, backend="python").diagnostics
+        assert "using 'W0x7f02' from setup 'Default'" in diagnostic.message
+        assert "Not used: 'W0x7f01' from 'T', 'two' from 'U'." in diagnostic.message
+
+
 # --- Exports ---
 
 
@@ -171,16 +238,43 @@ def test_every_export_uses_the_default_setup(write, tmp_path, capsys, mode):
     assert "using 'one' from setup 'Default'" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("mode", [[], ["--lazy"], ["--gltf"]])
-def test_a_default_world_that_does_not_exist_stops_the_export(
-    write, tmp_path, capsys, mode
+OTHERS = "; other worlds in <setup>: 'two' from 'Test'"
+MISSING = {
+    "unknown": (
+        TEST + setup("Default", "nowhere"),
+        f"World volume 'nowhere' of setup 'Default' was not found{OTHERS}",
+    ),
+    "empty": (
+        TEST + setup("Default", ""),
+        f"Setup 'Default' does not say which volume is the world{OTHERS}",
+    ),
+    "only": (setup("A", "zzz"), "World volume 'zzz' of setup 'A' was not found"),
+}
+
+
+@pytest.mark.parametrize("setups, message", MISSING.values(), ids=MISSING)
+@pytest.mark.parametrize("mode", ["", "--lazy", "--gltf", "--validate-only", "--diff"])
+def test_a_world_that_does_not_exist_stops_every_mode(
+    write, tmp_path, capsys, mode, setups, message
 ):
     """As in Geant4. The other setup is not taken instead."""
-    path = write(TEST + setup("Default", "nowhere"))
-    out = tmp_path / ("v.glb" if mode == ["--gltf"] else "v.html")
-    assert cli.main([*mode, str(path), *BUILD, "--out", str(out)]) != 0
-    assert "World volume 'nowhere' was not found" in capsys.readouterr().err
+    path = str(write(setups))
+    out = tmp_path / ("v.glb" if mode == "--gltf" else "v.html")
+    args = [mode] if mode else []
+    args += [path, path] if mode == "--diff" else [path, *BUILD, "--out", str(out)]
+    assert cli.main(args) == (2 if mode == "--diff" else 1)
+    assert capsys.readouterr().err.strip() == f"gdml-inspector: {message}."
     assert not out.exists()
+
+
+@pytest.mark.parametrize("setups, message", MISSING.values(), ids=MISSING)
+def test_a_world_of_an_external_file_that_does_not_exist(
+    write, write_main, setups, message
+):
+    write(setups, "part")
+    diagnostics = Geometry.load(write_main(), backend="python").diagnostics
+    (diagnostic,) = [d for d in diagnostics if d.code == "external-file"]
+    assert diagnostic.message.endswith(f": {message}")
 
 
 def test_the_pyg4ometry_backend_reads_the_same_setup(write):

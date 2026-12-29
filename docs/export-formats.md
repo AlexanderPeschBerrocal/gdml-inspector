@@ -77,9 +77,10 @@ whole; index streaming and prefetching are not implemented.
 Standalone/lazy provenance records tool/backend names and versions, input name
 and sha256, resolved build settings and units (mm/rad). By default source paths
 are included. `--redact-paths` removes the absolute source path while retaining
-name/digest; volume/material/placement names are not redacted. glTF files never
-contain a source path; `--gltf` accepts the option without effect. `--diff` reports
-always name both source paths.
+name/digest; volume/material/placement names are not redacted. Messages about the
+`<setup>` of an external file name it by its path below the input directory. glTF
+files never contain a source path; `--gltf` accepts the option without effect.
+`--diff` reports always name both source paths.
 
 Diagnostics quote only the first 80 characters of a longer value from the GDML file.
 

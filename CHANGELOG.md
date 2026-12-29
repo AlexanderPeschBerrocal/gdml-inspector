@@ -113,7 +113,7 @@ process.
   the setup named `Default` is used and no longer the first one. If the world of
   `Default` does not exist, the export fails. Export such files again:
   `--reuse-assets` keeps the old world. Such files can also give a new warning, which
-  fails `--strict --fail-on warning` (#198).
+  fails `--strict` with `--fail-on warning` or `--fail-on reference` (#198).
 
 ### Command line
 
@@ -173,8 +173,9 @@ process.
 - With several `<setup>` elements, the world is that of the setup named `Default`, as
   in Geant4, also in external files and comparisons. It was that of the first one. A
   warning names the setup that is used and the others if their worlds differ, or if
-  none is named `Default`, because Geant4 then finds no world by default. `--gltf`
-  now stops with a message if the world does not exist, like the other modes (#198).
+  none is named `Default`, because Geant4 then finds no world by default. If the
+  world does not exist, the error names its setup and the others, also with `--gltf`,
+  which gave a traceback before (#198).
 - Files that include parts of themselves from other files as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
   `.gdml` files in the input directory are opened, and no hidden ones, so that an

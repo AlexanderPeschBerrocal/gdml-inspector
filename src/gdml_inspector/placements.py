@@ -443,7 +443,9 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         visit(nested, file_prefix, (*stack, path))
                     file_prefix, nested = loaded[path]
                     if not file.get("volname"):
-                        builder.diagnose_setups(path.name, nested, file_prefix)
+                        # Files in different folders can have the same name.
+                        label = path.relative_to(root.parent).as_posix()
+                        builder.diagnose_setups(label, nested, file_prefix)
                     target = names.volume(
                         nested,
                         file_prefix,
@@ -455,7 +457,11 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         target not in builder.volumes
                         and target not in builder.assemblies
                     ):
-                        raise ValueError(f"unknown volume {target}")
+                        raise ValueError(
+                            f"unknown volume {target}"
+                            if file.get("volname")
+                            else nested.setups.missing_text(nested.world, file_prefix)
+                        )
                 except (
                     ValueError,
                     RuntimeError,

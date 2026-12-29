@@ -306,6 +306,39 @@ class Setups:
         others = tuple(pair for pair in dict.fromkeys(named) if pair != used)
         return cls(used, others, name == "Default" or len(worlds) == 1)
 
+    def _plain(self, world: str, prefix: str) -> str:
+        """A world for a message, without the prefix of an external file. It keeps the
+        address that Geant4 appended only if another world has the same name."""
+        pairs = (*self.others, self.used) if self.used else ()
+        same = {w for _, w in pairs if semantic_name(w) == semantic_name(world)}
+        name = world.removeprefix(prefix)
+        return quoted(name if len(same) > 1 else semantic_name(name))
+
+    def used_text(self, prefix: str) -> str:
+        assert self.used is not None
+        setup, world = self.used
+        return f"{self._plain(world, prefix)} from setup {quoted(setup)}"
+
+    def others_text(self, prefix: str) -> str:
+        shown = [f"{self._plain(w, prefix)} from {quoted(s)}" for s, w in self.others]
+        if len(shown) > 5:
+            shown[5:] = [f"{len(shown) - 5} more"]
+        return ", ".join(shown)
+
+    def missing_text(self, world: str, prefix: str = "") -> str:
+        """Why there is no world, if no volume has the name of the one used."""
+        if self.used is None:
+            return f"World volume {quoted(world.removeprefix(prefix))} was not found"
+        setup, world = self.used
+        name = world.removeprefix(prefix)
+        if name:
+            text = f"World volume {quoted(name)} of setup {quoted(setup)} was not found"
+        else:
+            text = f"Setup {quoted(setup)} does not say which volume is the world"
+        if self.others:
+            text += f"; other worlds in <setup>: {self.others_text(prefix)}"
+        return text
+
 
 def f(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
     try:
@@ -1857,34 +1890,33 @@ class GDMLSceneBuilder:
         if self.on_parsed is not None:
             self.on_parsed()
 
+    def world_volume(self) -> VolumeDef:
+        world = self.volumes.get(self.world)
+        if world is None:
+            raise ValueError(f"{self.setups.missing_text(self.world)}.")
+        return world
+
     def diagnose_setups(
         self, name: str, document: GDMLSceneBuilder, prefix: str = ""
     ) -> None:
         """Report a file, this one or an external one, in which Geant4 finds no
-        world or that names several."""
-
-        def plain(world: str) -> str:
-            return quoted(semantic_name(world.removeprefix(prefix)))
-
+        world or that names several. The name must not be that of another file."""
         setups = document.setups
         if setups.used is None:
+            world = quoted(semantic_name(document.world.removeprefix(prefix)))
             self.scene.diagnose(
                 "missing-setup",
                 "warning",
                 "reference",
                 "setup",
                 f"{name} has no <setup> that names the world volume; using the last "
-                f"volume, {plain(document.world)}. Geant4 finds no world in "
+                f"volume, {world}. Geant4 finds no world in "
                 "this file.",
                 identifier=name,
             )
             return
-        setup, world = setups.used
-        using = f"using {plain(world)} from setup {quoted(setup)}"
-        shown = [f"{plain(w)} from {quoted(s)}" for s, w in setups.others[:5]]
-        if len(setups.others) > 5:
-            shown.append(f"{len(setups.others) - 5} more")
-        others = f"Not used: {', '.join(shown)}."
+        using = f"using {setups.used_text(prefix)}"
+        others = f"Not used: {setups.others_text(prefix)}."
         if not setups.found_by_geant4:
             self.scene.diagnose(
                 "missing-setup",
@@ -1895,7 +1927,7 @@ class GDMLSceneBuilder:
                 f"{others} Geant4 finds no world in this file by default.",
                 identifier=name,
             )
-        elif any(other != world for _, other in setups.others):
+        elif any(world != setups.used[1] for _, world in setups.others):
             self.scene.diagnose(
                 "several-worlds",
                 "warning",
@@ -2734,10 +2766,7 @@ class GDMLSceneBuilder:
 
     def build(self) -> SceneDict:
         self.parse()
-        world = self.volumes.get(self.world)
-        if world is None:
-            raise ValueError(f"World volume {self.world!r} was not found.")
-        self.traverse(world, identity(), self.world)
+        self.traverse(self.world_volume(), identity(), self.world)
         if self.scene.bbox_min[0] == float("inf"):
             self.scene.bbox_min = [-1, -1, -1]
             self.scene.bbox_max = [1, 1, 1]
