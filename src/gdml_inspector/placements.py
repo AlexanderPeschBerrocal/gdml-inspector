@@ -442,10 +442,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         builder.dependencies.update(nested.dependencies)
                         visit(nested, file_prefix, (*stack, path))
                     file_prefix, nested = loaded[path]
-                    if not nested.has_setup and not file.get("volname"):
-                        builder.diagnose_missing_setup(
-                            path.name, nested.world.removeprefix(file_prefix)
-                        )
+                    if not file.get("volname"):
+                        builder.diagnose_setups(path.name, nested, file_prefix)
                     target = names.volume(
                         nested,
                         file_prefix,

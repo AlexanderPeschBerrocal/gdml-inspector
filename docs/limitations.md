@@ -31,6 +31,7 @@ raise rather than silently using identity transforms.
 | `scale` of a placement | Reflections (components of 1 and -1). Other values give an `invalid-scale` error; see [below](#placement-scales) |
 | Undefined material | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
 | No `<setup>` with a world | Warning; the last volume is used as the world. Geant4 finds no world in such a file. An external file only needs one if it is placed without `volname` |
+| Several `<setup>` elements | The one named `Default` is used, as in Geant4, or the only one that names a world. If they name different worlds, a `several-worlds` warning names the one used and the others. If several names are given and none is `Default`, Geant4 finds no world by default: a `missing-setup` warning, and the first is used. The last world of a repeated name counts. The same holds for external files without `volname` |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
 
 Geometry lengths normalize to mm. Unitless angles default to radians. Physical

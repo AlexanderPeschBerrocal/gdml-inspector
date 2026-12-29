@@ -403,8 +403,8 @@ reasons in `incompleteReasons` and at the end of the text summary, when
 - something had to be guessed or left out in either file, even if it is the same in
   both: an external file that cannot be read, an unknown unit, an expression that
   cannot be evaluated, a loop that cannot run, a missing volume, an undefined
-  material, no world in `<setup>`, or a scale whose effect in
-  Geant4 is [not certain](limitations.md#geometry-comparison). Most of these also
+  material, no world in `<setup>` or several setups without one named `Default`,
+  or a scale whose effect in Geant4 is [not certain](limitations.md#geometry-comparison). Most of these also
   count in definitions that no placed volume uses. Of an unused material, solid or
   volume, the comparison does not check the values that only it reads: densities and
   other quantities, components and property tables, twist angles, the names of placed
@@ -413,7 +413,9 @@ reasons in `incompleteReasons` and at the end of the text summary, when
   file and not to a placement, so they are not counted as a change.
 
 A solid that Geant4 cannot load, a name defined twice and a loop that never runs do
-not matter here, because their content is compared as Geant4 reads it.
+not matter here, because their content is compared as Geant4 reads it. Of a file with
+several worlds in `<setup>`, only the one that Geant4 uses by default is compared, and
+the limitations of the report name the others.
 
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
 (rad, default: the length tolerance) for angles, normalized orientation entries

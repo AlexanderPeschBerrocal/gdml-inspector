@@ -44,6 +44,7 @@ HARMLESS_DIAGNOSTICS = {
     "invalid-solid": "all parameters are compared, whether Geant4 accepts them or not",
     # Reported with the placements concerned, so not for unused definitions.
     "missing-solid-reference": "the placements of the solid are uncomparable",
+    "several-worlds": "the world that Geant4 uses by default is compared",
     "unsupported-daughter": "the placements of the mother are uncomparable",
 }
 
@@ -498,9 +499,15 @@ def build_report(
             affects = diagnostic["code"] not in HARMLESS_DIAGNOSTICS
             if affects:
                 reasons.append(message)
-            if affects or (
-                diagnostic["severity"] == "error"
-                and diagnostic["category"] in {"reference", "numeric"}
+            # The other worlds are left out, like all volumes that are not placed.
+            several = diagnostic["code"] == "several-worlds"
+            if (
+                affects
+                or several
+                or (
+                    diagnostic["severity"] == "error"
+                    and diagnostic["category"] in {"reference", "numeric"}
+                )
             ):
                 limitations.append(message)
 

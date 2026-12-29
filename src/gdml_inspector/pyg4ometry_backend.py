@@ -17,9 +17,11 @@ from . import xmlfile
 from .geometry import (
     BOOLEAN_SOLIDS,
     GDMLSceneBuilder,
+    Setups,
     Triangle,
     Vec3,
     add_tri,
+    children,
     has_volume,
     shorten,
     tag_name,
@@ -342,6 +344,13 @@ def _checked_copy(gdml: Path) -> Iterator[Path]:
         # with "&" for entities, so the copy has no line breaks or indentation.
         element.text = " ".join((element.text or "").split()) or None
         element.tail = None
+    # The reader takes the first setup and its first world, whatever their names are.
+    used = Setups.read(document.root).used
+    if used is not None:
+        for setup in children(document.root, "setup"):
+            document.root.remove(setup)
+        setup = ET.SubElement(document.root, "setup", name=used[0], version="1.0")
+        ET.SubElement(setup, "world", ref=used[1])
     # A folder that cannot be removed must not hide the result or the error.
     with tempfile.TemporaryDirectory(
         prefix=_COPY_PREFIX, ignore_cleanup_errors=True

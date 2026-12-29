@@ -279,6 +279,34 @@ def children(el: ET.Element, name: str) -> list[ET.Element]:
     return [item for item in list(el) if tag_name(item) == name]
 
 
+@dataclass(frozen=True)
+class Setups:
+    """The worlds named in the <setup> elements of a file, and which one is used."""
+
+    # Pairs of setup name and world. None if no setup names a world.
+    used: tuple[str, str] | None
+    others: tuple[tuple[str, str], ...]
+    # Whether Geant4 finds this world too. It takes the setup named "Default", or
+    # the only one whatever its name is. The last world of a name replaces the
+    # others, and setups without a world do not count.
+    found_by_geant4: bool
+
+    @classmethod
+    def read(cls, root: ET.Element) -> Setups:
+        named = [
+            (setup.get("name", ""), world.get("ref", ""))
+            for setup in children(root, "setup")
+            for world in children(setup, "world")
+        ]
+        worlds = dict(named)
+        if not worlds:
+            return cls(None, (), False)
+        name = "Default" if "Default" in worlds else next(iter(worlds))
+        used = (name, worlds[name])
+        others = tuple(pair for pair in dict.fromkeys(named) if pair != used)
+        return cls(used, others, name == "Default" or len(worlds) == 1)
+
+
 def f(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
     try:
         return float(attrs.get(key, default))
@@ -1693,7 +1721,7 @@ class GDMLSceneBuilder:
         self.rejected_solids: dict[str, str] = {}
         self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
-        self.has_setup = False  # whether <setup> names the world
+        self.setups = Setups(None, (), False)
         self.world_only = False
         self.mesh_cache: dict[str, tuple[list[Triangle], str]] = {}
         # "exact", "approximated" or "none" for every solid meshed so far; a
@@ -1822,25 +1850,61 @@ class GDMLSceneBuilder:
 
     def parse(self) -> None:
         self._parse_local()
-        if not self.has_setup:
-            self.diagnose_missing_setup(self.gdml.name, self.world)
+        self.diagnose_setups(self.gdml.name, self)
         placements.resolve_files(self)
         placements.expand(self)
         self._inventory_cache = None
         if self.on_parsed is not None:
             self.on_parsed()
 
-    def diagnose_missing_setup(self, name: str, world: str) -> None:
-        self.scene.diagnose(
-            "missing-setup",
-            "warning",
-            "reference",
-            "setup",
-            f"{name} has no <setup> that names the world volume; using the last "
-            f"volume, {semantic_name(world)!r}. Geant4 finds no world in "
-            "this file.",
-            identifier=name,
-        )
+    def diagnose_setups(
+        self, name: str, document: GDMLSceneBuilder, prefix: str = ""
+    ) -> None:
+        """Report a file, this one or an external one, in which Geant4 finds no
+        world or that names several."""
+
+        def plain(world: str) -> str:
+            return quoted(semantic_name(world.removeprefix(prefix)))
+
+        setups = document.setups
+        if setups.used is None:
+            self.scene.diagnose(
+                "missing-setup",
+                "warning",
+                "reference",
+                "setup",
+                f"{name} has no <setup> that names the world volume; using the last "
+                f"volume, {plain(document.world)}. Geant4 finds no world in "
+                "this file.",
+                identifier=name,
+            )
+            return
+        setup, world = setups.used
+        using = f"using {plain(world)} from setup {quoted(setup)}"
+        shown = [f"{plain(w)} from {quoted(s)}" for s, w in setups.others[:5]]
+        if len(setups.others) > 5:
+            shown.append(f"{len(setups.others) - 5} more")
+        others = f"Not used: {', '.join(shown)}."
+        if not setups.found_by_geant4:
+            self.scene.diagnose(
+                "missing-setup",
+                "warning",
+                "reference",
+                "setup",
+                f"{name} has several setups, but none is named 'Default'; {using}. "
+                f"{others} Geant4 finds no world in this file by default.",
+                identifier=name,
+            )
+        elif any(other != world for _, other in setups.others):
+            self.scene.diagnose(
+                "several-worlds",
+                "warning",
+                "reference",
+                "setup",
+                f"{name} names several worlds in <setup>; {using}, as Geant4 does by "
+                f"default. {others}",
+                identifier=name,
+            )
 
     def check_material(self, volume: ET.Element, known: set[str]) -> None:
         """Report a volume's material if none of the files read so far defines it."""
@@ -2093,12 +2157,10 @@ class GDMLSceneBuilder:
                 element=el,
                 seq=seq,
             )
-        setup = child(self.root, "setup")
-        world = child(setup, "world") if setup is not None else None
-        self.has_setup = world is not None
+        self.setups = Setups.read(self.root)
         self.world = (
-            world.attrib.get("ref", "")
-            if world is not None
+            self.setups.used[1]
+            if self.setups.used is not None
             else next(reversed(self.volumes))
         )
 

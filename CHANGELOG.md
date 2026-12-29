@@ -109,6 +109,11 @@ process.
   of -2. The exit code does not show this: a script that takes 0 as
   "equal" must also check `complete`. The new field `incompleteReasons` says why
   (#195).
+- A file with several `<setup>` elements can show another world than before, because
+  the setup named `Default` is used and no longer the first one. If the world of
+  `Default` does not exist, the export fails. Export such files again:
+  `--reuse-assets` keeps the old world. Such files can also give a new warning, which
+  fails `--strict --fail-on warning` (#198).
 
 ### Command line
 
@@ -165,6 +170,11 @@ process.
 - A volume with an undefined material and a file without a world in `<setup>` give
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
+- With several `<setup>` elements, the world is that of the setup named `Default`, as
+  in Geant4, also in external files and comparisons. It was that of the first one. A
+  warning names the setup that is used and the others if their worlds differ, or if
+  none is named `Default`, because Geant4 then finds no world by default. `--gltf`
+  now stops with a message if the world does not exist, like the other modes (#198).
 - Files that include parts of themselves from other files as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
   `.gdml` files in the input directory are opened, and no hidden ones, so that an
