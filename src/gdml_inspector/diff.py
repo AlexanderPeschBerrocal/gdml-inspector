@@ -29,11 +29,24 @@ from .semantic import (
     Placement,
     SemanticModel,
     build_model,
+    compare_auxiliary,
     compare_values,
 )
 
 DEFAULT_TOLERANCE = 1e-6
 DEFAULT_RELATIVE_TOLERANCE = 1e-9
+
+# Diagnostics that do not make a comparison incomplete. Any other one does, because it
+# means that something was guessed or left out, in one file or in both alike.
+HARMLESS_DIAGNOSTICS = {
+    "duplicate-definition": "the definition that Geant4 uses is compared",
+    "empty-loop": "Geant4 does not run the loop either",
+    "ignored-unit": "Geant4 reads zplanes in the solid's length unit",
+    "invalid-solid": "all parameters are compared, whether Geant4 accepts them or not",
+    # Reported with the placements concerned, so not for unused definitions.
+    "missing-solid-reference": "the placements of the solid are uncomparable",
+    "unsupported-daughter": "the placements of the mother are uncomparable",
+}
 
 
 class AmbiguousDict(TypedDict):
@@ -262,17 +275,21 @@ class _Comparator:
             changes["solidStructure"] = structure
         return changes, issues
 
-    def material(self, ref_a: str, ref_b: str) -> tuple[dict[str, object], list[str]]:
-        key = (ref_a, ref_b)
+    def material(
+        self, obj_a: Placement, obj_b: Placement
+    ) -> tuple[dict[str, object], list[str]]:
+        key = (obj_a.materialKey, obj_b.materialKey)
         if key not in self._materials:
-            self._materials[key] = self._compare_materials(ref_a, ref_b)
+            self._materials[key] = self._compare_materials(obj_a, obj_b)
         return self._materials[key]
 
     def _compare_materials(
-        self, ref_a: str, ref_b: str
+        self, obj_a: Placement, obj_b: Placement
     ) -> tuple[dict[str, object], list[str]]:
-        name_a, name_b = base.semantic_name(ref_a), base.semantic_name(ref_b)
-        desc_a, desc_b = self.a.materials.get(ref_a), self.b.materials.get(ref_b)
+        name_a = base.semantic_name(obj_a.material)
+        name_b = base.semantic_name(obj_b.material)
+        desc_a = self.a.materials.get(obj_a.materialKey)
+        desc_b = self.b.materials.get(obj_b.materialKey)
         renamed = {"from": name_a, "to": name_b}
         if desc_a is None or desc_b is None:
             # A material not defined in the file, such as a Geant4 NIST
@@ -298,7 +315,7 @@ class _Comparator:
         changes: dict[str, object] = {}
         issues: list[str] = []
         for part, part_issues in (
-            self.material(obj_a.material, obj_b.material),
+            self.material(obj_a, obj_b),
             self.solid(obj_a.solid, obj_b.solid),
         ):
             changes.update(part)
@@ -312,6 +329,16 @@ class _Comparator:
             if unexpanded:
                 changes["unexpandedDaughters"] = unexpanded
             issues.extend(sorted(set(unexpanded_a.issues) | set(unexpanded_b.issues)))
+
+        if obj_a.copynumber != obj_b.copynumber:
+            changes["copynumber"] = {"from": obj_a.copynumber, "to": obj_b.copynumber}
+        for label, number in ("A", obj_a.copynumber), ("B", obj_b.copynumber):
+            if isinstance(number, str):
+                issues.append(
+                    f"{label}: copynumber={base.quoted(number)} is not an integer"
+                )
+        if obj_a.auxiliary != obj_b.auxiliary:
+            changes["auxiliary"] = compare_auxiliary(obj_a.auxiliary, obj_b.auxiliary)
 
         if obj_a.matrix == obj_b.matrix:
             return changes, issues
@@ -344,6 +371,19 @@ def _summary_item(obj: Placement) -> dict[str, object]:
         "material": obj.material,
         "solidType": obj.solidType,
     }
+
+
+def _scale_texts(label: str, scales: list[base.DiagnosticDict]) -> list[str]:
+    """One text for all of them: a file can have thousands."""
+    if not scales:
+        return []
+    count = sum(diagnostic["count"] for diagnostic in scales)
+    text = scales[0]["message"]
+    if count > 1:
+        text = (
+            f"{count} placements have a scale other than 1 and -1, for example: {text}"
+        )
+    return [f"Source {label}: {text}"]
 
 
 def build_report(
@@ -384,7 +424,24 @@ def build_report(
         else:
             unchanged += 1
 
+    reasons: list[str] = []
+    if ambiguous:
+        reasons.append(f"{len(ambiguous)} ambiguous group(s) were not paired")
+    partial = len(uncomparable) + sum("incomplete" in entry for entry in changed)
+    if partial:
+        reasons.append(
+            f"{partial} placement(s) could not be fully compared, see their entries"
+        )
     limitations: list[str] = []
+    userinfo = compare_auxiliary(model_a.userinfo, model_b.userinfo)
+    if userinfo:
+        # Regions and cuts, for example: a real difference, but not one of a placement.
+        text = (
+            "The auxiliary entries in <userinfo> differ, which is not counted as a "
+            f"change of any placement: {base.shorten(', '.join(userinfo), 200)}"
+        )
+        reasons.append(text)
+        limitations.append(text)
     coverage: dict[str, object] = {"matched": len(matched)}
     for label, model, objects in (("A", model_a, objects_a), ("B", model_b, objects_b)):
         incomplete = sorted(ref for ref, d in model.solids.items() if not d.complete)
@@ -414,8 +471,9 @@ def build_report(
             )
         if incomplete_materials:
             limitations.append(
-                f"Source {label}: {len(incomplete_materials)} material(s) refer to "
-                "components not defined in the file."
+                f"Source {label}: {len(incomplete_materials)} material(s) could "
+                f"not be fully described (e.g. {incomplete_materials[0]!r}); see "
+                "uncomparable entries."
             )
         if model.external_materials:
             limitations.append(
@@ -427,14 +485,26 @@ def build_report(
                 f"Source {label}: {count} {tag} construct(s) are not expanded; "
                 "only their declared parameters were compared."
             )
+        scales = [d for d in model.diagnostics if d["code"] == "invalid-scale"]
+        uncertain = [d for d in scales if d["identifier"] in model.uncertain_scales]
+        # Geant4 never resizes a volume, so a positive scale of one has no effect.
+        harmless = [d for d in scales if d not in uncertain]
+        reasons.extend(_scale_texts(label, uncertain))
+        limitations.extend(_scale_texts(label, uncertain))
+        limitations.extend(_scale_texts(label, harmless))
         for diagnostic in model.diagnostics:
-            if diagnostic["severity"] == "error" and diagnostic["category"] in {
-                "reference",
-                "numeric",
-            }:
-                limitations.append(f"Source {label}: {diagnostic['message']}")
+            if diagnostic["code"] == "invalid-scale":
+                continue
+            message = f"Source {label}: {diagnostic['message']}"
+            affects = diagnostic["code"] not in HARMLESS_DIAGNOSTICS
+            if affects:
+                reasons.append(message)
+            if affects or (
+                diagnostic["severity"] == "error"
+                and diagnostic["category"] in {"reference", "numeric"}
+            ):
+                limitations.append(message)
 
-    complete = not uncomparable and not any("incomplete" in entry for entry in changed)
     return {
         "schema": 2,
         "sourceA": str(model_a.source),
@@ -451,7 +521,8 @@ def build_report(
             "density": "g/cm3",
             "molarMass": "g/mole",
         },
-        "complete": complete and not ambiguous,
+        "complete": not reasons,
+        "incompleteReasons": reasons,
         "summary": {
             "added": len(added),
             "removed": len(removed),
@@ -523,19 +594,32 @@ def print_summary(report: dict[str, object]) -> None:
         cast(list, report["uncomparable"]),
         lambda o: f"{cast(dict, o)['semanticPath']}: {cast(dict, o)['reasons'][0]}",
     )
-    _print_bucket("Limitations", cast(list, report["limitations"]), lambda item: item)
-    differences = s["added"] or s["removed"] or s["changed"] or s["ambiguous"]
-    if not differences:
-        print("No differences in the compared fields.")
+    reasons = cast(list, report["incompleteReasons"])
+    _print_bucket(
+        "Limitations",
+        [text for text in cast(list, report["limitations"]) if text not in reasons],
+        lambda item: item,
+    )
     if not report["complete"]:
-        reasons = []
-        if s["ambiguous"]:
-            reasons.append(f"{s['ambiguous']} ambiguous group(s) were not paired")
-        if s["uncomparable"] or any(
-            "incomplete" in cast(dict, o) for o in cast(list, report["changed"])
-        ):
-            reasons.append("some fields could not be compared")
-        print(f"Comparison incomplete: {'; '.join(reasons)} (see the report).")
+        print_incomplete(report)
+    elif not (s["added"] or s["removed"] or s["changed"]):
+        print("No differences in the compared fields.")
+
+
+def print_incomplete(report: dict[str, object]) -> None:
+    """Say that the result is no proof, and why."""
+    s = cast(dict, report["summary"])
+    if s["added"] or s["removed"] or s["changed"] or s["ambiguous"]:
+        meaning = "there may be more differences than those listed"
+    else:
+        meaning = (
+            "no differences were found, but this does not show that the files are equal"
+        )
+    _print_bucket(
+        f"COMPARISON INCOMPLETE: {meaning}. Reasons",
+        cast(list, report["incompleteReasons"]),
+        lambda item: item,
+    )
 
 
 def add_tolerance_options(parser: argparse.ArgumentParser) -> None:

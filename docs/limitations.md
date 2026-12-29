@@ -276,15 +276,31 @@ containers are all included and no budget applies. Remaining limits:
   are compared by their declared parameters as written (numbers evaluated, units
   kept as text), and the placements they would create are not. Affected pairs are
   uncomparable unless a parameter changed.
-- Materials not defined in the file are compared by name only. A material
-  defined in one file and external in the other is uncomparable.
+- Geant4's own materials (`G4_...`) and elements are compared by name only, and so are
+  undefined ones, which make the comparison incomplete. A material defined in one file and not
+  in the other is uncomparable.
+- Geant4 uses the first material, element or isotope of a name that it reads, for the
+  main file and all its external files. Its own material or element of that name, such
+  as `G4_Si` or `Si`, is the first one if it was needed before the file defines one.
+  The comparison follows this reading order. It describes a material by the definition
+  in its own file. Where the first one differs, it is compared too, as
+  `firstDefinition`. Something that is only defined after its use cannot be loaded and
+  makes the comparison incomplete.
+- Whether Geant4's own element is the first one is not reported if the definition in
+  the file has the usual `Z` and, within 1 %, the usual molar mass.
+- Copy numbers in an `assembly`, and of an assembly, are not compared: Geant4 ignores
+  them and numbers the volumes of an assembly by their order.
+- Optical surfaces (`opticalsurface`, `skinsurface`, `bordersurface`) are not
+  compared, and the report does not mention them.
 - Solid attributes are classified by name as lengths, angles or dimensionless
   numbers. An attribute of a solid type the classifier does not know is treated
   as a length; this only matters when the two files use different units.
 - Angle values are compared as numbers: `startphi="0"` and `startphi="360"` with
   `aunit="deg"` differ even when they describe the same solid.
 - Placement scales are compared [as they are drawn](#placement-scales): a scale of 2
-  equals no scale, and is listed under the limitations of the report.
+  equals no scale, and is listed under the limitations of the report. The comparison
+  is incomplete if the effect in Geant4 is not certain: for a negative scale other than
+  -1, a scale of 0, and any scale of an assembly other than 1 and -1.
 - Orientation compares normalized columns of the world transform; scale compares
   column lengths, which are always 1 for a placement. Rotation and reflection
   share one orientation category. The implementation does not report

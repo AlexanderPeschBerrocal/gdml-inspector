@@ -97,8 +97,18 @@ process.
   `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
   stretched without a message. `--diff` no longer reports such a scale as a change,
   but lists it under the limitations of the comparison (#197).
+- `--diff` returns 1 instead of 0 for two files that differ in the `lunit` of a `tet`
+  or of a facet of a `tessellated` solid (#194).
 - `--view-state` stops the export with exit code 2 if the viewer could not load the
   view. Before, only the exported page reported this (#206).
+- `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
+  changed copy numbers, auxiliary entries, property tables, materials in external
+  files, and more solid parameters (#195).
+- The report of `--diff` has `complete: false` in more cases, also when both files
+  have the same problem, such as a missing external file, an unknown unit or a scale
+  of -2. The exit code does not show this: a script that takes 0 as
+  "equal" must also check `complete`. The new field `incompleteReasons` says why
+  (#195).
 
 ### Command line
 
@@ -165,6 +175,26 @@ process.
 - When the solid or material of repeated, same-named placements changes, `--diff`
   and `--compare` report each copy that stayed in place as changed. They were
   ambiguous before (#129).
+- `lunit` of a `tet` or of a facet is compared. Before, a tenfold change of size gave
+  "no difference". Facets with `type="RELATIVE"` are compared by their resulting
+  vertices, so they equal absolute facets in the same place (#194).
+- Units are applied to the same values as in Geant4. Angles of `twistedtrap`,
+  `twistedtubs` (`totphi`) and `reflectedSolid` were compared as lengths, and numbers
+  without a unit, such as `cutTube` normals and `dx` and `dy` of an `elcone`, changed
+  with `lunit`. Of a `cutTube` normal, only the direction is compared (#194).
+- `--diff` and `--compare` no longer miss these changes (#195):
+  - materials in external files, which were compared by name only;
+  - the numbers in the property tables of a material, and densities given by name
+    (`Dref`);
+  - the solid that a `reflectedSolid` refers to;
+  - values such as `PhiTwist` or a density that use the variable of a `<loop>`, in the
+    loop or before it: all of them had the value of its last step;
+  - the definition that Geant4 reads first, when several files or Geant4 itself have a
+    material, element or isotope of the same name;
+  - copy numbers and auxiliary entries such as `SensDet`.
+- When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
+  and the reasons, and neither it nor the comparison page says "No differences in the
+  compared fields" (#195).
 
 ### Viewers
 

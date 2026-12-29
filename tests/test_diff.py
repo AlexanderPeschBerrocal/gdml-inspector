@@ -546,6 +546,18 @@ def test_zplane_unit_does_not_change_dimensions(write_gdml):
     assert report["changed"] == []
 
 
+def test_ignored_zplane_unit_does_not_hide_a_radius_change(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml, solid=POLYCONE.format(r=4))
+    solid = POLYCONE.format(r=4.5).replace('z="0"', 'z="0" unit="unknown"')
+    path_b = _placed_leaf_gdml(write_gdml, solid=solid)
+    report = _report(path_a, path_b)
+    assert report["complete"] is True
+    (entry,) = report["changed"]
+    assert entry["dimensions"] == {
+        "zplane[1].rmax": {"from": 4.0, "to": 4.5, "unit": "mm"}
+    }
+
+
 def test_changed_boolean_operand_dimension_is_reported(write_gdml):
     path_a = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0))
     path_b = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1.5, px=0))
@@ -955,9 +967,12 @@ def test_the_summary_claims_no_differences_only_without_any(
     if bucket:
         report["summary"][bucket] = 1
         report["complete"] = bucket not in {"ambiguous", "uncomparable"}
+        if not report["complete"]:
+            report["incompleteReasons"] = ["the reason"]
     diff.print_summary(report)
     out = capsys.readouterr().out
-    assert ("No differences" in out) is (bucket in {None, "uncomparable"})
-    assert ("Comparison incomplete" in out) is (bucket in {"ambiguous", "uncomparable"})
-    assert ("group(s) were not paired" in out) is (bucket == "ambiguous")
-    assert ("some fields could not be compared" in out) is (bucket == "uncomparable")
+    assert ("No differences in the compared fields." in out) is (bucket is None)
+    incomplete = bucket in {"ambiguous", "uncomparable"}
+    assert ("COMPARISON INCOMPLETE" in out) is incomplete
+    assert ("- the reason\n" in out) is incomplete
+    assert ("no differences were found" in out) is (bucket == "uncomparable")

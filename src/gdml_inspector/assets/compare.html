@@ -289,15 +289,14 @@ function renderResult() {
   let out = `<div class="counts">${STATUSES.map(status =>
     `<span><span class="swatch" style="background:var(--${status})"></span>${s[status]} ${status}</span>`).join('')}
     <span><span class="swatch unchanged"></span>${s.unchanged} unchanged</span></div>`;
-  if (!differences) out += '<div class="ok" id="noDifferences">No differences in the compared fields.</div>';
+  if (!differences && REPORT.complete) out += '<div class="ok" id="noDifferences">No differences in the compared fields.</div>';
   if (!REPORT.complete || REPORT.limitations.length) {
-    const reasons = [];
-    if (s.ambiguous) reasons.push(`${s.ambiguous} ambiguous group(s) were not paired`);
-    if (s.uncomparable) reasons.push(`${s.uncomparable} placement(s) could not be compared`);
-    out += `<div class="warning" id="limitations"><b>${REPORT.complete ? 'Comparison limits' : 'Comparison incomplete'}</b>${
-      reasons.length ? ': ' + escapeHtml(reasons.join('; ')) + '.' : ''}${
-      !differences && !REPORT.complete ? ' "No differences" covers the compared fields only.' : ''}
-      <ul>${REPORT.limitations.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`;
+    // The reasons first; the limitations repeat some of them.
+    const texts = [...new Set([...REPORT.incompleteReasons, ...REPORT.limitations])];
+    const meaning = differences ? 'There may be more differences than those listed.'
+      : 'No differences were found, but this does not show that the files are equal.';
+    out += `<div class="warning" id="limitations"><b>${REPORT.complete ? 'Comparison limits' : `Comparison incomplete. ${meaning}`}</b>
+      <ul>${texts.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`;
   }
   out += `<div class="hint">Tolerances: ${t.length} mm, ${t.angle} rad, ${t.relative} relative.</div>`;
   document.getElementById('result').innerHTML = out;
@@ -358,8 +357,17 @@ function formatValue(value) {
   return escapeHtml(value);
 }
 function valueTable(changes) {
+  const cells = (key, c) => `<tr><td>${escapeHtml(key)}</td><td>${formatValue(c.from)}</td><td>${formatValue(c.to)}</td><td>${escapeHtml(c.unit || '')}</td></tr>`;
   return `<table><tr><th>Field</th><th>A</th><th>B</th><th>Unit</th></tr>${Object.entries(changes).map(([key, c]) =>
-    `<tr><td>${escapeHtml(key)}</td><td>${formatValue(c.from)}</td><td>${formatValue(c.to)}</td><td>${escapeHtml(c.unit || '')}</td></tr>`).join('')}</table>`;
+    c.firstChanges ? tableRows(key, c, cells) : cells(key, c)).join('')}</table>`;
+}
+// A property table: its size, and the first of the values that differ.
+function tableRows(key, c, cells) {
+  const size = value => Array.isArray(value) ? `${value[0]} × ${value[1]} values` : value;
+  const rest = c.changedValues - c.firstChanges.length;
+  return cells(key, {from: size(c.from), to: size(c.to)})
+    + c.firstChanges.map(v => cells(`row ${v.row}, column ${v.column}`, v)).join('')
+    + (rest > 0 ? `<tr><td colspan="4">${rest} more values differ</td></tr>` : '');
 }
 function pairTable(from, to, unit = '') {
   return `<table><tr><th>A</th><td>${formatValue(from)}${unit}</td></tr><tr><th>B</th><td>${formatValue(to)}${unit}</td></tr></table>`;
@@ -392,6 +400,8 @@ function renderDetails(item) {
     }
     if (d.scale) out += `<div class="label">Scale</div>${pairTable(d.scale.from, d.scale.to)}`;
     if (d.orientation) out += '<div class="label">Orientation</div><p>Rotated or reflected.</p>';
+    if (d.copynumber) out += `<div class="label">Copy number</div>${pairTable(d.copynumber.from, d.copynumber.to)}`;
+    if (d.auxiliary) out += `<div class="label">Auxiliary information</div>${valueTable(d.auxiliary)}`;
     if (d.unexpandedDaughters) out += `<div class="label">Unexpanded daughters</div>${valueTable(d.unexpandedDaughters)}`;
     if (d.incomplete) out += `<div class="warning">Also not fully compared:<ul>${d.incomplete.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
   }
