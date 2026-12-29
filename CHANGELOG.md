@@ -104,6 +104,11 @@ process.
 - `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
   changed copy numbers, auxiliary entries, property tables, materials in external
   files, and more solid parameters (#195).
+- A file with several `<setup>` elements can show another world than before, because
+  the setup named `Default` is used and no longer the first one. If the world of
+  `Default` does not exist, the export fails. Export such files again:
+  `--reuse-assets` keeps the old world. Such files can also give a new warning, which
+  fails `--strict` with `--fail-on warning` or `--fail-on reference` (#198).
 - The report of `--diff` has `complete: false` in more cases, also when both files
   have the same problem, such as a missing external file, an unknown unit or a scale
   of -2. The exit code does not show this: a script that takes 0 as
@@ -168,6 +173,14 @@ process.
 - A volume with an undefined material and a file without a world in `<setup>` give
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
+- With several `<setup>` elements, the world is that of the setup named `Default`, as
+  in Geant4, also in external files and comparisons. It was that of the first one. A
+  warning names the setup that is used and the others if their worlds differ, or if
+  none is named `Default`, because Geant4 then finds no world by default. If the
+  world does not exist, the error names its setup and the others, also with `--gltf`,
+  which gave a traceback before (#198).
+- If an external file cannot be used, the error names it by its path below the input
+  directory, so files with the same name in different folders can be told apart (#198).
 - Files that include parts of themselves from other files as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
   `.gdml` files in the input directory are opened, and no hidden ones, so that an

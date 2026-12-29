@@ -231,7 +231,7 @@ class LazyBuilderMixin:
     backend_name: str
     quality: str
     world: str
-    volumes: dict[str, base.VolumeDef]
+    world_volume: Callable[[], base.VolumeDef]
     solid_mesh: Callable[..., tuple[list[base.Triangle], str]]
     feature_edge_cache: dict[str, bytes]
     parse: Callable[[], None]
@@ -427,10 +427,7 @@ class LazyBuilderMixin:
 
     def build_chunks(self) -> None:
         self.parse()
-        world = self.volumes.get(self.world)
-        if world is None:
-            raise ValueError(f"World volume {self.world!r} was not found")
-        self.traverse(world, base.identity(), self.world)
+        self.traverse(self.world_volume(), base.identity(), self.world)
         if self.global_bbox_min[0] == float("inf"):
             self.global_bbox_min = [-1.0, -1.0, -1.0]
             self.global_bbox_max = [1.0, 1.0, 1.0]

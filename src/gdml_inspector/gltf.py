@@ -282,8 +282,7 @@ def build_gltf(builder: GltfBuilder) -> tuple[dict, bytes]:
     via the no-op-by-default _on_placement()/_on_volume() hooks this
     builder overrides."""
     builder.parse()
-    world_volume = builder.volumes[builder.world]
-    builder.traverse(world_volume, base.identity(), builder.world)
+    builder.traverse(builder.world_volume(), base.identity(), builder.world)
 
     doc = _GltfDocument()
     for index, placement in enumerate(builder._placements):
