@@ -73,12 +73,15 @@ function millimetresPerPixel(camera, heightPx) {
 // The pan [x, y, z] after dragging the picture by (dx, dy) CSS pixels: the target
 // moves against the drag in the plane of the screen, so that what is at its depth
 // (in an orthographic view: everything) stays under the pointer.
+// The pan stays as it is if there is no such move: a canvas without height has no
+// scale, and an `up` along the view direction (from a saved view) no right and up.
 function draggedPan(camera, dx, dy, heightPx) {
   const toEye = cameraEye({...camera, viewCenter: [0, 0, 0], panX: 0, panY: 0, panZ: 0});
   const view = lookAt(toEye, [0, 0, 0], camera.up); // rows: right, up, towards the eye
   const scale = millimetresPerPixel(camera, heightPx);
-  return [camera.panX, camera.panY, camera.panZ]
-    .map((v, i) => v + (dy * view[4 * i + 1] - dx * view[4 * i]) * scale);
+  const pan = [camera.panX, camera.panY, camera.panZ];
+  const moved = pan.map((v, i) => v + (dy * view[4 * i + 1] - dx * view[4 * i]) * scale);
+  return moved.every(Number.isFinite) ? moved : pan;
 }
 // The 1-2-5 length (in mm) closest to `targetPx` pixels wide, and its label.
 function scaleBarFor(camera, heightPx, targetPx = 110) {

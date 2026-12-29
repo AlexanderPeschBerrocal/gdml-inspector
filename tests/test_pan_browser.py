@@ -233,3 +233,58 @@ def test_linked_panes_pan_together_in_side_views(compare_page, source, other):  
         for old, new in zip(before, after, strict=True):
             # Not closer: the panes can differ by a pixel in size, and so in scale.
             assert moved(old, new) == pytest.approx([60, -40], abs=0.3), view
+
+
+def test_a_pan_in_a_view_without_height_is_ignored(viewer):
+    """It has no scale; the picture must be there when the window grows again."""
+    page = viewer.page
+    before = target(page)
+    page.focus("canvas")
+    page.evaluate("canvas.style.height = '0'")
+    assert page.evaluate("canvas.clientHeight") == 0
+    page.keyboard.press("Shift+ArrowRight")
+    page.keyboard.press("Shift+ArrowUp")
+    page.evaluate("canvas.style.height = ''")
+    page.keyboard.press("ArrowRight")
+    next_frames(page)
+    assert target(page) == before
+    viewer.click_object("world/hcal_b")
+    assert viewer.selected() == "world/hcal_b"
+
+
+@pytest.mark.parametrize("up", [[0, 0, 0], [0, 0, 1]])
+def test_a_pan_without_a_usable_up_direction_is_ignored(viewer, up):
+    """Rotating sets a new up direction and brings the picture back."""
+    page = viewer.page
+    aim(viewer, "viewXYPos")  # looks along z
+    before = target(page)
+    state = page.evaluate("saveViewState()")
+    state["camera"]["up"] = up
+    report = page.evaluate("state => loadViewState(state, 'edited')", state)
+    assert report["errors"] == []
+    shift_drag(page, *DRAG)
+    page.keyboard.press("ArrowRight")
+    next_frames(page)
+    assert target(page) == before
+    viewer.click_object("world/hcal_b")
+    assert viewer.selected() == "world/hcal_b"
+
+
+def test_linked_panes_survive_a_pan_in_a_very_low_window(compare_page):  # noqa: F811
+    page = compare_page
+    size = page.viewport_size
+    drag(page, "a", 10, 0)  # moves the focus into the pane
+    before = target(pane(page, "a"))
+    page.set_viewport_size({"width": size["width"], "height": 60})
+    settle(page)
+    assert pane(page, "a").evaluate("canvas.clientHeight") == 0
+    page.keyboard.press("Shift+ArrowRight")
+    settle(page)
+    page.set_viewport_size(size)
+    page.keyboard.press("ArrowRight")
+    settle(page)
+    for key in ("a", "b"):
+        assert target(pane(page, key)) == before
+        x, y = pane(page, key).evaluate(SCREEN, before)
+        box = pane(page, key).evaluate("canvas.getBoundingClientRect().toJSON()")
+        assert [x, y] == pytest.approx([box["width"] / 2, box["height"] / 2], abs=1)
