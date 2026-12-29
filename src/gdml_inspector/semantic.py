@@ -11,15 +11,19 @@ referenced solid and material by content (issue #88):
   ``second.position.z``. Named references -- Boolean operands, define
   positions and rotations, tessellated vertices -- are inlined, so renaming a
   definition or moving it in the file changes nothing.
-- Values carry a kind: ``length`` (mm), ``angle`` (rad), ``number``
-  (dimensionless, or a quantity in its own fixed unit) or ``text``. Each kind
-  has its own tolerance.
+- Values carry a kind: ``length`` (mm), ``angle`` (rad), ``direction`` (a
+  component of a normal), ``number`` (dimensionless, or a quantity in its own
+  fixed unit), ``text`` or ``table`` (many numbers). Each kind has its own
+  tolerance; directions use the one of angles.
 - A material is described by density, state, Z/atom and its composition,
   recursing through elements and isotopes. Components are sorted by their
-  own description, so declaration order and names do not matter.
-- Whatever cannot be described -- a dangling or cyclic reference, a material
-  defined outside the file -- is recorded as an issue, so a comparison can
-  say it is incomplete instead of reporting "no difference".
+  own description, so declaration order and names do not matter. A property
+  table is described by the numbers of the matrix that it names. References
+  and expressions in an external file use that file's definitions.
+- A placement has its copy number, and its volume's auxiliary entries as text.
+- Whatever cannot be described -- a dangling or cyclic reference, a value that
+  cannot be evaluated -- is recorded as an issue, so a comparison can say it is
+  incomplete instead of reporting "no difference".
 """
 
 from __future__ import annotations
@@ -27,15 +31,26 @@ from __future__ import annotations
 import hashlib
 import math
 import xml.etree.ElementTree as ET
+from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property
+from itertools import zip_longest
 from pathlib import Path
+from typing import cast
 
 from . import geometry as base
+from . import materials
 
-Value = tuple[str, float | str]
+# A matrix: the number of columns and the values, row by row.
+Table = tuple[int, tuple[float, ...]]
+Value = tuple[str, float | str | Table]
+# One <auxiliary>: type, value, unit and the sorted entries inside it.
+Auxiliary = tuple[str, str, str, tuple["Auxiliary", ...]]
+Changes = dict[str, dict[str, float | str | None]]
 
 # Solid attributes holding angles; every other numeric solid attribute is a
-# length unless it is listed as dimensionless.
+# length unless it is listed as dimensionless. The names are spelled as in Geant4's
+# reader (G4GDMLReadSolids.cc), which decides what a unit applies to.
 _ANGLE_ATTRIBUTES = {
     "startphi",
     "deltaphi",
@@ -47,11 +62,31 @@ _ANGLE_ATTRIBUTES = {
     "alpha1",
     "alpha2",
     "PhiTwist",
+    "Theta",
+    "Phi",
+    "Alph",
     "twistedangle",
+    "totphi",
+    "rx",
+    "ry",
+    "rz",
     "inst",
     "outst",
 }
-_DIMENSIONLESS_ATTRIBUTES = {"numsides", "n", "zOrder", "scalingFactor"}
+_DIMENSIONLESS_ATTRIBUTES = {
+    "numsides",
+    "n",
+    "zOrder",
+    "scalingFactor",
+    "nseg",
+    "sx",
+    "sy",
+    "sz",
+}
+# Of an elcone, dx and dy are ratios; of an eltube they are lengths.
+_ELCONE_RATIOS = {"dx", "dy"}
+# The normals of a cutTube's end faces.
+_DIRECTION_ATTRIBUTES = {"lowX", "lowY", "lowZ", "highX", "highY", "highZ"}
 _UNIT_ATTRIBUTES = {"lunit", "aunit", "unit"}
 # Child elements that name another solid, and the transform each Boolean or
 # multi-union child may carry, inline or by reference.
@@ -63,7 +98,8 @@ _TRANSFORMS = {
     "firstrotation": "rotation",
     "scale": "scale",
 }
-_VERTEX_ATTRIBUTES = {"vertex1", "vertex2", "vertex3", "vertex4"}
+_VERTEX_ATTRIBUTES = ("vertex1", "vertex2", "vertex3", "vertex4")
+_FACETS = {"triangular", "quadrangular"}
 
 # Material quantities and the unit each is normalized to.
 _DENSITY_UNITS = {
@@ -78,6 +114,16 @@ _DENSITY_UNITS = {
 }
 _MOLAR_MASS_UNITS = {None: 1.0, "": 1.0, "g/mole": 1.0, "g/mol": 1.0, "kg/mole": 1e3}
 _MATERIAL_QUANTITIES = {"D": _DENSITY_UNITS, "atom": _MOLAR_MASS_UNITS}
+# The units that Geant4 accepts for the others, which are compared as text.
+_UNITS_KEPT = {
+    "T": {"kelvin", "K"},
+    "P": {"pascal", "Pa", "bar", "atmosphere", "atm"},
+    "MEE": {"electronvolt", "joule", "J", "millielectronVolt", "meV"}
+    | {f"{prefix}electronvolt" for prefix in ("kilo", "mega", "giga", "tera", "peta")}
+    | {f"{prefix}eV" for prefix in ("", "k", "M", "G", "T", "P")},
+}
+# Material quantities given as the name of a <quantity>.
+_QUANTITY_REFERENCES = {"Dref", "Tref", "Pref", "MEEref"}
 
 
 @dataclass
@@ -91,9 +137,20 @@ class Description:
     def complete(self) -> bool:
         return not self.issues
 
-    def signature(self) -> str:
-        """A stable text form, for sorting and for equality of content."""
+    def text(self) -> str:
         return repr(sorted(self.values.items()))
+
+    # Both are used for every volume or mixture that has the solid or material, so they
+    # must not be read before the description is complete.
+    @cached_property
+    def signature(self) -> str:
+        """A stable text form, for sorting."""
+        return self.text()
+
+    @cached_property
+    def digest(self) -> str:
+        """For equality of content."""
+        return hashlib.sha256(self.text().encode()).hexdigest()
 
 
 @dataclass(slots=True)
@@ -102,6 +159,8 @@ class Placement:
     volume: str
     solid: str
     material: str
+    # Key in SemanticModel.materials: the name, after the prefix of an external file.
+    materialKey: str
     solidType: str
     # Row-major 3x4 world transform.
     matrix: tuple[float, ...]
@@ -111,6 +170,10 @@ class Placement:
     # Digest of the solid's and material's descriptions: equal exactly when
     # their content is, whatever the definitions are called.
     content: str
+    # The text if it is not an integer. Geant4 numbers the volumes of an assembly
+    # itself, so they have 0 here.
+    copynumber: int | str
+    auxiliary: tuple[Auxiliary, ...]
 
     def __getitem__(self, key: str) -> object:
         # Lets diff.match_objects treat placements like its other records.
@@ -125,6 +188,9 @@ class SemanticModel:
     materials: dict[str, Description]
     external_materials: set[str]
     diagnostics: list[base.DiagnosticDict]
+    # Identifiers of the invalid-scale diagnostics with an uncertain effect in Geant4.
+    uncertain_scales: set[str]
+    userinfo: tuple[Auxiliary, ...]  # belongs to the file, not to a volume
     referenced: set[Path]  # the other files that the source names
 
 
@@ -148,46 +214,65 @@ class _StructureWalker(base.GDMLSceneBuilder):
         self.solid_descriptions: dict[str, Description] = {}
         self.material_descriptions: dict[str, Description] = {}
         self.external_materials: set[str] = set()
-        self._per_volume: dict[str, tuple[str, str, Description]] = {}
+        self._per_volume: dict[
+            str, tuple[str, str, str, Description, tuple[Auxiliary, ...]]
+        ] = {}
+        # Shared by the placements, of which there can be millions.
+        self._copynumbers: dict[str, int | str] = {}
 
     def add_volume(self, volume: base.VolumeDef, matrix: base.Mat4, path: str) -> None:
         cached = self._per_volume.get(volume.name)
         if cached is None:
             cached = self._per_volume[volume.name] = self._describe_volume(volume)
-        solid_type, content, unexpanded = cached
+        material_key, solid_type, content, unexpanded, auxiliary = cached
+        physvol = self.current_physvol
+        text = "0" if physvol is None else physvol.get("copynumber", "0")
+        copynumber = self._copynumbers.get(text)
+        if copynumber is None:
+            copynumber = self._copynumbers[text] = _copynumber(text)
         self.placements.append(
             Placement(
                 path=path,
                 volume=volume.name,
                 solid=volume.solid,
                 material=volume.material,
+                materialKey=material_key,
                 solidType=solid_type,
                 matrix=(*matrix[0], *matrix[1], *matrix[2]),
                 unexpanded=unexpanded,
                 content=content,
+                copynumber=copynumber,
+                auxiliary=auxiliary,
             )
         )
 
-    def _describe_volume(self, volume: base.VolumeDef) -> tuple[str, str, Description]:
+    def _describe_volume(
+        self, volume: base.VolumeDef
+    ) -> tuple[str, str, str, Description, tuple[Auxiliary, ...]]:
         solid = self.describer.solid(volume.solid)
         self.solid_descriptions[volume.solid] = solid
-        material = self.material_descriptions.get(volume.material)
-        if material is None and volume.material not in self.external_materials:
-            material = self.describer.material(volume.material)
+        definition = self.describer.volume_material(volume)
+        if definition is None or definition.scope is None:
+            material_key, material = volume.material, None
+            self.external_materials.add(volume.material)
+        else:
+            material_key = f"{definition.scope.prefix}{definition.name}"
+            material = self.material_descriptions.get(material_key)
             if material is None:
-                self.external_materials.add(volume.material)
-            else:
-                self.material_descriptions[volume.material] = material
+                material = self.describer.material(volume)
+                self.material_descriptions[material_key] = material
         material_text = (
-            material.signature()
+            material.digest
             if material is not None
             else base.semantic_name(volume.material)
         )
         content = hashlib.sha256(
-            (solid.signature() + "\0" + material_text).encode()
+            f"{solid.digest}\0{material_text}".encode()
         ).hexdigest()
         solid_type = str(solid.values.get("type", ("text", "missing"))[1])
-        return solid_type, content, _unexpanded(volume, self.describer)
+        unexpanded = _unexpanded(volume, self.describer.scope_of(volume.name))
+        auxiliary = read_auxiliary(volume.element)
+        return material_key, solid_type, content, unexpanded, auxiliary
 
     def walk(self) -> None:
         self.parse()
@@ -205,32 +290,50 @@ _TEXT_ATTRIBUTES = frozenset(
 )
 
 
-def _number(text: str, constants: dict[str, float]) -> float | None:
+def _copynumber(text: str) -> int | str:
     try:
-        return float(text)
+        value = float(text)
     except ValueError:
-        return base.evaluate_expression(text, constants)
+        return text
+    return int(value) if value.is_integer() else text
+
+
+def read_auxiliary(
+    parent: ET.Element | None, in_userinfo: bool = False
+) -> tuple[Auxiliary, ...]:
+    """The auxiliary entries in an element, sorted. Geant4 passes their text on as it
+    is, so only an application knows whether "1" and "1.0" mean the same."""
+    entries: list[Auxiliary] = []
+    for el in () if parent is None else base.children(parent, "auxiliary"):
+        kind, value = el.get("auxtype", ""), el.get("auxvalue", "")
+        if in_userinfo and kind == "volume":
+            # Geant4 writes the volumes of a region with an address.
+            value = base.semantic_name(value)
+        entries.append(
+            (kind, value, el.get("auxunit", ""), read_auxiliary(el, in_userinfo))
+        )
+    return tuple(sorted(entries))
 
 
 class _Describer:
     def __init__(self, walker: _StructureWalker) -> None:
         self.walker = walker
-        self.constants = walker.constants
-        materials = base.child(walker.root, "materials")
-        self.isotopes: dict[str, ET.Element] = {}
-        self.elements: dict[str, ET.Element] = {}
-        self.materials: dict[str, ET.Element] = {}
-        if materials is not None:
-            for el in materials:
-                store = {
-                    "isotope": self.isotopes,
-                    "element": self.elements,
-                    "material": self.materials,
-                }.get(base.tag_name(el))
-                name = el.attrib.get("name")
-                if store is not None and name is not None:
-                    store.setdefault(name, el)  # Geant4 uses the first
+        main = base.FileScope(
+            walker.constants, walker.matrices, base.child(walker.root, "materials")
+        )
+        self.scopes = {
+            prefix: materials.Scope(prefix, names)
+            for prefix, names in {"": main, **walker.scopes}.items()
+        }
+        self.order = materials.ReadingOrder(self.scopes, walker.reading_order)
+        self.scope = self.scopes[""]  # of the solid that is being described
         self.solid_cache: dict[str, Description] = {}
+        self.definition_cache: dict[int, Description] = {}
+
+    def scope_of(self, name: str) -> materials.Scope:
+        """The file that defines a solid or volume, from the prefix of its name."""
+        prefix, separator, _ = name.partition("::")
+        return self.scopes.get(prefix + separator) or self.scopes[""]
 
     # --- solids ----------------------------------------------------------
 
@@ -256,8 +359,13 @@ class _Describer:
             return
         out.values[f"{prefix}type"] = ("text", base.tag_name(el))
         lunit, aunit = self._units(el.attrib, 1.0, 1.0)
+        outer, self.scope = self.scope, self.scope_of(ref)
         self._attributes(el, prefix, out, lunit, aunit)
+        if base.tag_name(el) == "reflectedSolid":  # names its solid in an attribute
+            part = el.attrib.get("solid", "")
+            self._solid_into(part, f"{prefix}solid.", out, ancestors | {ref})
         self._children(el, prefix, out, lunit, aunit, ancestors | {ref})
+        self.scope = outer
 
     @staticmethod
     def _units(
@@ -273,24 +381,49 @@ class _Describer:
     def _attributes(
         self, el: ET.Element, prefix: str, out: Description, lunit: float, aunit: float
     ) -> None:
+        tag = base.tag_name(el)
+        self._vertices(el, prefix, out, tag in _FACETS)
         for key, text in el.attrib.items():
-            if key == "name" or key in _UNIT_ATTRIBUTES:
-                continue
-            if key in _VERTEX_ATTRIBUTES:
-                self._position_ref(text, f"{prefix}{key}", out)
+            if (
+                key in {"name", "solid"}
+                or key in _UNIT_ATTRIBUTES
+                or key in _VERTEX_ATTRIBUTES
+            ):
                 continue
             if key == "type":
+                if tag in _FACETS:
+                    continue  # part of the vertices
                 out.values[f"{prefix}{key}"] = ("text", text)
                 continue
-            value = _number(text, self.constants)
+            value = self.scope.number(text)
             if value is None:
                 out.values[f"{prefix}{key}"] = ("text", text)
-            elif key in _DIMENSIONLESS_ATTRIBUTES:
+                out.issues.append(f"{prefix}{key}={base.quoted(text)} is not a number")
+            elif key in _DIRECTION_ATTRIBUTES:
+                out.values[f"{prefix}{key}"] = ("direction", value)
+            elif key in _DIMENSIONLESS_ATTRIBUTES or (
+                tag == "elcone" and key in _ELCONE_RATIOS
+            ):
                 out.values[f"{prefix}{key}"] = ("number", value)
             elif key in _ANGLE_ATTRIBUTES:
                 out.values[f"{prefix}{key}"] = ("angle", value * aunit)
             else:
                 out.values[f"{prefix}{key}"] = ("length", value * lunit)
+        if tag == "cutTube":
+            self._normalize(prefix, "low", out)
+            self._normalize(prefix, "high", out)
+
+    @staticmethod
+    def _normalize(prefix: str, end: str, out: Description) -> None:
+        """Only the direction of a normal matters; Geant4 normalizes it too."""
+        keys = [f"{prefix}{end}{axis}" for axis in "XYZ"]
+        values = [out.values.get(key, ("direction", 0.0))[1] for key in keys]
+        numbers = [value for value in values if isinstance(value, (int, float))]
+        size = math.hypot(*numbers)
+        if size and len(numbers) == len(keys):
+            for key, number in zip(keys, numbers, strict=True):
+                if key in out.values:
+                    out.values[key] = ("direction", number / size)
 
     def _children(
         self,
@@ -321,7 +454,13 @@ class _Describer:
             index = counts.get(tag, 0)
             counts[tag] = index + 1
             child_prefix = f"{prefix}{tag}[{index}]."
-            child_lunit, child_aunit = self._units(child_el.attrib, lunit, aunit)
+            # Geant4 reads the units of a nested element from the solid. Only the
+            # mesher also accepts them on a zplane. See _vertices for facets.
+            child_lunit, child_aunit = (
+                self._units(child_el.attrib, lunit, aunit)
+                if tag == "zplane"
+                else (lunit, aunit)
+            )
             self._attributes(child_el, child_prefix, out, child_lunit, child_aunit)
             self._children(
                 child_el, child_prefix, out, child_lunit, child_aunit, ancestors
@@ -346,7 +485,14 @@ class _Describer:
             el = target
         self._vector(el, kind, f"{prefix}{key}", out)
 
-    def _vector(self, el: ET.Element, kind: str, key: str, out: Description) -> None:
+    def _vector(
+        self,
+        el: ET.Element,
+        kind: str,
+        key: str,
+        out: Description,
+        factor: float = 1.0,
+    ) -> None:
         unit_text = el.attrib.get("unit")
         if kind == "position":
             scale, value_kind = base.LEN_UNITS.get(unit_text, 1.0), "length"
@@ -354,118 +500,246 @@ class _Describer:
             scale, value_kind = base.ANGLE_UNITS.get(unit_text, 1.0), "angle"
         else:
             scale, value_kind = 1.0, "number"
+        scale *= factor
         default = 1.0 if kind == "scale" else 0.0
         for axis in ("x", "y", "z"):
             text = el.attrib.get(axis)
-            value = default if text is None else _number(text, self.constants)
+            value = default if text is None else self.scope.number(text)
             if value is None:
                 out.values[f"{key}.{axis}"] = ("text", text or "")
             else:
                 out.values[f"{key}.{axis}"] = (value_kind, value * scale)
 
-    def _position_ref(self, name: str, key: str, out: Description) -> None:
-        target = self.walker.positions.get(name)
-        if target is None:
-            out.issues.append(f"position {name!r} is not defined")
-            out.values[key] = ("text", "missing")
-            return
-        self._vector(target, "position", key, out)
+    def _vertices(
+        self, el: ET.Element, prefix: str, out: Description, facet: bool
+    ) -> None:
+        """The vertices of a tet or a facet as Geant4 and the mesher place them
+        (``geometry._facet_vertices``): the named position, in its own unit,
+        times this element's ``lunit``. The later vertices of a RELATIVE facet
+        are offsets from the first."""
+        factor = base.LEN_UNITS.get(el.attrib.get("lunit"), 1.0)
+        relative = facet and el.attrib.get("type") == "RELATIVE"
+        for attribute in _VERTEX_ATTRIBUTES:
+            name = el.attrib.get(attribute)
+            if name is None:
+                continue
+            key = f"{prefix}{attribute}"
+            target = self.walker.positions.get(name)
+            if target is None:
+                out.issues.append(f"position {name!r} is not defined")
+                out.values[key] = ("text", "missing")
+                continue
+            self._vector(target, "position", key, out, factor)
+            if not relative or attribute == "vertex1":
+                continue
+            for axis in ("x", "y", "z"):
+                origin = out.values.get(f"{prefix}vertex1.{axis}", ("text", ""))[1]
+                offset = out.values[f"{key}.{axis}"][1]
+                if isinstance(origin, float) and isinstance(offset, float):
+                    out.values[f"{key}.{axis}"] = ("length", origin + offset)
 
     # --- materials -------------------------------------------------------
 
-    def material(self, ref: str) -> Description | None:
-        """The material's description, or None if it is not defined in the
-        file (a Geant4 NIST material such as G4_Si is only a name)."""
-        if ref not in self.materials:
-            return None
+    def volume_material(self, volume: base.VolumeDef) -> materials.Definition | None:
+        """The definition of a volume's material in its own file, or else the one that
+        Geant4 finds. None if this is a material of its database, which is only a name
+        here, or if there is none."""
+        own = self.scope_of(volume.name).stores["material"].get(volume.material)
+        found = self.order.found(volume.element)
+        return own or (found if found and found.scope else None)
+
+    def material(self, volume: base.VolumeDef) -> Description:
+        own = self.scope_of(volume.name).stores["material"].get(volume.material)
+        found = self.order.found(volume.element)
+        return self._material("material", volume.material, own, found, frozenset())
+
+    def _material(
+        self,
+        kind: str,
+        ref: str,
+        own: materials.Definition | None,
+        found: materials.Definition | None,
+        ancestors: frozenset[int],
+    ) -> Description:
+        """Describe what ``ref`` names, from the definition in the same file and the one
+        that Geant4 finds, which can be from another file or its database."""
+        if found is not None and (own is None or found.element is own.element):
+            return self._definition(found, ref, ancestors)
+        if own is None:
+            out = _external(ref)
+            out.issues.append(f"{kind} {ref!r} is not defined in the file")
+            return out
+        described = self._definition(own, ref, ancestors)
+        out = Description(dict(described.values), list(described.issues))
+        if found is None:
+            out.issues.append(f"{own.kind} {ref!r} is used before it is defined")
+            return out
+        z, n, mass = (
+            out.values.get(key, (kind, None))[1] for key in ("Z", "N", "atom")
+        )
+        composed = "fraction[0].type" in out.values
+        if found.scope is None and not composed:
+            if materials.same_as_database(found, z, n, mass):
+                return out
+        # If the first definition says something else, it is compared as well.
+        other = self._definition(found, ref, ancestors)
+        if compare_values(out.values, other.values, _SAME_DEFINITION):
+            for key, value in other.values.items():
+                out.values[f"firstDefinition.{key}"] = value
+            out.issues.extend(other.issues)
+        return out
+
+    def _definition(
+        self,
+        definition: materials.Definition,
+        ref: str,
+        ancestors: frozenset[int],
+    ) -> Description:
+        if definition.scope is None:
+            return _external(ref)
+        cached = self.definition_cache.get(id(definition.element))
+        if cached is not None:
+            return cached
         out = Description()
-        self._material_into(ref, "material", "", out, frozenset())
+        self._material_into(definition, out, ancestors)
+        if out.complete:  # else it can be a part of a cycle, which ends elsewhere
+            self.definition_cache[id(definition.element)] = out
         return out
 
     def _material_into(
         self,
-        ref: str,
-        kind: str,
-        prefix: str,
+        definition: materials.Definition,
         out: Description,
-        ancestors: frozenset[str],
+        ancestors: frozenset[int],
     ) -> None:
-        store = {
-            "material": self.materials,
-            "element": self.elements,
-            "isotope": self.isotopes,
-        }[kind]
-        el = store.get(ref)
-        if el is None:
-            out.values[f"{prefix}type"] = ("text", "external")
-            out.values[f"{prefix}name"] = ("text", base.semantic_name(ref))
-            out.issues.append(f"{kind} {ref!r} is not defined in the file")
-            return
-        key = f"{kind}:{ref}"
-        if key in ancestors:
-            out.values[f"{prefix}type"] = ("text", "cyclic")
+        kind, ref, scope, el = definition
+        assert scope is not None and el is not None
+        if id(el) in ancestors:
+            out.values["type"] = ("text", "cyclic")
             out.issues.append(f"{kind} {ref!r} refers to itself")
             return
-        ancestors = ancestors | {key}
-        out.values[f"{prefix}type"] = ("text", kind)
+        ancestors = ancestors | {id(el)}
+        out.values["type"] = ("text", kind)
         for key, text in el.attrib.items():
             if key == "name":
                 continue
-            value = None if key in _TEXT_ATTRIBUTES else _number(text, self.constants)
-            out.values[f"{prefix}{key}"] = (
-                ("text", text) if value is None else ("number", value)
-            )
+            value = None if key in _TEXT_ATTRIBUTES else scope.number(text)
+            out.values[key] = ("text", text) if value is None else ("number", value)
+            if value is None and key not in _TEXT_ATTRIBUTES:
+                out.issues.append(
+                    f"{key}={base.quoted(text)} of {kind} {ref!r} is not a number"
+                )
         components: list[tuple[str, str, float | None, Description]] = []
+        properties: dict[str, ET.Element] = {}
         for child_el in el:
             tag = base.tag_name(child_el)
             if tag in {"fraction", "composite"}:
-                component = Description()
                 child_ref = child_el.attrib.get("ref", "")
-                # Like G4GDMLReadMaterials, a fraction names an element before
-                # a material; inside an element it names an isotope.
-                if kind == "element":
-                    child_kind = "isotope"
-                elif child_ref in self.elements:
-                    child_kind = "element"
-                else:
-                    child_kind = "material"
-                self._material_into(child_ref, child_kind, "", component, ancestors)
-                amount = _number(child_el.attrib.get("n", ""), self.constants)
-                components.append((tag, component.signature(), amount, component))
+                kinds = materials.component_kinds(kind, tag)
+                own = (scope.stores[child_kind].get(child_ref) for child_kind in kinds)
+                component = self._material(
+                    kinds[-1],
+                    child_ref,
+                    next((definition for definition in own if definition), None),
+                    self.order.found(child_el),
+                    ancestors,
+                )
+                amount = scope.number(child_el.attrib.get("n", ""))
+                if amount is None:
+                    out.issues.append(
+                        f"{tag} n={base.quoted(child_el.get('n'))} of {kind} {ref!r} "
+                        "is not a number"
+                    )
+                components.append((tag, component.signature, amount, component))
+                continue
+            if tag == "property":
+                name = base.semantic_name(child_el.get("name", ""))
+                properties[name] = child_el  # Geant4 keeps the last one
+                continue
+            if tag in _QUANTITY_REFERENCES:
+                self._quantity(child_el, tag, scope, out)
                 continue
             units = _MATERIAL_QUANTITIES.get(tag)
-            value = _number(child_el.attrib.get("value", ""), self.constants)
+            value = scope.number(child_el.attrib.get("value", ""))
             if value is None:
-                out.values[f"{prefix}{tag}"] = (
-                    "text",
-                    child_el.attrib.get("value", ""),
+                text = child_el.attrib.get("value", "")
+                out.values[tag] = ("text", text)
+                out.issues.append(
+                    f"{tag}={base.quoted(text)} of {kind} {ref!r} is not a number"
                 )
             elif units is not None:
                 unit_text = child_el.attrib.get("unit")
                 if unit_text not in units:
-                    out.values[f"{prefix}{tag}.unit"] = ("text", unit_text or "")
-                out.values[f"{prefix}{tag}"] = (
+                    out.values[f"{tag}.unit"] = ("text", unit_text or "")
+                    out.issues.append(_unknown_unit(tag, kind, ref, unit_text))
+                out.values[tag] = (
                     "number",
                     value * units.get(unit_text, 1.0),
                 )
             else:
-                out.values[f"{prefix}{tag}"] = ("number", value)
-                if child_el.attrib.get("unit"):
-                    out.values[f"{prefix}{tag}.unit"] = (
-                        "text",
-                        child_el.attrib["unit"],
-                    )
-        components.sort(key=lambda c: (c[0], c[1]))
+                out.values[tag] = ("number", value)
+                unit_text = child_el.attrib.get("unit")
+                if unit_text:
+                    out.values[f"{tag}.unit"] = ("text", unit_text)
+                    if unit_text not in _UNITS_KEPT.get(tag, {unit_text}):
+                        out.issues.append(_unknown_unit(tag, kind, ref, unit_text))
+        for name, child_el in properties.items():
+            self._property(child_el, f"property[{name}]", scope, out)
+        # The amount decides between components that are equal otherwise.
+        components.sort(key=lambda c: (c[0], c[1], c[2] is None, c[2] or 0.0))
         for index, (tag, _, amount, component) in enumerate(components):
-            component_prefix = f"{prefix}{tag}[{index}]."
+            component_prefix = f"{tag}[{index}]."
             if amount is not None:
                 out.values[f"{component_prefix}n"] = ("number", amount)
             for component_key, component_value in component.values.items():
                 out.values[f"{component_prefix}{component_key}"] = component_value
             out.issues.extend(component.issues)
 
+    @staticmethod
+    def _quantity(
+        el: ET.Element, tag: str, scope: materials.Scope, out: Description
+    ) -> None:
+        name = el.attrib.get("ref", "")
+        value = scope.names.constants.get(name)
+        if value is None:
+            out.values[tag] = ("text", "missing")
+            out.issues.append(f"quantity {name!r} is not defined")
+        elif tag == "Dref":  # the same as <D>
+            out.values["D"] = ("number", value / base.QUANTITY_UNITS["g/cm3"])
+        else:
+            out.values[tag] = ("number", value)
 
-def _unexpanded(volume: base.VolumeDef, describer: _Describer) -> Description:
+    @staticmethod
+    def _property(
+        el: ET.Element, key: str, scope: materials.Scope, out: Description
+    ) -> None:
+        name = el.attrib.get("ref", "")
+        matrix = scope.names.matrices.get(name)
+        if matrix is None:
+            out.values[key] = ("text", "missing")
+            out.issues.append(f"matrix {name!r} is not defined")
+            return
+        columns, entries = matrix
+        out.values[key] = ("table", (columns, tuple(entries)))
+
+
+def _unknown_unit(tag: str, kind: str, ref: str, unit: str | None) -> str:
+    return f"{tag} of {kind} {ref!r} has the unknown unit {base.quoted(unit)}"
+
+
+def _external(ref: str) -> Description:
+    values: dict[str, Value] = {
+        "type": ("text", "external"),
+        "name": ("text", base.semantic_name(ref)),
+    }
+    return Description(values)
+
+
+# Tolerances for definitions that say the same in other units.
+_SAME_DEFINITION = {"length": 0.0, "angle": 0.0, "relative": 1e-12}
+
+
+def _unexpanded(volume: base.VolumeDef, scope: materials.Scope) -> Description:
     out = Description()
     counts: dict[str, int] = {}
     for el in volume.element:
@@ -475,19 +749,19 @@ def _unexpanded(volume: base.VolumeDef, describer: _Describer) -> Description:
         index = counts.get(tag, 0)
         counts[tag] = index + 1
         prefix = f"{tag}[{index}]."
-        _raw_into(el, prefix, out, describer.constants)
+        _raw_into(el, prefix, out, scope)
         out.issues.append(f"{tag} daughters are not expanded")
     return out
 
 
 def _raw_into(
-    el: ET.Element, prefix: str, out: Description, constants: dict[str, float]
+    el: ET.Element, prefix: str, out: Description, scope: materials.Scope
 ) -> None:
     """Attributes as declared, numbers evaluated but units left as text."""
     for key, text in el.attrib.items():
         if key == "name":
             continue
-        value = None if key in _TEXT_ATTRIBUTES else _number(text, constants)
+        value = None if key in _TEXT_ATTRIBUTES else scope.number(text)
         if key == "ref":
             text = base.semantic_name(text)
         out.values[f"{prefix}{key}"] = (
@@ -498,7 +772,7 @@ def _raw_into(
         tag = base.tag_name(child_el)
         index = counts.get(tag, 0)
         counts[tag] = index + 1
-        _raw_into(child_el, f"{prefix}{tag}[{index}].", out, constants)
+        _raw_into(child_el, f"{prefix}{tag}[{index}].", out, scope)
 
 
 def build_model(path: Path) -> SemanticModel:
@@ -510,37 +784,134 @@ def build_model(path: Path) -> SemanticModel:
         solids=walker.solid_descriptions,
         materials=walker.material_descriptions,
         external_materials=walker.external_materials,
+        userinfo=read_auxiliary(base.child(walker.root, "userinfo"), True),
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
+        uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,
     )
+
+
+# A table can have thousands of values, and its change is in the report for every
+# placement of the material.
+MAX_TABLE_CHANGES = 3
+
+
+def _compare_tables(
+    a: Table | None, b: Table | None, relative: float
+) -> tuple[int, list[dict[str, object]]]:
+    """How many values differ, and the first of them. A value that only one table has
+    differs."""
+
+    def shape(table: Table | None) -> tuple[int, int]:
+        return _table_shape(table) if table else (0, 0)
+
+    def cell(table: Table | None, row: int, column: int) -> float | None:
+        if table is None or column >= table[0]:
+            return None
+        index = row * table[0] + column
+        return table[1][index] if index < len(table[1]) else None
+
+    count = 0
+    first: list[dict[str, object]] = []
+    (rows_a, columns_a), (rows_b, columns_b) = shape(a), shape(b)
+    for row in range(max(rows_a, rows_b)):
+        for column in range(max(columns_a, columns_b)):
+            x, y = cell(a, row, column), cell(b, row, column)
+            if x == y or (
+                x is not None
+                and y is not None
+                and math.isclose(x, y, rel_tol=relative, abs_tol=0.0)
+            ):
+                continue
+            count += 1
+            if len(first) < MAX_TABLE_CHANGES:
+                place = {"row": row + 1, "column": column + 1}
+                first.append({**place, "from": x, "to": y})
+    return count, first
+
+
+def _table(value: Value | None) -> Table | None:
+    return value[1] if value is not None and isinstance(value[1], tuple) else None
+
+
+def _table_shape(table: Table) -> tuple[int, int]:
+    columns, values = table
+    return math.ceil(len(values) / columns), columns
+
+
+def _reported(value: Value | None) -> object:
+    if value is None:
+        return None
+    # Of a table, only the number of rows and columns.
+    return list(_table_shape(value[1])) if isinstance(value[1], tuple) else value[1]
 
 
 def compare_values(
     a: dict[str, Value],
     b: dict[str, Value],
     tolerances: dict[str, float],
-) -> dict[str, dict[str, float | str | None]]:
+) -> dict[str, dict[str, object]]:
     """The keys whose values differ beyond their kind's tolerance. Lengths
-    and angles use absolute tolerances; numbers a relative one. Each change carries
-    the unit of its values (mm, rad, g/cm3, g/mole or "")."""
-    changes: dict[str, dict[str, float | str | None]] = {}
+    and angles use absolute tolerances, directions that of angles; numbers use a
+    relative one. Each change carries the unit of its values (mm, rad, g/cm3,
+    g/mole or "")."""
+    changes: dict[str, dict[str, object]] = {}
     for key in sorted(set(a) | set(b)):
         va, vb = a.get(key), b.get(key)
         if va == vb:
             continue
-        if va is not None and vb is not None and va[0] == vb[0] != "text":
-            x, y = float(va[1]), float(vb[1])
+        table_a, table_b = _table(va), _table(vb)
+        table_change: dict[str, object] = {}
+        if table_a or table_b:
+            count, first = _compare_tables(table_a, table_b, tolerances["relative"])
+            if not count and table_a and table_b:
+                continue
+            table_change = {"changedValues": count, "firstChanges": first}
+        elif va is not None and vb is not None and va[0] == vb[0] != "text":
+            x, y = float(cast(float, va[1])), float(cast(float, vb[1]))
             if va[0] == "number":
                 if math.isclose(x, y, rel_tol=tolerances["relative"], abs_tol=0.0):
                     continue
-            elif abs(x - y) <= tolerances[va[0]]:
+            elif abs(x - y) <= tolerances["angle" if va[0] == "direction" else va[0]]:
                 continue
         kind = (va or vb or ("text", ""))[0]
         changes[key] = {
-            "from": None if va is None else va[1],
-            "to": None if vb is None else vb[1],
+            "from": _reported(va),
+            "to": _reported(vb),
             "unit": _unit(key, kind),
+            **table_change,
         }
+    return changes
+
+
+def compare_auxiliary(
+    a: tuple[Auxiliary, ...], b: tuple[Auxiliary, ...], prefix: str = ""
+) -> Changes:
+    """The entries that only one side has, by type; those of the same type are paired
+    in sorted order. Keys are paths of types, such as ``Region.gamcut.unit``."""
+    if a == b:
+        return {}
+    in_a, in_b = Counter(a), Counter(b)
+    only_a, only_b = sorted((in_a - in_b).elements()), sorted((in_b - in_a).elements())
+    changes: Changes = {}
+    for kind in sorted({entry[0] for entry in only_a + only_b}):
+        pairs = list(
+            zip_longest(
+                (entry for entry in only_a if entry[0] == kind),
+                (entry for entry in only_b if entry[0] == kind),
+            )
+        )
+        for index, (old, new) in enumerate(pairs):
+            key = f"{prefix}{kind}" + (f"[{index}]" if len(pairs) > 1 else "")
+            value_a, value_b = old and old[1], new and new[1]
+            unit_a, unit_b = (old and old[2]) or None, (new and new[2]) or None
+            if value_a != value_b:
+                changes[key] = {"from": value_a, "to": value_b, "unit": ""}
+            if unit_a != unit_b:
+                changes[f"{key}.unit"] = {"from": unit_a, "to": unit_b, "unit": ""}
+            changes |= compare_auxiliary(
+                old[3] if old else (), new[3] if new else (), f"{key}."
+            )
     return changes
 
 

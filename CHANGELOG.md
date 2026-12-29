@@ -83,6 +83,11 @@ process.
   (#196).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- Without `--out`, every export goes to a new private folder in the temporary
+  directory and prints the full path, as `--serve` did already. The path was the same
+  each time, other users could read the page, and a link placed there made the export
+  overwrite another file. Scripts that used the old path, and `--reuse-assets`, now
+  need `--out` (#200).
 - `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
   the previous export to `g.gltf`, or has another size now. It was replaced without a
   message before. Remove the file or choose another name (#193).
@@ -92,8 +97,18 @@ process.
   `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
   stretched without a message. `--diff` no longer reports such a scale as a change,
   but lists it under the limitations of the comparison (#197).
+- `--diff` returns 1 instead of 0 for two files that differ in the `lunit` of a `tet`
+  or of a facet of a `tessellated` solid (#194).
 - `--view-state` stops the export with exit code 2 if the viewer could not load the
   view. Before, only the exported page reported this (#206).
+- `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
+  changed copy numbers, auxiliary entries, property tables, materials in external
+  files, and more solid parameters (#195).
+- The report of `--diff` has `complete: false` in more cases, also when both files
+  have the same problem, such as a missing external file, an unknown unit or a scale
+  of -2. The exit code does not show this: a script that takes 0 as
+  "equal" must also check `complete`. The new field `incompleteReasons` says why
+  (#195).
 
 ### Command line
 
@@ -109,6 +124,9 @@ process.
 - Exporting a lazy viewer to the same place again removes the files of the previous
   export that are no longer used. Files left behind by earlier versions stay: delete
   the `.assets` folder once and export again to get rid of them (#115).
+- An export without `--out` that fails or is stopped with Ctrl+C no longer leaves an
+  empty folder in the temporary directory. If it has already written files, it says
+  in which folder they are (#232).
 - `--view-state` embeds only the entries that the viewer knows. Notes and paths added
   to the file stayed in the page before, also with `--redact-paths` (#206).
 - With `--backend pyg4ometry`, an export could contain text from other local files.
@@ -157,6 +175,26 @@ process.
 - When the solid or material of repeated, same-named placements changes, `--diff`
   and `--compare` report each copy that stayed in place as changed. They were
   ambiguous before (#129).
+- `lunit` of a `tet` or of a facet is compared. Before, a tenfold change of size gave
+  "no difference". Facets with `type="RELATIVE"` are compared by their resulting
+  vertices, so they equal absolute facets in the same place (#194).
+- Units are applied to the same values as in Geant4. Angles of `twistedtrap`,
+  `twistedtubs` (`totphi`) and `reflectedSolid` were compared as lengths, and numbers
+  without a unit, such as `cutTube` normals and `dx` and `dy` of an `elcone`, changed
+  with `lunit`. Of a `cutTube` normal, only the direction is compared (#194).
+- `--diff` and `--compare` no longer miss these changes (#195):
+  - materials in external files, which were compared by name only;
+  - the numbers in the property tables of a material, and densities given by name
+    (`Dref`);
+  - the solid that a `reflectedSolid` refers to;
+  - values such as `PhiTwist` or a density that use the variable of a `<loop>`, in the
+    loop or before it: all of them had the value of its last step;
+  - the definition that Geant4 reads first, when several files or Geant4 itself have a
+    material, element or isotope of the same name;
+  - copy numbers and auxiliary entries such as `SensDet`.
+- When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
+  and the reasons, and neither it nor the comparison page says "No differences in the
+  compared fields" (#195).
 
 ### Viewers
 

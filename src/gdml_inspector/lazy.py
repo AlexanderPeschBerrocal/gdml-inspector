@@ -1146,7 +1146,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
-    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: a new private folder in the temporary "
+        "directory)",
+    )
     add_geometry_options(
         parser, quality="fast", max_objects=500_000, max_vertices=500_000_000
     )
@@ -1249,7 +1255,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--reuse-assets",
         action="store_true",
-        help="Rewrite and optionally serve an existing output HTML without rebuilding its binary chunks",
+        help="Rewrite and optionally serve the existing HTML at --out without rebuilding its binary chunks",
     )
     parser.add_argument(
         "--view-state",
@@ -1291,6 +1297,10 @@ def parse_args(argv: Sequence[str]) -> tuple[argparse.Namespace, set[str]]:
         ],
     )
     if args.reuse_assets:
+        if args.out is None:
+            build_parser().error(
+                "--reuse-assets needs --out with the path of the existing export"
+            )
         # Nothing is built, so nothing is checked or reported either. The
         # grouping options are compared with those of the existing export.
         warn_ignored_with(given, "reuse_assets", ["validate_only", "strict", "report"])
@@ -1339,7 +1349,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ]
 
     if args.reuse_assets:
-        output = (args.out or default_output(default_name, private=False)).resolve()
+        output = args.out.resolve()
         outputs = [("--out", output), ("--bundle", args.bundle)]
         check_outputs(outputs, inputs)
         if not output.exists():
@@ -1381,12 +1391,12 @@ def main(argv: Sequence[str] | None = None) -> int:
                 warn(f"removed the embedded saved view, which cannot be used: {exc}")
                 del manifest["viewState"]
         write_html(manifest, output)
-        if args.bundle is not None:
-            write_bundle(manifest, output, args.bundle)
-            print(f"Wrote bundle {args.bundle}")
         print(
             f"Rewrote {output} using {len(manifest['chunks']):,} existing binary chunks."
         )
+        if args.bundle is not None:
+            write_bundle(manifest, output, args.bundle)
+            print(f"Wrote bundle {args.bundle}")
         if args.serve:
             serve_file(
                 output,
@@ -1415,8 +1425,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except GroupingError as error:
         print(f"Invalid grouping: {error}", file=sys.stderr)
         return 2
-    output = args.out or default_output(
-        default_name, private=args.serve and not args.validate_only
+    # --validate-only writes no page, so it needs no folder: the path is unused.
+    output = args.out or (
+        args.gdml.with_name(default_name)
+        if args.validate_only
+        else default_output(default_name)
     )
     output = output.resolve()
 
@@ -1497,6 +1510,8 @@ def _finish_lazy_export(
                 print(f"Warning: {note}.", file=sys.stderr)
             manifest["viewState"] = view_state
         write_html(manifest, output)
+        print(f"Wrote {output}")
+        print(f"Assets: {output.parent / (output.stem + '.assets')}")
         # Only now, so that a failed export does not delete anything.
         removed = remove_stale_files(output, previous)
         if args.bundle is not None:
@@ -1505,8 +1520,6 @@ def _finish_lazy_export(
         diagnostics = manifest["diagnostics"]
         warnings = manifest["warnings"]
         asset_bytes = sum(int(chunk["bytes"]) for chunk in manifest["chunks"])
-        print(f"Wrote {output}")
-        print(f"Assets: {output.parent / (output.stem + '.assets')}")
         if removed:
             print(f"Removed {removed} unused file(s) of the previous export")
         print(

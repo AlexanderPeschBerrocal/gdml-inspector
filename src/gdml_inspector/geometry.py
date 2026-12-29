@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
 
 from . import __version__, csg, loops, placements, solid_checks, xmlfile
 from .feature_edges import feature_edge_masks
@@ -122,6 +122,7 @@ _EXTRA_KEYS = {
     "divisionvol": {"number", "width", "offset"},
     "paramvol": {"ncopies"},
     "parameters": {"number"},
+    "physvol": {"copynumber"},
 }
 _EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
@@ -158,6 +159,14 @@ _EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
 
 
 MatrixValues = dict[str, tuple[int, list[float]]]
+
+
+class FileScope(NamedTuple):
+    """The names that expressions and materials of one file can use."""
+
+    constants: dict[str, float]
+    matrices: MatrixValues
+    materials: ET.Element | None
 
 
 def evaluate_expression(
@@ -1670,6 +1679,12 @@ class GDMLSceneBuilder:
         self.scales: dict[str, ET.Element] = {}
         self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
+        # External files by the prefix of their names.
+        self.scopes: dict[str, FileScope] = {}
+        # The order in which Geant4 reads the files (with None) and their volumes.
+        self.reading_order: list[tuple[str, ET.Element | None]] = []
+        # Identifiers of the invalid scales whose effect in Geant4 is not certain.
+        self.uncertain_scales: set[str] = set()
         self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = dict(document.files)
         self.has_files = bool(document.files or document.problems)
@@ -1687,6 +1702,9 @@ class GDMLSceneBuilder:
         self.placement_counts = dict.fromkeys(PLACEMENT_STATUSES, 0)
         self.feature_edge_cache: dict[str, bytes] = {}
         self._local_matrices: dict[int, Mat4] = {}
+        # The physvol whose volume is being traversed; None for the world and in an
+        # assembly.
+        self.current_physvol: ET.Element | None = None
         # Each volume's daughter lists, found once however often the volume
         # is placed.
         self._daughters: dict[
@@ -1745,6 +1763,8 @@ class GDMLSceneBuilder:
                 pass
             resolved = evaluate_expression(value, self.constants, self.matrices)
             if resolved is None:
+                if key == "copynumber":
+                    continue  # not geometry; the comparison reports it
                 construct = tag_name(element)
                 self.scene.diagnose(
                     "unevaluable-expression",
@@ -1921,6 +1941,9 @@ class GDMLSceneBuilder:
                     effect += (
                         " 0 is taken as 1; in Geant4 it gives an invalid rotation."
                     )
+                identifier = f"{parent}/{name}:{given}"
+                if ref in self.assemblies or min(scale) <= 0:
+                    self.uncertain_scales.add(identifier)
                 self.scene.diagnose(
                     "invalid-scale",
                     "error",
@@ -1928,7 +1951,7 @@ class GDMLSceneBuilder:
                     "scale",
                     f"Placement {name!r} in {parent!r} has the scale ({given}), but "
                     f"Geant4 only supports 1 and -1. {effect}",
-                    identifier=f"{parent}/{name}:{given}",
+                    identifier=identifier,
                 )
 
     def _parse_local(self) -> None:
@@ -2517,6 +2540,7 @@ class GDMLSceneBuilder:
                         identifier=ref,
                     )
                     continue
+                self.current_physvol = pv if stretch is None else None
                 self.traverse(child_vol, child_matrix, child_path, depth + 1, ancestors)
             if self._budget_exceeded():
                 self._record_budget_exceeded()
