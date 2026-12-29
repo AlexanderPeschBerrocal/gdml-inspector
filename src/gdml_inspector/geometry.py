@@ -1683,6 +1683,8 @@ class GDMLSceneBuilder:
         self.scopes: dict[str, FileScope] = {}
         # The order in which Geant4 reads the files (with None) and their volumes.
         self.reading_order: list[tuple[str, ET.Element | None]] = []
+        # Identifiers of the invalid scales whose effect in Geant4 is not certain.
+        self.uncertain_scales: set[str] = set()
         self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = dict(document.files)
         self.has_files = bool(document.files or document.problems)
@@ -1930,6 +1932,9 @@ class GDMLSceneBuilder:
                     effect += (
                         " 0 is taken as 1; in Geant4 it gives an invalid rotation."
                     )
+                identifier = f"{parent}/{name}:{given}"
+                if ref in self.assemblies or min(scale) <= 0:
+                    self.uncertain_scales.add(identifier)
                 self.scene.diagnose(
                     "invalid-scale",
                     "error",
@@ -1937,7 +1942,7 @@ class GDMLSceneBuilder:
                     "scale",
                     f"Placement {name!r} in {parent!r} has the scale ({given}), but "
                     f"Geant4 only supports 1 and -1. {effect}",
-                    identifier=f"{parent}/{name}:{given}",
+                    identifier=identifier,
                 )
 
     def _parse_local(self) -> None:

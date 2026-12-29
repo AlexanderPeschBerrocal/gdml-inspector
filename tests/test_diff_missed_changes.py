@@ -18,6 +18,7 @@ from gdml_inspector.semantic import build_model
 
 BOX = '<box name="shape" x="2" y="4" z="6" lunit="mm"/>'
 WORLD = '<materialref ref="Galactic"/><solidref ref="world_box"/>'
+LEAF = '<volumeref ref="leaf"/>'
 SAME = {"added": 0, "removed": 0, "changed": 0, "ambiguous": 0, "uncomparable": 0}
 
 
@@ -212,6 +213,40 @@ def test_the_same_problem_in_both_files_is_not_a_proof(geometry, capsys, problem
     assert "COMPARISON INCOMPLETE" in printed
     assert "No differences in the compared fields." not in printed
     assert text in printed
+
+
+def scaled(geometry, *scales, ref="leaf"):
+    placed = "".join(
+        place(f"p{i}", f'<volumeref ref="{ref}"/><scale x="{x}" y="1" z="1"/>')
+        for i, x in enumerate(scales)
+    )
+    assembly = f'<assembly name="group">{place("part", LEAF)}</assembly>'
+    world = f'<volume name="world">{WORLD}{placed}</volume>'
+    return geometry(structure=volume("leaf") + assembly + world)
+
+
+def test_a_positive_scale_of_a_volume_has_no_effect(geometry):
+    """Geant4 never resizes a volume, so nothing is guessed. Exported files can have
+    many scales such as 0.99998."""
+    rounded = scaled(geometry, *(0.99998 + i / 1e7 for i in range(20)))
+    for report in (
+        compare(rounded, rounded),
+        compare(rounded, scaled(geometry, *[1] * 20)),
+    ):
+        assert_same(report)
+        text = report["limitations"][0]
+        assert text.startswith("Source A: 20 placements have a scale other than 1")
+
+
+@pytest.mark.parametrize("scale, ref", [(-2, "leaf"), (0, "leaf"), (2, "group")])
+def test_other_scales_are_incomplete_with_one_reason(geometry, scale, ref):
+    path = scaled(geometry, *[scale] * 20, 3, ref=ref)
+    report = compare(path, path)
+    assert report["complete"] is False
+    count = 21 if ref == "group" else 20
+    texts = [f"Source {s}: {count} placements have a scale" for s in "AB"]
+    for text, reason in zip(texts, report["incompleteReasons"], strict=True):
+        assert reason.startswith(text)
 
 
 def test_a_scale_of_minus_one_against_minus_two_is_incomplete(geometry):
@@ -421,6 +456,24 @@ def test_numbers_do_not_depend_on_the_length_unit(geometry, kind, attribute):
     assert_same(compare(write(5, "mm"), write(5, "cm")))
     entry = changes(compare(write(5, "mm"), write(0.5, "cm")))["world/placed"]
     assert entry["dimensions"][attribute] == {"from": 5.0, "to": 0.5, "unit": ""}
+
+
+def test_equal_components_match_whatever_their_order(geometry):
+    elements = "".join(
+        f'<element name="{name}" Z="1"><atom value="1.008"/></element>'
+        for name in ("Ha", "Hb")
+    )
+
+    def write(*parts):
+        fractions = "".join(f'<fraction n="{n}" ref="{ref}"/>' for ref, n in parts)
+        mixture = f'<material name="Mix"><D value="1"/>{fractions}</material>'
+        return geometry(
+            materials=elements + mixture, structure=leaf_and_world(ref="Mix")
+        )
+
+    first = write(("Ha", 0.1), ("Hb", 0.9))
+    assert_same(compare(first, write(("Hb", 0.9), ("Ha", 0.1))))
+    assert changes(compare(first, write(("Ha", 0.2), ("Hb", 0.8))))
 
 
 def test_the_normals_of_a_cut_tube_do_not_depend_on_the_length_unit(geometry):

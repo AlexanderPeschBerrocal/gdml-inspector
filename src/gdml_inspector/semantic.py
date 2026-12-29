@@ -179,6 +179,8 @@ class SemanticModel:
     materials: dict[str, Description]
     external_materials: set[str]
     diagnostics: list[base.DiagnosticDict]
+    # Identifiers of the invalid-scale diagnostics with an uncertain effect in Geant4.
+    uncertain_scales: set[str]
     userinfo: tuple[Auxiliary, ...]  # belongs to the file, not to a volume
     referenced: set[Path]  # the other files that the source names
 
@@ -617,7 +619,8 @@ class _Describer:
                         out.issues.append(_unknown_unit(tag, kind, ref, unit_text))
         for name, child_el in properties.items():
             self._property(child_el, f"property[{name}]", scope, out)
-        components.sort(key=lambda c: (c[0], c[1]))
+        # The amount decides between components that are equal otherwise.
+        components.sort(key=lambda c: (c[0], c[1], c[2] is None, c[2] or 0.0))
         for index, (tag, _, amount, component) in enumerate(components):
             component_prefix = f"{tag}[{index}]."
             if amount is not None:
@@ -717,6 +720,7 @@ def build_model(path: Path) -> SemanticModel:
         external_materials=walker.external_materials,
         userinfo=read_auxiliary(base.child(walker.root, "userinfo"), True),
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
+        uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,
     )
 

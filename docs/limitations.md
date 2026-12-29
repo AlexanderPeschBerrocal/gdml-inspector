@@ -295,7 +295,9 @@ containers are all included and no budget applies. Remaining limits:
 - Angle values are compared as numbers: `startphi="0"` and `startphi="360"` with
   `aunit="deg"` differ even when they describe the same solid.
 - Placement scales are compared [as they are drawn](#placement-scales): a scale of 2
-  equals no scale. Such a scale makes the comparison incomplete.
+  equals no scale, and is listed under the limitations of the report. The comparison
+  is incomplete if the effect in Geant4 is not certain: for a negative scale other than
+  -1, a scale of 0, and any scale of an assembly other than 1 and -1.
 - Orientation compares normalized columns of the world transform; scale compares
   column lengths, which are always 1 for a placement. Rotation and reflection
   share one orientation category. The implementation does not report

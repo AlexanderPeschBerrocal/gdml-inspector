@@ -104,7 +104,7 @@ process.
   files, and more solid parameters (#195).
 - The report of `--diff` has `complete: false` in more cases, also when both files
   have the same problem, such as a missing external file, an unknown unit or a scale
-  other than 1 and -1. The exit code does not show this: a script that takes 0 as
+  of -2. The exit code does not show this: a script that takes 0 as
   "equal" must also check `complete`. The new field `incompleteReasons` says why
   (#195).
 

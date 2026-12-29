@@ -372,6 +372,19 @@ def _summary_item(obj: Placement) -> dict[str, object]:
     }
 
 
+def _scale_texts(label: str, scales: list[base.DiagnosticDict]) -> list[str]:
+    """One text for all of them: a file can have thousands."""
+    if not scales:
+        return []
+    count = sum(diagnostic["count"] for diagnostic in scales)
+    text = scales[0]["message"]
+    if count > 1:
+        text = (
+            f"{count} placements have a scale other than 1 and -1, for example: {text}"
+        )
+    return [f"Source {label}: {text}"]
+
+
 def build_report(
     model_a: SemanticModel,
     model_b: SemanticModel,
@@ -471,7 +484,16 @@ def build_report(
                 f"Source {label}: {count} {tag} construct(s) are not expanded; "
                 "only their declared parameters were compared."
             )
+        scales = [d for d in model.diagnostics if d["code"] == "invalid-scale"]
+        uncertain = [d for d in scales if d["identifier"] in model.uncertain_scales]
+        # Geant4 never resizes a volume, so a positive scale of one has no effect.
+        harmless = [d for d in scales if d not in uncertain]
+        reasons.extend(_scale_texts(label, uncertain))
+        limitations.extend(_scale_texts(label, uncertain))
+        limitations.extend(_scale_texts(label, harmless))
         for diagnostic in model.diagnostics:
+            if diagnostic["code"] == "invalid-scale":
+                continue
             message = f"Source {label}: {diagnostic['message']}"
             affects = diagnostic["code"] not in HARMLESS_DIAGNOSTICS
             if affects:
