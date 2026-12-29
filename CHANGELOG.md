@@ -90,7 +90,10 @@ process.
   stops with exit code 2 and writes nothing. This covers `--out`, `--report`,
   `--bundle` and the files written beside them, and as inputs also the files that the
   GDML file refers to, `--view-state` and `--grouping-rules`. Two outputs with the same
-  path are refused too (#193).
+  path are refused too, and so is an output in a folder whose path is that of another
+  output (#193).
+- `--gltf` to an existing `.gltf` file removes the `.bin` file of the previous export
+  if nothing is drawn any more (#193).
 - Options that have no effect give a warning, such as `--port` without `--serve`,
   `--fail-on` without `--strict` or a `--default-load` name that does not exist
   (#114).

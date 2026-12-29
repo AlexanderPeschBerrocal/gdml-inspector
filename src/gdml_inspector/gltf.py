@@ -26,7 +26,7 @@ from urllib.parse import quote, unquote
 
 from . import __version__
 from . import geometry as base
-from ._options import HelpFormatter, add_geometry_options
+from ._options import HelpFormatter, add_geometry_options, warn
 from ._outputs import OutputConflict, check_outputs
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
 
@@ -333,23 +333,35 @@ def write_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
 
 
-def check_bin_file(path: Path) -> None:
-    """Refuse to replace a .bin file that the .gltf file now at ``path`` does not
-    use. One that it does use is from the previous export."""
-    bin_path = path.with_suffix(".bin")
-    if not bin_path.exists():
-        return
+def uses_bin_file(path: Path) -> bool:
+    """Whether there is a .gltf file at ``path`` that uses the .bin file beside it,
+    as after a previous export."""
+    name = path.with_suffix(".bin").name
     try:
         buffers = json.loads(path.read_text(encoding="utf-8"))["buffers"]
-        if any(unquote(buffer.get("uri", "")) == bin_path.name for buffer in buffers):
-            return
+        return any(unquote(buffer.get("uri", "")) == name for buffer in buffers)
     except (OSError, ValueError, LookupError, TypeError, AttributeError):
-        pass  # no .gltf file, or not one with buffers
-    raise OutputConflict(
-        f"{path.name} needs a second file, {bin_path}, but that exists and is not "
-        "from a previous export to the same place. Choose another --out name, or "
-        "remove the file if you do not need it; nothing was written."
-    )
+        return False  # no .gltf file, or not one with buffers
+
+
+def replace_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None:
+    """Write a .gltf file and its .bin file in place of a previous export. A .bin
+    file that is not from that export is neither replaced nor removed."""
+    bin_path = path.with_suffix(".bin")
+    replaceable = uses_bin_file(path)
+    if binary_data and bin_path.exists() and not replaceable:
+        raise OutputConflict(
+            f"{path.name} needs a second file, {bin_path}, but that exists and is not "
+            "from a previous export to the same place. Choose another --out name, or "
+            "remove the file if you do not need it; nothing was written."
+        )
+    write_gltf_external(gltf_json, binary_data, path)
+    if not binary_data and replaceable and bin_path.is_file():
+        try:
+            bin_path.unlink()
+            print(f"Removed {bin_path} of the previous export")
+        except OSError as error:
+            warn(f"could not remove a file of the previous export: {error}")
 
 
 def output_path(text: str) -> Path:
@@ -410,8 +422,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             [("the input file", args.gdml)],
             builder.referenced,
         )
-        if external:
-            check_bin_file(output)
         output.parent.mkdir(parents=True, exist_ok=True)
 
     builder_cls: type[GltfGDMLSceneBuilder] | type[GltfPyg4ometrySceneBuilder] = (
@@ -442,7 +452,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     gltf_json, binary_data = build_gltf(builder)
 
     if output.suffix.lower() == ".gltf":
-        write_gltf_external(gltf_json, binary_data, output)
+        replace_gltf_external(gltf_json, binary_data, output)
     else:
         write_glb(gltf_json, binary_data, output)
     print(f"Wrote {output}")

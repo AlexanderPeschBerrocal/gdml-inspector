@@ -10,6 +10,8 @@ from pathlib import Path
 # What a file is to the user (an option, "the input file"), and where it is.
 Named = tuple[str, Path]
 
+_ADVICE = "Choose another path; nothing was written."
+
 
 class OutputConflict(Exception):
     """An output path that cannot be used. The command line exits with code 2."""
@@ -33,23 +35,42 @@ def check_outputs(
     outputs: Iterable[tuple[str, Path | None]],
     inputs: Iterable[tuple[str, Path | None]],
     references: Iterable[Path] = (),
+    folders: Iterable[Named] = (),
 ) -> None:
     """Raise OutputConflict if an output is the same file as one of the inputs,
-    a file that they refer to (``references``) or an output with another name.
-    Options that were not given (None) are skipped."""
+    a file that they refer to (``references``) or an output with another name, or
+    if a file would have to be a folder or the other way round. ``folders`` are
+    outputs that are folders, so other outputs can be inside them. Options that
+    were not given (None) are skipped."""
     used: dict[Hashable, Named] = {}
     read = [*inputs, *(("a file that the input refers to", p) for p in references)]
     for name, path in read:
         if path is not None:
             for key in _identities(path):
                 used.setdefault(key, (name, path))
-    for name, path in outputs:
-        if path is None:
-            continue
+    files = [(name, path) for name, path in outputs if path is not None]
+    for name, path in [*files, *folders]:
         for key in _identities(path):
             other, other_path = used.setdefault(key, (name, path))
             if other != name:
                 raise OutputConflict(
-                    f"{name} ({path}) would overwrite {other} ({other_path}). "
-                    "Choose another path; nothing was written."
+                    f"{name} ({path}) would overwrite {other} ({other_path}). {_ADVICE}"
                 )
+    written = {path.resolve(): (name, path) for name, path in files}
+    for name, path in files:
+        if path.is_dir():
+            raise OutputConflict(f"{name} ({path}) is a folder. {_ADVICE}")
+        for parent in path.resolve().parents:
+            if parent in written:
+                other, other_path = written[parent]
+                raise OutputConflict(
+                    f"{name} ({path}) needs a folder at the path of {other} "
+                    f"({other_path}). {_ADVICE}"
+                )
+            if parent.exists():
+                if not parent.is_dir():
+                    raise OutputConflict(
+                        f"{name} ({path}) cannot be written: {parent} is a file, not "
+                        f"a folder. {_ADVICE}"
+                    )
+                break

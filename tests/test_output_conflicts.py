@@ -244,3 +244,61 @@ def test_an_unrelated_bin_file_is_kept(refused, folder, gltf):
     refused("--gltf b.gdml --out g.gltf", "g.bin", "previous export")
     assert cli.main("--gltf b.gdml --out g.glb".split()) == 0
     assert (folder / "g.bin").read_bytes() == b"mine"
+    # An export without meshes writes no .bin file, so it does not need the name.
+    assert cli.main("--gltf b.gdml --max-objects 0 --out g.gltf".split()) == 0
+    assert (folder / "g.bin").read_bytes() == b"mine"
+    refused("--gltf b.gdml --out g.gltf", "g.bin", "previous export")
+
+
+@pytest.mark.parametrize("name", ["g", "a&b"])
+def test_an_export_without_meshes_removes_the_bin_file_of_the_previous_one(
+    folder, name, capsys
+):
+    export = f"--gltf b.gdml --out {name}.gltf"
+    empty = f"{export} --max-objects 0"
+    assert cli.main(export.split()) == 0
+    first = snapshot(folder)
+    capsys.readouterr()
+    assert cli.main(empty.split()) == 0
+    assert "Removed" in capsys.readouterr().out
+    assert not (folder / f"{name}.bin").exists()
+    assert cli.main(empty.split()) == 0
+    assert "Removed" not in capsys.readouterr().out
+    assert cli.main(export.split()) == 0
+    assert snapshot(folder) == first
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "in.gdml --out new --report new/r.json",
+        "in.gdml --out new/r/v.html --report new/r",
+        "in.gdml --out linked/new --report sub/new/x/r.json",
+        "--lazy in.gdml --out new --report new/r.json",
+        "--lazy in.gdml --out new --bundle new/v.zip",
+        "--lazy in.gdml --out new/v.html --bundle new",
+        "--lazy in.gdml --out new/v.html --report new/v.assets/placements.json/r.json",
+        "--gltf in.gdml --out new.glb --report new.glb/r.json",
+        "--gltf in.gdml --out new.gltf --report new.bin/r.json",
+        # Files and folders that exist already
+        "in.gdml --out v.html --report in.gdml/r.json",
+        "in.gdml --out v.html --report b.gdml/x/r.json",
+        "in.gdml --out v.html --report sub",
+        "--lazy in.gdml --out v.html --bundle sub",
+        "--diff in.gdml b.gdml --report sub",
+        "--compare in.gdml b.gdml --out sub",
+        "--gltf in.gdml --out g.glb --report sub",
+    ],
+)
+def test_a_file_cannot_be_a_folder(refused, folder, command):
+    os.symlink("sub", folder / "linked")
+    refused(command, "folder")
+
+
+def test_other_outputs_in_a_new_assets_folder(folder):
+    command = (
+        "--lazy b.gdml --out v.html --report v.assets/r.json --bundle v.assets/x/v.zip"
+    )
+    assert cli.main(command.split()) == 0
+    assert (folder / "v.assets" / "r.json").is_file()
+    assert (folder / "v.assets" / "x" / "v.zip").is_file()

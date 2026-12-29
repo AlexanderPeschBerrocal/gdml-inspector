@@ -881,17 +881,17 @@ _SETTING_OPTIONS = {
 
 def possible_assets(output: Path, others: Iterable[Path | None]) -> list[Path]:
     """The paths in the assets folder of ``output`` that matter for a comparison
-    with ``others``, before the names of the new files are known: the folder, the
-    files that an export can replace, and those of ``others`` that are where it
-    can write or, in the spill folder, delete."""
+    with ``others``, before the names of the new files are known: the files that an
+    export can replace, and those of ``others`` (or folders that they are in) that
+    are where it can write or, in the spill folder, delete."""
     folder = output.parent / f"{output.stem}.assets"
     spill = (folder / SPILL_FOLDER).resolve()
-    paths = [folder]
+    paths = []
     names = {entry.name for entry in folder.iterdir()} if folder.is_dir() else set()
     for other in others:
         if other is not None:
             resolved = other.resolve()
-            names |= {other.name, resolved.name}
+            names |= {other.name, resolved.name, *(p.name for p in resolved.parents)}
             if resolved.is_relative_to(spill):
                 paths.append(resolved)
     return paths + [
@@ -1401,12 +1401,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def prepare_output() -> None:
         outputs = [("--report", args.report)]
+        folders = []
         if not args.validate_only:
             outputs += [("--out", output), ("--bundle", args.bundle)]
             others = [path for _, path in [*inputs, *outputs]]
             assets = possible_assets(output, [*others, *builder.referenced])
             outputs += [("an asset file of --out", path) for path in assets]
-        check_outputs(outputs, inputs, builder.referenced)
+            folder = output.parent / f"{output.stem}.assets"
+            folders = [("the assets folder of --out", folder)]
+        check_outputs(outputs, inputs, builder.referenced, folders)
         output.parent.mkdir(parents=True, exist_ok=True)
         if not args.validate_only:
             spill_dir = output.parent / f"{output.stem}.assets" / SPILL_FOLDER
