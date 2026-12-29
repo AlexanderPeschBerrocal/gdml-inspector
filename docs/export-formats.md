@@ -137,11 +137,31 @@ identity limits are documented in [limitations](limitations.md#geometry-export-g
 Diff JSON (`schema` 2) records both input paths/digests, the tolerances by kind,
 units, summary counts, classified changes (each changed value with its
 `unit`), ambiguous and uncomparable
-placements, a per-file `coverage` block, limitations and a `complete` flag. It
+placements, a per-file `coverage` block, limitations, a `complete` flag and the
+`incompleteReasons`, a list of texts that is empty for a complete comparison. It
 compares the parsed structure and definitions, not meshes. Compared with schema 1
 (no `schema` key): `summary` gains `uncomparable`; `material` changes add
 `properties` and may name the same material on both sides; nested solid keys use
 dotted paths; `backendA`/`backendB` are always `"structure"`; and the
 "Boolean ... not compared" limitation is gone.
+Added later without a new schema number, because no existing field changed its form:
+`incompleteReasons`, and in a changed placement `copynumber` (`from`, `to`) and
+`auxiliary` (changed values by the path of their types, such as `Region.gamcut`).
+Readers should accept further fields of a change.
+
+A changed property table is one entry of the material's `properties`, however many
+values it has. `from` and `to` are its numbers of rows and columns (`null` if the
+material has no such table), `changedValues` counts the values that differ or that only
+one table has, and `firstChanges` has the first three of them:
+
+```json
+"property[RINDEX]": {
+  "from": [200, 2], "to": [200, 2], "unit": "", "changedValues": 1,
+  "firstChanges": [{"row": 4, "column": 2, "from": 1.33, "to": 1.34}]
+}
+```
+
+Everything else that changed is listed completely, once for every placement.
+
 Changes to report fields or exit semantics require compatibility documentation
 and fixture checks in [the comparison tests](../tests/test_diff.py).

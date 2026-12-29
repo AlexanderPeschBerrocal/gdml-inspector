@@ -944,9 +944,12 @@ def test_the_summary_claims_no_differences_only_without_any(
     if bucket:
         report["summary"][bucket] = 1
         report["complete"] = bucket not in {"ambiguous", "uncomparable"}
+        if not report["complete"]:
+            report["incompleteReasons"] = ["the reason"]
     diff.print_summary(report)
     out = capsys.readouterr().out
-    assert ("No differences" in out) is (bucket in {None, "uncomparable"})
-    assert ("Comparison incomplete" in out) is (bucket in {"ambiguous", "uncomparable"})
-    assert ("group(s) were not paired" in out) is (bucket == "ambiguous")
-    assert ("some fields could not be compared" in out) is (bucket == "uncomparable")
+    assert ("No differences in the compared fields." in out) is (bucket is None)
+    incomplete = bucket in {"ambiguous", "uncomparable"}
+    assert ("COMPARISON INCOMPLETE" in out) is incomplete
+    assert ("- the reason\n" in out) is incomplete
+    assert ("no differences were found" in out) is (bucket == "uncomparable")

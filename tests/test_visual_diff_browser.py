@@ -229,8 +229,10 @@ def test_uncomparable_geometry_is_not_styled_unchanged(page, tmp_path, write_gdm
   <physvol name="odd"><volumeref ref="leaf"/></physvol></volume>"""
     path = write_gdml(solids=solids, structure=leaf)
     open_compare(page, tmp_path, path, path)
-    assert "Comparison incomplete" in page.inner_text("#limitations")
-    assert page.query_selector("#noDifferences") is not None
+    warning = page.inner_text("#limitations")
+    assert "Comparison incomplete" in warning
+    assert "1 placement(s) could not be fully compared" in warning
+    assert page.query_selector("#noDifferences") is None
     (row,) = page.query_selector_all("#changeList li[data-status]")
     assert row.get_attribute("data-status") == "uncomparable"
     assert override(page, "a", "world/odd") == [124, 58, 237, 255]
@@ -251,3 +253,75 @@ def test_hide_unchanged_hides_only_unchanged_placements(review):
     settle(page)
     assert not page.is_checked("#hideUnchanged")
     assert pane(page, "a").evaluate("objectVisible.every(v => v === 1)")
+
+
+def test_copy_numbers_and_auxiliary_entries_are_shown(page, tmp_path, write_gdml):
+    def write(number, value):
+        return write_gdml(
+            solids='<box name="shape" x="20" y="20" z="20"/>',
+            structure=f"""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/>
+  <auxiliary auxtype="SensDet" auxvalue="{value}"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="cell" copynumber="{number}"><volumeref ref="leaf"/></physvol>
+</volume>""",
+        )
+
+    errors = open_compare(page, tmp_path, write(0, "&lt;b&gt;"), write(7, "Calo"))
+    (row,) = page.query_selector_all("#changeList li[data-status]")
+    assert row.query_selector(".aspects").inner_text() == "copynumber, auxiliary"
+    select(page, "world/cell")
+    tables = page.eval_on_selector_all(
+        "#details table", "tables => tables.map(t => [...t.rows].map(r => r.innerText))"
+    )
+    assert tables == [
+        ["A\t0", "B\t7"],
+        ["Field\tA\tB\tUnit", "SensDet\t<b>\tCalo\t"],
+    ]
+    assert errors == []
+
+
+def test_a_missing_file_on_both_sides_is_not_shown_as_equal(page, tmp_path, write_gdml):
+    path = write_gdml(
+        solids=SOLIDS,
+        structure="""
+<volume name="cell"><materialref ref="G4_Si"/><solidref ref="cell_box"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="cell"><volumeref ref="cell"/></physvol>
+  <physvol name="part"><file name="nowhere.gdml"/></physvol></volume>""",
+    )
+    open_compare(page, tmp_path, path, path)
+    warning = page.inner_text("#limitations")
+    assert "Comparison incomplete. No differences were found, but" in warning
+    # Once for each file, although the limitations repeat the reasons.
+    assert warning.count("nowhere.gdml") == 2
+    assert page.query_selector("#noDifferences") is None
+    assert "comparison is incomplete" in page.inner_text("#changeList")
+
+
+def test_a_changed_property_table_is_summarised(page, tmp_path, write_gdml):
+    def write(factor):
+        values = " ".join(f"{row} {row * factor}" for row in range(1, 101))
+        return write_gdml(
+            define=f'<matrix name="table" coldim="2" values="{values}"/>',
+            materials='<material name="Glass" Z="14"><property name="RINDEX" '
+            'ref="table"/><D value="2"/><atom value="28"/></material>',
+            solids='<box name="shape" x="20" y="20" z="20"/>',
+            structure="""
+<volume name="leaf"><materialref ref="Glass"/><solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="cell"><volumeref ref="leaf"/></physvol></volume>""",
+        )
+
+    errors = open_compare(page, tmp_path, write(1), write(2))
+    select(page, "world/cell")
+    table = page.query_selector_all("#details table")[1]
+    rows = [row.inner_text().split("\t") for row in table.query_selector_all("tr")]
+    assert [cell.strip() for cell in rows[1]][:3] == [
+        "property[RINDEX]",
+        "100 × 2 values",
+        "100 × 2 values",
+    ]
+    assert [cell.strip() for cell in rows[2]][:3] == ["row 1, column 2", "1", "2"]
+    assert rows[-1] == ["97 more values differ"]
+    assert errors == []
