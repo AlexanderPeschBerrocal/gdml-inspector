@@ -229,6 +229,9 @@ process.
   nearest parts (#203).
 - The first drag after an XZ or YZ view continues that view, with z upright. It turned
   the picture by 90 degrees or more before (#203).
+- Panning moves the picture with the pointer in every view direction and window size.
+  Before, it was reversed in some axis views, and vertical drags did nothing or moved
+  the picture sideways in the XZ and YZ views (#201).
 
 ## [2026.12.0] - 2026-12-23
 

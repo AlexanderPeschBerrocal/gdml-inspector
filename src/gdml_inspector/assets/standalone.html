@@ -522,15 +522,15 @@ const etaColBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT * 4).map((_v, i) 
 const etaVisBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT).fill(1), gl.STATIC_DRAW);
 const etaHighlightBuf = makeBuffer(new Float32Array(ETA_VERTEX_COUNT), gl.STATIC_DRAW);
 let etaLabels = [];
-let yaw = -0.65, pitch = 0.45, dist = radius * 1.35, panX = 0, panY = 0;
+let yaw = -0.65, pitch = 0.45, dist = radius * 1.35, panX = 0, panY = 0, panZ = 0;
 let cameraUp = [0,1,0];
-// The camera always looks at viewCenter, not the fixed global center -- a
+// The camera looks at viewCenter (plus the pan), not the fixed global center -- a
 // hierarchy focus action retargets it to a subtree's own bounds without
 // disturbing the global radius used for the zoom limits.
 let viewCenter = center.slice();
 
 let projection = 'perspective'; // or 'orthographic' (see assets/camera.js)
-function cameraState() { return {yaw, pitch, dist, panX, panY, viewCenter, up: cameraUp, projection}; }
+function cameraState() { return {yaw, pitch, dist, panX, panY, panZ, viewCenter, up: cameraUp, projection}; }
 // For world positions (labels) and, with its origin, for the shaders (see assets/camera.js).
 // `box` holds what is drawn with it: the scene, or the axes and eta lines, which may
 // reach out of it (they are drawn without a depth test).
@@ -786,7 +786,7 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
   }
   if (data.type !== 'gdml-inspector:set-camera') return;
   const c = data.camera;
-  yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.panX; panY = c.panY;
+  yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.panX; panY = c.panY; panZ = c.panZ;
   viewCenter = c.viewCenter.slice(); cameraUp = c.up.slice(); projection = c.projection;
   document.getElementById('projection').value = projection;
   lastLinkedCamera = JSON.stringify(cameraState());
@@ -795,13 +795,13 @@ render();
 
 attachNavigation(canvas, {
   orbit: (dx, dy) => { ({yaw, pitch, up: cameraUp} = orbitedCamera(cameraState(), dx, dy)); },
-  pan: (dx, dy) => { panX -= dx*dist/900; panY += dy*dist/900; },
+  pan: (dx, dy) => { [panX, panY, panZ] = draggedPan(cameraState(), dx, dy, Math.min(canvas.clientWidth, canvas.clientHeight)); },
   zoom: factor => { dist = zoomedDistance(dist, factor, radius); },
   click: pickAtClick,
 });
 buildPanelToggle();
 function setCamera(newYaw, newPitch, up) {
-  yaw=newYaw; pitch=newPitch; cameraUp=up; viewCenter=center.slice(); dist=radius*1.35; panX=0; panY=0;
+  yaw=newYaw; pitch=newPitch; cameraUp=up; viewCenter=center.slice(); dist=radius*1.35; panX=0; panY=0; panZ=0;
 }
 document.getElementById('fitAll').onclick = fitAll;
 document.getElementById('fitSelection').onclick = fitSelection;
@@ -925,7 +925,7 @@ function frameBox(box) {
     const fit = fitBox(box, radius*0.02);
     viewCenter = fit.centre; dist = fit.dist;
   }
-  panX = 0; panY = 0;
+  panX = 0; panY = 0; panZ = 0;
 }
 // Fit all: the bounds of what is currently shown (filters, hide and isolate
 // applied); with nothing shown, the whole scene, so the view is never empty.
@@ -1006,7 +1006,8 @@ renderTree();
 function captureViewSections() {
   const input = document.getElementById.bind(document);
   return {
-    camera: {yaw, pitch, dist, pan: [panX, panY], viewCenter: viewCenter.slice(), up: cameraUp.slice()},
+    // The pan goes into viewCenter: "pan" has no z, and older viewers read both.
+    camera: {yaw, pitch, dist, pan: [0, 0], viewCenter: cameraTarget(cameraState()), up: cameraUp.slice()},
     projection: {type: projection, fovDeg: CAMERA_FOV_DEG},
     display: {
       background: presentation.state(),
@@ -1057,7 +1058,7 @@ async function applyViewSections(state, report) {
   }
   if (state.camera) {
     const c = state.camera;
-    yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.pan[0]; panY = c.pan[1];
+    yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.pan[0]; panY = c.pan[1]; panZ = 0;
     cameraUp = c.up.slice();
     viewCenter = c.viewCenter ? c.viewCenter.slice() : center.slice();
     report.applied.push('camera');

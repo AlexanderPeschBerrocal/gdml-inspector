@@ -60,6 +60,9 @@ keyboard, move the focus to the 3D view: the arrow keys rotate, Shift and arrow
 keys pan, and `+` and `-` zoom. **Hide panel** gives the view the whole window.
 Rotating keeps the axis that points up on the screen upright: z after an XZ or YZ
 view, otherwise y.
+Panning moves the picture with the pointer in every view direction. In perspective,
+this is exact at the depth of the camera target; nearer parts move faster and
+farther ones slower.
 
 Six axis-view buttons
 provide consistent orientations. Choose perspective or orthographic projection;
