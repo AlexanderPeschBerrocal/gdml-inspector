@@ -149,7 +149,8 @@ The limits are those of Geant4's constructors with its default tolerance of
 1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
 with `rmin` above `rmax` at one end. If the mesh has no volume, for example for a
 `cone` with `z="0"` or with `rmin` equal to `rmax` at both ends, that is also an `invalid-solid` error, reported when the solid
-is drawn. Solids with a number that could not be evaluated and solid types that only
+is drawn. So is a valid solid smaller than about 0.1 µm, because triangles up to
+5e-9 mm² are left out. Solids with a number that could not be evaluated and solid types that only
 pyg4ometry can mesh are not checked. An `xtru` outline that crosses itself is only
 found if it cannot be meshed or has four corners. Replicas and divisions of an invalid solid are not expanded.
 

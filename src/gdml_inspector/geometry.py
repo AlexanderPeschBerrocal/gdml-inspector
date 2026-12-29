@@ -1929,8 +1929,9 @@ class GDMLSceneBuilder:
                     "error",
                     "geometry",
                     kind,
-                    f"Cannot mesh {kind} solid {ref!r}: it has no volume or an "
-                    "invalid shape. Check dimensions and vertices.",
+                    f"Cannot mesh {kind} solid {ref!r}: it has no volume, an "
+                    "invalid shape or facets that are too small. Check dimensions and "
+                    "vertices.",
                     identifier=ref,
                 )
             elif tris and (problem := angle_problem(el)):

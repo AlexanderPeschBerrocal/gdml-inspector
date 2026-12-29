@@ -290,6 +290,13 @@ def test_an_open_or_badly_wound_mesh_may_have_volume():
     assert not has_volume([])
 
 
+def test_the_message_for_a_valid_solid_too_small_to_draw(build):
+    _, meta = build('<box name="shape" lunit="nm" x="50" y="50" z="50"/>')
+    (message,) = (d["message"] for d in meta["diagnostics"] if d["severity"] == "error")
+    assert "too small" in message
+    assert "Geant4" not in message
+
+
 BAD_BOX = '<box name="bad" x="-2" y="4" z="6"/>'
 
 
