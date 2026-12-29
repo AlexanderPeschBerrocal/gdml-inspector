@@ -50,7 +50,7 @@ from .hierarchy import (
     HierarchyMixin,
     HierarchyNodeDict,
 )
-from .pyg4ometry_backend import Pyg4ometrySceneBuilder
+from .pyg4ometry_backend import Pyg4ometrySceneBuilder, without_reason
 from .server import default_output, serve_file
 from .viewstate import known_entries, load_view_state, stale_warning
 
@@ -1051,6 +1051,20 @@ def redact_manifest(manifest: dict) -> None:
     """Apply the --redact-paths policy to an already-written manifest."""
     manifest["source"] = manifest.get("sourceFile", "")
     manifest.get("provenance", {}).get("input", {}).pop("path", None)
+    # Earlier versions kept the whole text of a pyg4ometry error, which can
+    # contain paths and text of other files.
+    messages: dict[str, str] = {}
+    for item in manifest.get("diagnostics", []):
+        if item.get("code") == "pyg4ometry-fallback":
+            old = item["message"]
+            item["message"] = messages[old] = without_reason(old, item["identifier"])
+    manifest["warnings"] = [
+        next(
+            (new + w[len(old) :] for old, new in messages.items() if w.startswith(old)),
+            w,
+        )
+        for w in manifest.get("warnings", [])
+    ]
 
 
 def write_bundle(manifest: dict, output: Path, archive: Path) -> None:

@@ -107,6 +107,16 @@ def _list(entry: _Check, length: int | None = None) -> _Check:
     return check
 
 
+def _unique(entries: _Check, key: str) -> _Check:
+    def check(value: Any, name: str, unknown: list[str]) -> Any:
+        known = entries(value, name, unknown)
+        if len({entry[key] for entry in known}) != len(known):
+            raise ValueError(f'"{name}" must not contain the same {key} twice')
+        return known
+
+    return check
+
+
 def _optional(entry: _Check) -> _Check:
     return lambda value, name, unknown: (
         None if value is None else entry(value, name, unknown)
@@ -285,17 +295,23 @@ _VIEW = _object(
         "appearance": _object(
             {
                 "palette": _one_of("backend", "accessible"),
-                "materials": _list(
-                    _object(
-                        {"name": _TEXT, "color": _COLOUR, "opacity": _FRACTION},
-                        required=("name",),
-                    )
+                "materials": _unique(
+                    _list(
+                        _object(
+                            {"name": _TEXT, "color": _COLOUR, "opacity": _FRACTION},
+                            required=("name",),
+                        )
+                    ),
+                    "name",
                 ),
-                "placements": _list(
-                    _object(
-                        {"path": _TEXT, "opacity": _FRACTION},
-                        required=("path", "opacity"),
-                    )
+                "placements": _unique(
+                    _list(
+                        _object(
+                            {"path": _TEXT, "opacity": _FRACTION},
+                            required=("path", "opacity"),
+                        )
+                    ),
+                    "path",
                 ),
             },
             required=("palette", "materials", "placements"),

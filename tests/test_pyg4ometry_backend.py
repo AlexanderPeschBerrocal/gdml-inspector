@@ -5,13 +5,17 @@ different, additive layer to tests/test_diagnostics.py's own
 `_diagnose_fallback()` shape test, which needs no real pyg4ometry at all:
 here the real package actually meshes real GDML files."""
 
+import json
 import math
+import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("pyg4ometry")
 
-from gdml_inspector import lazy, standalone
+from gdml_inspector import cli, lazy, standalone
 from gdml_inspector.geometry import QUALITY_SEGMENTS, signed_volume
 from gdml_inspector.pyg4ometry_backend import Pyg4ometrySceneBuilder
 
@@ -32,6 +36,149 @@ def test_pyg4ometry_backend_reports_identity_and_analytic_bounds(single_volume):
     assert meta["vertices"] % 3 == 0
     assert meta["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])
     assert meta["warnings"] == []
+
+
+SECRET = "PRIVATE-TEXT"
+HIDDEN = '<!ENTITY k SYSTEM ".hidden/key">'
+OUTSIDE = f'<!ENTITY k SYSTEM "../{SECRET}.xml">'
+
+
+@pytest.fixture
+def opened(tmp_path, monkeypatch):
+    """The files that pyg4ometry's reader opens. Their folder must be private."""
+    files = []
+
+    def recording_open(name, *args, **kwargs):
+        files.append(Path(name))
+        assert Path(name).parent.stat().st_mode & 0o077 == 0
+        return open(name, *args, **kwargs)
+
+    module = sys.modules["pyg4ometry.gdml.Reader"]
+    monkeypatch.setattr(module, "open", recording_open, raising=False)
+    temporary = tmp_path / "temporary files"
+    temporary.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temporary))
+    yield files
+    assert list(temporary.iterdir()) == []
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "latin-1"])
+@pytest.mark.parametrize(
+    "before, inside, after",
+    [
+        (f"<!DOCTYPE gdml [{HIDDEN}]>\n", "", ""),
+        (f"<!DOCTYPE gdml [{OUTSIDE}]>\n", "", ""),
+        (f"<!DOCTYPE\n gdml\n [\n{HIDDEN}\n]\n>\n", "", ""),
+        (f"<!DOCTYPE gdml [<!-- {HIDDEN} -->]>\n", "\n<!--\n&k;\n-->\n", ""),
+        (f"<!-- <!DOCTYPE gdml [{HIDDEN}]> -->\n", "\n<!--\n&k;\n-->\n", ""),
+        (f"<?note <!DOCTYPE gdml [{HIDDEN}]> ?>\n", "\n<![CDATA[\n&k;\n]]>\n", ""),
+        (f"<!DOCTYPE gdml [{HIDDEN}]>\n", "\n<![CDATA[\n&k;\n]]>\n", ""),
+        (f"<!DOCTYPE gdml [{HIDDEN}]><!--", "\n<!--\n&k;\n-->\n", " -->"),
+        ("", f"<![CDATA[\n<!DOCTYPE gdml [{HIDDEN}]>\n&k;\n]]>", ""),
+        ("", f"\n&lt;!DOCTYPE gdml [&lt;{HIDDEN[1:]}]>\n&amp;k;\n", ""),
+        ('<!DOCTYPE gdml [<!ENTITY k "2">]>\n', "", ""),
+    ],
+)
+def test_the_reader_opens_only_the_checked_copy(
+    single_volume, tmp_path, capfd, opened, encoding, before, inside, after
+):
+    path = single_volume('<box name="shape" x="2" y="4" z="6" lunit="mm"/>')
+    folder = path.parent / "input"
+    (folder / ".hidden").mkdir(parents=True)
+    (folder / ".hidden" / "key").write_text(f"{SECRET} <", encoding="utf-8")
+    (path.parent / f"{SECRET}.xml").write_text(f"{SECRET} <", encoding="utf-8")
+    text = path.read_text(encoding="utf-8")
+    start = text.index("<gdml")
+    gdml = text[start:].replace("</gdml>", f"{inside}</gdml>")
+    if after:
+        before += after + "\n"
+    main = folder / "main.gdml"
+    main.write_text(
+        f'<?xml version="1.0" encoding="{encoding}"?>\n{before}{gdml}',
+        encoding=encoding,
+    )
+    out, report = folder / "v.html", folder / "report.json"
+    args = [str(main), "--backend", "pyg4ometry", "--redact-paths"]
+    assert cli.main([*args, "--out", str(out), "--report", str(report)]) == 0
+    assert json.loads(report.read_text(encoding="utf-8")) == []
+    assert SECRET not in out.read_text(encoding="utf-8")
+    assert SECRET not in "".join(capfd.readouterr())
+    assert len(opened) == 1 and opened[0] != main
+
+
+@pytest.mark.parametrize("place", ["physvol", "nested", "namespace"])
+def test_the_reader_never_sees_a_file_reference(write_gdml, tmp_path, opened, place):
+    secret = tmp_path / "other.gdml"
+    secret.write_text(SECRET, encoding="utf-8")
+    file = f'<file name="{secret}"/>'
+    daughter, attribute = {
+        "physvol": (f"<physvol>{file}</physvol>", ""),
+        "nested": (f"<physvol><auxiliary>{file}</auxiliary></physvol>", ""),
+        "namespace": (f"<physvol>{file.replace('<', '<x:')}</physvol>", ' xmlns:x="u"'),
+    }[place]
+    path = write_gdml(
+        solids="",
+        structure=f"""<volume name="world"{attribute}><materialref ref="Galactic"/>
+        <solidref ref="world_box"/>{daughter}</volume>""",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert any("external files require" in w for w in meta["warnings"])
+    assert SECRET not in str(meta["warnings"])
+    assert opened == []
+
+
+def test_entity_files_are_drawn_with_the_python_mesher(single_volume, opened):
+    path = single_volume('<box name="shape" x="2" y="4" z="6" lunit="mm"/>')
+    text = path.read_text(encoding="utf-8")
+    solids = '<box name="shape" x="2" y="4" z="6" lunit="mm"/>'
+    (path.parent / "part.xml").write_text(solids, encoding="utf-8")
+    start = text.index("<gdml")
+    path.write_text(
+        '<!DOCTYPE gdml [<!ENTITY part SYSTEM "part.xml">]>\n'
+        + text[start:].replace(solids, "&part;"),
+        encoding="utf-8",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])
+    (warning,) = meta["warnings"]
+    assert "external files require" in warning
+    assert opened == []
+    # The debug option prints pyg4ometry's own mesh, from the checked tree.
+    assert standalone.main([str(path), "--debug-pyg4ometry-mesh"]) == 0
+    assert len(opened) == 1
+
+
+def test_a_reader_error_does_not_name_the_temporary_file(
+    single_volume, monkeypatch, opened
+):
+    import pyg4ometry.gdml
+
+    path = single_volume('<box name="shape" x="2" y="4" z="6" lunit="mm"/>')
+
+    def broken_reader(name, **options):
+        raise RuntimeError(f"cannot load {name}")
+
+    monkeypatch.setattr(pyg4ometry.gdml, "Reader", broken_reader)
+    (warning,) = pyg4ometry_builder(path).build()["meta"]["warnings"]
+    assert f"(RuntimeError: cannot load {path.name})" in warning
+
+
+def test_the_copy_keeps_names_and_expressions(write_gdml):
+    path = write_gdml(
+        define="""<constant name="a" value="2"/>
+        <!-- half --><expression name="b">
+          a * 2
+        </expression>""",
+        solids='<box name="größe &amp; &lt;x&gt;" x="b" y="a" z="6" lunit="mm"/>',
+        structure="""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="größe &amp; &lt;x&gt;"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><volumeref ref="leaf"/></physvol>
+</volume>""",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["warnings"] == []
+    assert meta["bbox"] == pytest.approx([-2, -1, -3, 2, 1, 3])
 
 
 def _scene_volume(scene):

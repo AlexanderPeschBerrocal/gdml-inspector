@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import os.path
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 from xml.parsers import expat
 
@@ -94,7 +94,7 @@ class Document:
         except (OSError, ValueError) as exc:
             # Go on without its contents.
             reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-            self.problems[Path(name).name] = reason
+            self.problems[file_name(name)] = reason
             return 1
         if path in self._open or len(self._open) >= MAX_ENTITY_DEPTH:
             line, column = parser.CurrentLineNumber, parser.CurrentColumnNumber
@@ -149,6 +149,12 @@ class Document:
             raise ValueError(
                 "only .xml or .gdml files can be included; rename the file"
             )
+
+
+def file_name(name: str) -> str:
+    """The last part of a file reference for messages, which must not show the
+    folders of an absolute path, whether it is written for Windows or not."""
+    return PureWindowsPath(unquote(name)).name
 
 
 def _tag(name: str) -> str:

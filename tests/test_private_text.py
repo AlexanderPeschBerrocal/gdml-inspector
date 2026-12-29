@@ -188,6 +188,20 @@ def test_messages_quote_only_the_start_of_a_long_value(tmp_path, define, daughte
     assert SECRET not in out.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("name", [f"C:\\{SECRET}\\x.gdml", f"/home/{SECRET}/x.gdml"])
+def test_messages_name_a_file_without_its_folders(tmp_path, name):
+    path = write_main(
+        tmp_path,
+        name,
+        define='<constant name="c">&part;</constant>',
+        daughters=f'<physvol><file name="{name}"/></physvol>',
+    )
+    diagnostics = str(Geometry.load(path, backend="python").diagnostics)
+    assert "Cannot read 'x.gdml'" in diagnostics
+    assert "Cannot expand file 'x.gdml'" in diagnostics
+    assert SECRET not in diagnostics
+
+
 def test_an_ordinary_bad_expression_is_quoted_whole(tmp_path):
     expression = "2*(inner_radius + layer_thickness*3) - unknown_name/2"
     path = write_main(tmp_path, define=f'<constant name="c" value="{expression}"/>')
@@ -275,6 +289,8 @@ def test_a_known_view_loads_without_a_warning(tmp_path, capsys):
     assert capsys.readouterr().err == ""
 
 
+APPEARANCE = FULL_VIEW["appearance"]
+
 OLDER_VIEWS = [
     {},
     {"projection": {"type": "perspective", "fovDeg": 45}},
@@ -317,6 +333,17 @@ IMPOSSIBLE_VIEWS = [
         "display.background.color",
     ),
     ({"filters": {"search": None}}, "filters.search"),
+    (
+        {"appearance": APPEARANCE | {"materials": [{"name": "Si"}, {"name": "Si"}]}},
+        "appearance.materials",
+    ),
+    (
+        {
+            "appearance": APPEARANCE
+            | {"placements": [{"path": "W", "opacity": o} for o in (0, 1)]}
+        },
+        "appearance.placements",
+    ),
     ({"hierarchy": {"hiddenPaths": [{"note": SECRET}]}}, "hierarchy.hiddenPaths"),
     ({"layers": {"selected": [{"layer": "x"}]}}, "layers.selected.subsystem"),
     ({"clipping": SECRET}, "clipping"),
@@ -439,6 +466,49 @@ def test_reuse_leaves_out_unknown_entries_of_the_embedded_view(reused, tmp_path)
     out = reused(with_notes(FULL_VIEW), "--redact-paths", "--bundle", bundle)
     assert lazy.read_existing_manifest(out)["viewState"] == FULL_VIEW
     assert_nothing_private(out.parent)
+
+
+def test_reuse_redacts_messages_of_earlier_versions(reused):
+    out = reused(None)
+    manifest = lazy.read_existing_manifest(out)
+    error = f"(OSError: '/home/{SECRET} x/d.gdml'; using y)"
+    manifest["diagnostics"] = [
+        {
+            "code": "pyg4ometry-fallback",
+            "identifier": name,
+            "message": message,
+        }
+        for name, message in (
+            (
+                "detector.gdml",
+                f"pyg4ometry could not read detector.gdml {error}; using the "
+                "Python solid mesher for every solid. A hint.",
+            ),
+            (
+                "box",
+                f"pyg4ometry mesh failed for box: {error}; using the Python mesher.",
+            ),
+            (
+                "tube",
+                "pyg4ometry missing solid reference: tube; using the Python mesher.",
+            ),
+        )
+    ]
+    messages = [d["message"] for d in manifest["diagnostics"]]
+    manifest["warnings"] = [messages[0], f"{messages[1]} (x3)", messages[2], "Other"]
+    lazy.write_html(manifest, out)
+    args = ["--lazy", str(out.parents[1] / SECRET / "detector.gdml"), "--out", str(out)]
+    assert cli.main([*args, "--reuse-assets", "--redact-paths"]) == 0
+    assert_nothing_private(out.parent)
+    manifest = lazy.read_existing_manifest(out)
+    assert manifest["warnings"] == [
+        "pyg4ometry could not read detector.gdml; using the Python solid mesher "
+        "for every solid. A hint.",
+        "pyg4ometry mesh failed for box; using the Python mesher. (x3)",
+        messages[2],
+        "Other",
+    ]
+    assert [d["message"] for d in manifest["diagnostics"]][2] == messages[2]
 
 
 def test_reuse_removes_an_embedded_view_that_the_viewer_refuses(reused, capsys):

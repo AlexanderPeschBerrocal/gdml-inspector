@@ -93,8 +93,12 @@ process.
   the `.assets` folder once and export again to get rid of them (#115).
 - `--view-state` embeds only the entries that the viewer knows. Notes and paths added
   to the file stayed in the page before, also with `--redact-paths` (#206).
-- Warnings show only the start of long values, and a failure of pyg4ometry no longer
-  adds local paths to the export (#206).
+- With `--backend pyg4ometry`, an export could contain text from other local files.
+  pyg4ometry now gets a checked temporary copy of the GDML file and opens no other
+  files (#206).
+- Warnings show only the start of long values and no local paths, also for a failure
+  of pyg4ometry. `--reuse-assets --redact-paths` removes the reason of such a failure
+  from an existing export (#206).
 - `--gltf` accepts `--redact-paths`. Its files never contain local paths (#206).
 - Every option has a help text, and `--help` shows the defaults in all modes.
   Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
