@@ -67,6 +67,9 @@ function attachNavigation(canvas, {orbit, pan, zoom, click}) {
       if (!pointers.size && (type === 'pointercancel' || e.button > 0)) press = null;
     });
   }
+  // With page text selected, the browser would drag the text instead. It then
+  // sends no more pointer events, not even the release.
+  canvas.addEventListener('dragstart', e => e.preventDefault());
   canvas.addEventListener('click', e => {
     // A click from a script (detail 0) does not belong to a press.
     const dragged = press && press.dragged && e.detail !== 0;

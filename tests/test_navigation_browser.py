@@ -272,3 +272,66 @@ def test_the_main_button_does_not_pick_while_another_one_drags(viewer):
     mouse.up(button="right")
     viewer.click_object(OTHER)
     assert viewer.selected() == OTHER
+
+
+def pen_drag(viewer, start, end):
+    session = viewer.page.context.new_cdp_session(viewer.page)
+
+    def pen(kind, x, y, buttons):
+        session.send(
+            "Input.dispatchMouseEvent",
+            {
+                "type": kind,
+                "x": x,
+                "y": y,
+                "button": "left" if kind != "mouseMoved" or buttons else "none",
+                "buttons": buttons,
+                "clickCount": 0 if kind == "mouseMoved" else 1,
+                "pointerType": "pen",
+                "force": 0.5,
+            },
+        )
+
+    (x0, y0), (x1, y1) = start, end
+    pen("mouseMoved", x0, y0, 0)
+    pen("mousePressed", x0, y0, 1)
+    for step in (1, 2, 3, 4):
+        pen("mouseMoved", x0 + (x1 - x0) * step / 4, y0 + (y1 - y0) * step / 4, 1)
+    pen("mouseReleased", x1, y1, 0)
+    next_frames(viewer.page)
+
+
+def select_page_text(viewer):
+    viewer.page.mouse.click(*EMPTY)
+    viewer.page.keyboard.press("Control+a")
+    assert viewer.page.evaluate("getSelection().toString().length") > 0
+
+
+@pytest.mark.parametrize("pointer", ["mouse", "pen"])
+def test_a_drag_with_selected_page_text_rotates_to_its_end(viewer, pointer):
+    """The browser would drag the text instead and stop sending pointer events."""
+    select_page_text(viewer)
+    yaw = viewer.page.evaluate("yaw")
+    x, y = EMPTY
+    if pointer == "pen":
+        pen_drag(viewer, (x, y), (x + 80, y))
+    else:
+        drag(viewer, (x, y), (x + 80, y))
+    assert viewer.page.evaluate("yaw") == pytest.approx(yaw + 80 * 0.006)
+
+
+@pytest.mark.parametrize("then", ["mouse", "touch"])
+def test_clicks_pick_after_a_pen_drag_with_selected_page_text(viewer, then):
+    page = viewer.page
+    select_page_text(viewer)
+    x, y = EMPTY
+    pen_drag(viewer, (x, y), (x + 40, y))
+    page.evaluate("getSelection().removeAllRanges()")
+    for path in (SELECTED, OTHER):
+        if then == "mouse":
+            viewer.click_object(path)
+        else:
+            touch = touch_input(page)
+            touch("touchStart", position(viewer, path))
+            touch("touchEnd")
+        page.wait_for_function("path => selectedPath === path", arg=path, timeout=5000)
