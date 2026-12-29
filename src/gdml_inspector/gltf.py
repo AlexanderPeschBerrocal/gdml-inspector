@@ -353,7 +353,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--out",
         type=output_path,
         default=None,
-        help="Output path; .glb is one file, .gltf writes a .bin file beside it",
+        help="Output path; .glb is one file, .gltf writes a .bin file beside it "
+        "(default: a new private folder in the temporary directory)",
     )
     add_geometry_options(parser)
     parser.add_argument(

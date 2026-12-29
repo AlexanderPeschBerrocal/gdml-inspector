@@ -1106,7 +1106,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
-    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: a new private folder in the temporary "
+        "directory)",
+    )
     add_geometry_options(
         parser, quality="fast", max_objects=500_000, max_vertices=500_000_000
     )
@@ -1360,9 +1366,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     except GroupingError as error:
         print(f"Invalid grouping: {error}", file=sys.stderr)
         return 2
-    # --validate-only writes no page, so it needs no folder.
+    # --validate-only writes no page, so it needs no folder: the path is unused.
     output = args.out or (
-        Path(default_name) if args.validate_only else default_output(default_name)
+        args.gdml.with_name(default_name)
+        if args.validate_only
+        else default_output(default_name)
     )
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

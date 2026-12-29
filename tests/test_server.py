@@ -201,6 +201,20 @@ def test_validate_only_leaves_no_folder(example_gdml, fake_serve, tmp_path, serv
     assert not list((tmp_path / "tmp").iterdir())
 
 
+@pytest.mark.parametrize("mode", [[], ["--lazy"]])
+def test_validate_only_does_not_use_the_current_directory(
+    example_gdml, tmp_path, monkeypatch, mode
+):
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    try:
+        gone.rmdir()
+    except OSError:
+        pytest.skip("this system does not delete a directory that is in use")
+    assert cli.main([*mode, str(example_gdml), "--validate-only"]) == 0
+
+
 def run_process(argv, tmp_path, before=""):
     """The command in its own process, since the clean-up is done when it ends.
     ``before`` is code to run first. Returns (exit code, files and folders left)."""

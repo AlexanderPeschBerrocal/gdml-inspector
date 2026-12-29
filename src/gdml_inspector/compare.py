@@ -165,7 +165,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     parser.add_argument("gdml_a", type=Path, metavar="A.gdml", help="First GDML file")
     parser.add_argument("gdml_b", type=Path, metavar="B.gdml", help="Second GDML file")
-    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: a new private folder in the temporary "
+        "directory)",
+    )
     add_geometry_options(parser, per_file=True)
     add_tolerance_options(parser)
     parser.add_argument(
