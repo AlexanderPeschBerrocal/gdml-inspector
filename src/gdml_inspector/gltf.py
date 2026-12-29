@@ -401,6 +401,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     add_geometry_options(parser)
     parser.add_argument(
+        "--redact-paths",
+        action="store_true",
+        help="Accepted as in the other exports; the glTF files and the report "
+        "never contain the path of the GDML file",
+    )
+    parser.add_argument(
         "--report",
         type=Path,
         default=None,

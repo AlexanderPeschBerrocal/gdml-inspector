@@ -2,8 +2,9 @@
 
 ``<!ENTITY parts SYSTEM "parts.xml">`` makes ``&parts;`` stand for the contents
 of that file. Python's own reader does not open such files, so a file that needs
-them is read again here. Only local files inside the input directory are opened,
-never URLs, and external DTDs are not read.
+them is read again here. Only local .xml and .gdml files inside the input
+directory are opened, never hidden ones or URLs, because an export can show what
+is in them. External DTDs are not read.
 """
 
 from __future__ import annotations
@@ -11,11 +12,12 @@ from __future__ import annotations
 import hashlib
 import os
 import xml.etree.ElementTree as ET
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote
 from xml.parsers import expat
 
 MAX_ENTITY_DEPTH = 64
+ENTITY_SUFFIXES = (".xml", ".gdml")
 
 
 class Document:
@@ -97,7 +99,7 @@ class Document:
         except (OSError, ValueError) as exc:
             # Go on without its contents.
             reason = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
-            self.problems[Path(name).name] = reason
+            self.problems[file_name(name)] = reason
             return 1
         if path in self._open or len(self._open) >= MAX_ENTITY_DEPTH:
             line, column = parser.CurrentLineNumber, parser.CurrentColumnNumber
@@ -119,9 +121,10 @@ class Document:
         """The entity's file. Every entity is declared in the main file, because
         external DTDs are not read, so its name is relative to that file."""
         directory = self.path.resolve().parent
-        path = (directory / name).resolve()
-        if not path.is_file():
-            path = (directory / unquote(name)).resolve()  # it is a URI reference
+        named = directory / name
+        if not named.is_file():
+            named = directory / unquote(name)  # it is a URI reference
+        path = named.resolve()
         if name and not os.path.isdir(path):
             self.referenced.add(path)
         if (
@@ -131,9 +134,34 @@ class Document:
             or not path.is_relative_to(self.input_directory)
         ):
             raise ValueError("expected a relative file within the input directory")
+        # A link must have an allowed name and lead to an allowed file.
+        for file in (Path(os.path.normpath(named)), path):
+            self._check_name(file)
         if not path.is_file():
             raise ValueError("missing file")
         return path
+
+    def _check_name(self, file: Path) -> None:
+        # Folders above the input directory may be hidden.
+        if file.is_relative_to(self.input_directory):
+            parts = file.relative_to(self.input_directory).parts
+        else:
+            parts = (file.name,)
+        if any(part.startswith(".") for part in parts):
+            raise ValueError(
+                "hidden files and folders (names starting with a dot) are not read; "
+                "move or rename the file"
+            )
+        if file.suffix.lower() not in ENTITY_SUFFIXES:
+            raise ValueError(
+                "only .xml or .gdml files can be included; rename the file"
+            )
+
+
+def file_name(name: str) -> str:
+    """The last part of a file reference for messages, which must not show the
+    folders of an absolute path, whether it is written for Windows or not."""
+    return PureWindowsPath(unquote(name)).name
 
 
 def _tag(name: str) -> str:

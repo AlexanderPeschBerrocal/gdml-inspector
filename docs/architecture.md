@@ -42,7 +42,7 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `csg.py` | Union, subtraction and intersection of closed meshes for the Python mesher |
 | `units.py` | Geant4's units and the names its expressions predefine |
 | `xmlfile.py` | Reads the XML; opens the local files that external entities name |
-| `pyg4ometry_backend.py` | Optional solid tessellation and fallback diagnostics; retains local traversal |
+| `pyg4ometry_backend.py` | Optional solid tessellation and fallback diagnostics; retains local traversal; gives pyg4ometry's reader a copy written from the checked tree, never the original file |
 | `hierarchy.py` | Placement-tree metadata, compact records and declared solid parameters |
 | `grouping.py` | Maps objects to subsystem/layer using a strategy and optional rules |
 | `feature_edges.py` | Classifies mesh boundary/crease edges |
@@ -100,7 +100,7 @@ standalone data or asynchronously loaded lazy data.
 | Component | Responsibility |
 | --- | --- |
 | `camera.js` | Projection, camera matrices, camera-relative vertex positions, scale bar and framing |
-| `navigation.js` | Mouse, touch and keyboard control of the camera |
+| `navigation.js` | Mouse, touch and keyboard control of the camera; tells clicks from drags |
 | `tree.js`, `picking.js`, `inspector.js` | Hierarchy, depth-tested ID picking, selection and details |
 | `eta.js` | Lines of constant pseudorapidity and their labels |
 | `filters.js` | Shared metadata-based filtering and control panel |

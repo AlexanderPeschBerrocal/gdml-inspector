@@ -302,7 +302,7 @@ gdml-inspector examples/detector.gdml --backend python \
 5 for error-severity diagnostics; repeatable `--fail-on` adds severities or
 categories to fail on, and errors always count. A strict export without `--validate-only` still writes
 its viewer for inspection. These controls belong to standalone/lazy exports;
-`--diff` has separate exit semantics and `--gltf` exposes `--report` only.
+`--diff` has separate exit semantics and, of these, `--gltf` exposes `--report` only.
 
 With `--report-format full`, the JSON object contains `completeness`,
 `provenance` and `diagnostics`. By default the file contains only the diagnostics
@@ -327,6 +327,8 @@ if the file stays [small enough for a browser](#control-large-exports). See
 projection, appearance, clipping, filters, selected/hidden/isolated placements,
 hierarchy expansion/search, and lazy layer selections. Diagnostics filters and
 hierarchy scroll position are not saved. Use `--view-state FILE` to embed a view.
+Entries that the viewer does not know, such as your own notes, are left out of the
+export with a warning. The names in the view stay, also with `--redact-paths`.
 
 Unknown placements/materials/layers are skipped and reported. A different input
 digest produces a stale-view warning. Invalid or newer-version files are rejected
@@ -481,6 +483,7 @@ export stops with exit code 2. If nothing is drawn, no `.bin` is written, and th
 the previous export stays without being used.
 Placements retain hierarchy and repeated volumes share meshes. Standard backend,
 quality, container/world and object/vertex options apply; `--report FILE` exports
-diagnostics. Coordinates convert from mm to metres without an axis remap.
+diagnostics. The files and the report never contain the path of the GDML file, so
+`--redact-paths` is accepted but changes nothing. Coordinates convert from mm to metres without an axis remap.
 See [glTF limitations](limitations.md#geometry-export-gltfglb) before using the
 result in another application.
