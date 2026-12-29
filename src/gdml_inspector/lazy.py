@@ -1209,7 +1209,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--reuse-assets",
         action="store_true",
-        help="Rewrite and optionally serve an existing output HTML without rebuilding its binary chunks",
+        help="Rewrite and optionally serve the existing HTML at --out without rebuilding its binary chunks",
     )
     parser.add_argument(
         "--view-state",
@@ -1251,6 +1251,10 @@ def parse_args(argv: Sequence[str]) -> tuple[argparse.Namespace, set[str]]:
         ],
     )
     if args.reuse_assets:
+        if args.out is None:
+            build_parser().error(
+                "--reuse-assets needs --out with the path of the existing export"
+            )
         # Nothing is built, so nothing is checked or reported either. The
         # grouping options are compared with those of the existing export.
         warn_ignored_with(given, "reuse_assets", ["validate_only", "strict", "report"])
@@ -1294,7 +1298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     default_name = f"{args.gdml.stem}.lazy.html"
 
     if args.reuse_assets:
-        output = (args.out or default_output(default_name, private=False)).resolve()
+        output = args.out.resolve()
         if not output.exists():
             print(f"Existing lazy-viewer HTML not found: {output}", file=sys.stderr)
             return 4
@@ -1356,8 +1360,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     except GroupingError as error:
         print(f"Invalid grouping: {error}", file=sys.stderr)
         return 2
-    output = args.out or default_output(
-        default_name, private=args.serve and not args.validate_only
+    # --validate-only writes no page, so it needs no folder.
+    output = args.out or (
+        Path(default_name) if args.validate_only else default_output(default_name)
     )
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

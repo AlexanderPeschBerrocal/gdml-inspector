@@ -80,6 +80,11 @@ process.
   before (#114).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- Without `--out`, every export goes to a new private folder in the temporary
+  directory and prints the full path, as `--serve` did already. The path was the same
+  each time, other users could read the page, and a link placed there made the export
+  overwrite another file. Scripts that used the old path, and `--reuse-assets`, now
+  need `--out` (#200).
 
 ### Command line
 

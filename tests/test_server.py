@@ -1,6 +1,8 @@
 """``--serve`` offers the export and nothing else (real loopback requests)."""
 
 import http.client
+import os
+import re
 import stat
 import threading
 import webbrowser
@@ -128,9 +130,70 @@ def test_serve_without_out_writes_to_a_private_folder(example_gdml, fake_serve, 
         assert assets == ({f"{path.stem}.assets"} if mode == "lazy" else set())
 
 
-def test_validate_only_leaves_no_folder(example_gdml, fake_serve, tmp_path):
+@pytest.fixture
+def open_umask():
+    previous = os.umask(0)
+    yield
+    os.umask(previous)
+
+
+@pytest.mark.parametrize(
+    ("mode", "name"),
+    [
+        ("standalone", "{0}.gdml_viewer.html"),
+        ("compare", "{0}_vs_{0}.compare.html"),
+        ("lazy", "{0}.lazy.html"),
+        ("gltf", "{0}.gdml_model.glb"),
+    ],
+)
+def test_an_export_without_out_is_private_and_ignores_planted_links(
+    example_gdml, fake_serve, open_umask, tmp_path, capsys, mode, name
+):
+    gdml = str(example_gdml)
+    argv = {
+        "standalone": [gdml],
+        "compare": ["--compare", gdml, gdml],
+        "lazy": ["--lazy", gdml],
+        "gltf": ["--gltf", gdml],
+    }[mode]
+    name = name.format(example_gdml.stem)
+    victim = tmp_path / "victim"
+    victim.write_text("precious")
+    planted = tmp_path / "tmp" / name
+    planted.symlink_to(victim)
+
+    pages = []
+    for _ in range(2):
+        assert cli.main(argv) == 0
+        printed = re.search(r"^Wrote (.+)$", capsys.readouterr().out, re.M)
+        pages.append(Path(printed[1]))
+    assert victim.read_text() == "precious"
+    assert planted.is_symlink()
+    assert pages[0].parent != pages[1].parent
+    for page in pages:
+        assert page.is_absolute() and page.is_file() and page.name == name
+        assert page.parent.parent == (tmp_path / "tmp").resolve()
+        assert stat.S_IMODE(page.parent.stat().st_mode) == 0o700
+
+
+def test_reuse_assets_needs_out(example_gdml, fake_serve, tmp_path, capsys):
+    """Without --out there is no known place to look for the previous export."""
+    argv = ["--lazy", str(example_gdml), "--reuse-assets"]
+    with pytest.raises(SystemExit) as stopped:
+        cli.main(argv)
+    assert stopped.value.code == 2
+    assert "--reuse-assets needs --out" in capsys.readouterr().err
+    assert not list((tmp_path / "tmp").iterdir())
+
+    assert cli.main(argv[:2]) == 0
+    page = re.search(r"^Wrote (.+)$", capsys.readouterr().out, re.M)[1]
+    assert cli.main([*argv, "--out", page]) == 0
+
+
+@pytest.mark.parametrize("serve", [[], ["--serve"]])
+def test_validate_only_leaves_no_folder(example_gdml, fake_serve, tmp_path, serve):
     for mode in ([], ["--lazy"]):
-        argv = [*mode, str(example_gdml), "--serve", "--validate-only"]
+        argv = [*mode, str(example_gdml), *serve, "--validate-only"]
         assert cli.main(argv) == 0
     assert not fake_serve
     assert not list((tmp_path / "tmp").iterdir())

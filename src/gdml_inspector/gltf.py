@@ -17,7 +17,6 @@ import json
 import math
 import struct
 import sys
-import tempfile
 from array import array
 from collections.abc import Sequence
 from pathlib import Path
@@ -28,6 +27,7 @@ from . import __version__
 from . import geometry as base
 from ._options import HelpFormatter, add_geometry_options
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
+from .server import default_output
 
 _COMPONENT_TYPE_FLOAT = 5126
 _TARGET_ARRAY_BUFFER = 34962
@@ -371,9 +371,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"GDML file not found: {args.gdml}", file=sys.stderr)
         return 2
 
-    output = args.out or (
-        Path(tempfile.gettempdir()) / f"{args.gdml.stem}.gdml_model.glb"
-    )
+    output = args.out or default_output(f"{args.gdml.stem}.gdml_model.glb")
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
 

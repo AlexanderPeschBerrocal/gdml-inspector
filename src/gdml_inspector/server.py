@@ -16,12 +16,11 @@ from urllib.parse import quote, urlsplit
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
-def default_output(name: str, *, private: bool) -> Path:
-    """Where an export goes without ``--out``: the system temporary directory,
-    or a new folder in it that only this user can open."""
-    if private:
-        return Path(tempfile.mkdtemp(prefix="gdml-inspector-")) / name
-    return Path(tempfile.gettempdir()) / name
+def default_output(name: str) -> Path:
+    """Where an export goes without ``--out``: a new folder in the system
+    temporary directory that only this user can open. A fixed path there could
+    be a file or link of another user."""
+    return Path(tempfile.mkdtemp(prefix="gdml-inspector-")) / name
 
 
 def is_local_host(header: str | None) -> bool:

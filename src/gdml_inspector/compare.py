@@ -234,10 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         label_a, label_b = f"A: {label_a}", f"B: {label_b}"
     output = (
         args.out
-        or default_output(
-            f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html",
-            private=args.serve,
-        )
+        or default_output(f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html")
     ).resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     write_page(

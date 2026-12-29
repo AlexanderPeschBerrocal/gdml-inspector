@@ -250,9 +250,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     builder_cls = builder_class(args.backend)
     if builder_cls is None:
         return 3
-    output = args.out or default_output(
-        f"{args.gdml.stem}.gdml_viewer.html",
-        private=args.serve and not args.validate_only,
+    default_name = f"{args.gdml.stem}.gdml_viewer.html"
+    # --validate-only writes no page, so it needs no folder.
+    output = args.out or (
+        Path(default_name) if args.validate_only else default_output(default_name)
     )
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)

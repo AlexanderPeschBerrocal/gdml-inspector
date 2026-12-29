@@ -16,8 +16,9 @@ to change it. On a remote/headless machine, use `--serve --no-browser` and forwa
 that port, then open it as `localhost`; requests for any other host name are refused.
 The server only offers the exported page and its assets, but every user logged in to
 the same machine can open those while it runs.
-Without `--out`, the destination is in the system temporary directory, with `--serve`
-in a new private folder there, and is printed on completion. `python -m gdml_inspector` provides the same CLI.
+Without `--out`, every export goes to a new folder in the system temporary directory
+that only you can open. The full path is printed on completion. The folder stays
+until you or the system delete it. `python -m gdml_inspector` provides the same CLI.
 
 For larger geometries, export independently loadable layers:
 
@@ -344,7 +345,7 @@ changed input digests, changed explicit build options, incompatible schemas or
 missing/corrupt assets with exit code 4. Options not explicitly supplied retain
 the recorded build settings. It does not rerun parsing or strict diagnostics,
 so `--strict`, `--report` and `--validate-only` have no effect with it.
-Pass `--out` with the printed path to reuse an export made by `--serve` without `--out`.
+It needs `--out`; for an export made without `--out`, pass the printed path.
 [Export formats](export-formats.md) describes provenance and compatibility.
 
 ## Compare two geometries
