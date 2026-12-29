@@ -28,6 +28,7 @@ raise rather than silently using identity transforms.
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
+| `scale` of a placement | Reflections (components of 1 and -1). Other values give an `invalid-scale` error; see [below](#placement-scales) |
 | Undefined material | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
 | No `<setup>` with a world | Warning; the last volume is used as the world. Geant4 finds no world in such a file. An external file only needs one if it is placed without `volname` |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
@@ -36,6 +37,29 @@ Geometry lengths normalize to mm. Unitless angles default to radians. Physical
 placement rotations use Geant4's inverse convention, with scale applied before
 rotation. Boolean operand rotations are used as supplied, not inverted. The
 [reference comparison](reference-validation.md) checks a subset of these conventions.
+
+### Placement scales
+
+Geant4 uses the scale of a `physvol` for reflections only and never resizes a
+volume. For components other than 1 and -1 (sum of the deviations above 1e-8), the
+inspector reports an `invalid-scale` error, which fails `--strict`, and uses only
+the signs, as Geant4 11.4 does:
+
+- An even number of negative components: Geant4 places the volume in its own size,
+  without a message.
+- An odd number: Geant4 cannot load the file, unless the `physvol` is inside an
+  `assembly`. The inspector draws the reflection.
+- A component of 0: Geant4 places the volume with an invalid rotation. The
+  inspector takes 0 as 1.
+
+If a scaled `physvol` in a volume places an `assembly`, Geant4 scales the positions
+inside the assembly, but not the volumes. The inspector does the same. Where such an
+assembly contains a rotation that is not a multiple of 90 degrees, Geant4's
+orientation of the volumes is not meaningful, and the inspector uses the given one.
+
+A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
+have no scale, and `scaledSolid` and `reflectedSolid` are
+[unsupported solids](#solid-support-and-fidelity).
 
 ### Repeated placements and dependencies
 
@@ -215,10 +239,13 @@ containers are all included and no budget applies. Remaining limits:
   as a length; this only matters when the two files use different units.
 - Angle values are compared as numbers: `startphi="0"` and `startphi="360"` with
   `aunit="deg"` differ even when they describe the same solid.
+- Placement scales are compared [as they are drawn](#placement-scales): a scale of 2
+  equals no scale, and is listed under the limitations of the report.
 - Orientation compares normalized columns of the world transform; scale compares
-  column lengths. Rotation and reflection share one orientation category. The
-  implementation does not report determinant/handedness changes separately or
-  recover signed scale axes; general affine shear is not fully decomposed.
+  column lengths, which are always 1 for a placement. Rotation and reflection
+  share one orientation category. The implementation does not report
+  determinant/handedness changes separately or recover signed scale axes; general
+  affine shear is not fully decomposed.
 - Paths ignore regenerated address suffixes. Raw-path matches, identical
   content-and-transform matches, then copies of a volume at the same transform
   and sole remaining candidates pair; anything else is reported ambiguous.

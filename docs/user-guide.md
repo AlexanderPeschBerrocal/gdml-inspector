@@ -362,7 +362,7 @@ prints and writes a summary of additions and removals and of changes to:
   `second.x` or `position.x`;
 - the material: density, state, Z/atom and composition through elements and
   isotopes (`properties`), and its name when the content also differs;
-- translation, scale magnitude and orientation;
+- translation and orientation;
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
 Named definitions are inlined and compared by content: renaming a solid, material
