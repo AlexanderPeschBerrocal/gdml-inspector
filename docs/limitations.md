@@ -219,9 +219,10 @@ containers are all included and no budget applies. Remaining limits:
   column lengths. Rotation and reflection share one orientation category. The
   implementation does not report determinant/handedness changes separately or
   recover signed scale axes; general affine shear is not fully decomposed.
-- Paths ignore regenerated address suffixes. Raw-path matches, identical
-  content-and-transform matches, then copies of a volume at the same transform
-  and sole remaining candidates pair; anything else is reported ambiguous.
+- Paths are grouped without address suffixes. A unique path without an address
+  pairs first. For repeated copies, matching uses volume, content and transform,
+  then volume and transform, then the raw path. Each match must be unique on
+  both sides. A sole remaining pair matches too. Other leftovers are ambiguous.
 - Large geometries take time: two CMS files with 2.3 million placements each
   compare in about 2.5 minutes and 4 GB of memory, or about 3 minutes when
   300,000 of them changed.

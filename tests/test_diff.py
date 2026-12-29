@@ -124,6 +124,16 @@ def test_match_objects_pairs_a_sole_leftover_on_each_side():
     assert added == removed == ambiguous == []
 
 
+def test_unique_raw_paths_still_pair_when_no_position_matches():
+    a = [{"path": "world/a0x1", "x": 1}, {"path": "world/a0x2", "x": 2}]
+    b = [{"path": "world/a0x2", "x": 3}, {"path": "world/a0x1", "x": 4}]
+    matched, added, removed, ambiguous = diff.match_objects(
+        a, b, (lambda obj: obj["x"],)
+    )
+    assert [(left["x"], right["x"]) for left, right in matched] == [(1, 4), (2, 3)]
+    assert added == removed == ambiguous == []
+
+
 def test_match_objects_flags_repeated_raw_paths_as_ambiguous():
     # Two anonymous placements share the same raw path on each side; there
     # is no principled way to say which corresponds to which.
@@ -722,7 +732,17 @@ def test_unexpanded_replica_parameters_are_compared(write_gdml):
     assert report["coverage"]["A"]["unexpandedConstructs"] == {"replicavol": 1}
 
 
-def test_regenerated_suffixes_on_repeated_placements_pair_by_content(write_gdml):
+@pytest.mark.parametrize(
+    "suffixes, shift",
+    [
+        (["0xa", "0xb", "0xc"], 1),
+        (["0x1040", "0x1080", "0x10c0"], 0),
+        (["0x1040", "0x1080", "0x10c0"], 1),
+    ],
+)
+def test_regenerated_suffixes_on_repeated_placements_pair_by_content(
+    write_gdml, suffixes, shift
+):
     """Same-named siblings whose address suffixes were regenerated pair by
     identical volume, content and transform; only a changed one is left,
     and as the sole remaining candidate it pairs too."""
@@ -740,14 +760,59 @@ def test_regenerated_suffixes_on_repeated_placements_pair_by_content(write_gdml)
 </volume>"""
 
     solid = '<box name="shape" x="2" y="4" z="6"/>'
-    path_a = write_gdml(solids=solid, structure=structure(["0x1", "0x2", "0x3"], 0))
-    path_b = write_gdml(solids=solid, structure=structure(["0xa", "0xb", "0xc"], 1))
+    path_a = write_gdml(
+        solids=solid, structure=structure(["0x1000", "0x1040", "0x1080"], 0)
+    )
+    path_b = write_gdml(solids=solid, structure=structure(suffixes, shift))
     report = _report(path_a, path_b)
     assert report["summary"]["ambiguous"] == 0
+    if not shift:
+        assert report["summary"]["unchanged"] == 4
+        assert report["changed"] == []
+        return
     assert report["summary"]["unchanged"] == 3  # world and two layers
     (entry,) = report["changed"]
-    assert (entry["pathA"], entry["pathB"]) == ("world/layer0x3", "world/layer0xc")
+    assert (entry["pathA"], entry["pathB"]) == (
+        "world/layer0x1080",
+        f"world/layer{suffixes[2]}",
+    )
     assert entry["translation"]["delta"] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    "solid, explicit",
+    [
+        (
+            '<tube name="shape" rmax="4" z="5" deltaphi="6" {}/>',
+            'rmin="0" startphi="0"',
+        ),
+        (
+            '<box name="a" x="2" y="4" z="6"/><box name="b" x="1" y="1" z="1"/>'
+            '<subtraction name="shape"><first ref="a"/><second ref="b"/>{}</subtraction>',
+            '<position x="0"/><rotation y="0"/><firstposition z="0"/><firstrotation x="0"/>',
+        ),
+        (
+            '<polycone name="shape" deltaphi="6"><zplane rmax="2" z="-1" {}/>'
+            '<zplane rmax="3" z="1"/></polycone>',
+            'rmin="0"',
+        ),
+    ],
+)
+def test_explicit_solid_defaults_do_not_change_geometry(write_gdml, solid, explicit):
+    a = _placed_leaf_gdml(write_gdml, solid=solid.format(""))
+    b = _placed_leaf_gdml(write_gdml, solid=solid.format(explicit))
+    assert _report(a, b)["summary"]["unchanged"] == 2
+    assert (
+        build_model(a).placements[-1].content == build_model(b).placements[-1].content
+    )
+
+
+def test_omitted_inner_radius_is_compared_as_a_length(write_gdml):
+    tube = '<tube name="shape" rmax="4" z="5" deltaphi="6" {}/>'
+    a = _placed_leaf_gdml(write_gdml, solid=tube.format(""))
+    b = _placed_leaf_gdml(write_gdml, solid=tube.format('rmin="1"'))
+    (entry,) = _report(a, b)["changed"]
+    assert entry["dimensions"] == {"rmin": {"from": 0.0, "to": 1.0, "unit": "mm"}}
 
 
 def test_separate_angle_tolerance(write_gdml):

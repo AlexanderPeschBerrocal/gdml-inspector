@@ -53,6 +53,17 @@ _ANGLE_ATTRIBUTES = {
 }
 _DIMENSIONLESS_ATTRIBUTES = {"numsides", "n", "zOrder", "scalingFactor"}
 _UNIT_ATTRIBUTES = {"lunit", "aunit", "unit"}
+# Optional dimensions with a zero default in gdml_solids.xsd. Required
+# dimensions must still be distinguishable from an explicit zero.
+_ZERO_DEFAULTS = {
+    "tube": ("rmin", "startphi"),
+    "cutTube": ("rmin", "startphi"),
+    "cone": ("rmin1", "rmin2", "startphi"),
+    "sphere": ("rmin", "startphi", "starttheta"),
+    "polycone": ("startphi",),
+    "genericPolycone": ("startphi",),
+    "zplane": ("rmin",),
+}
 # Child elements that name another solid, and the transform each Boolean or
 # multi-union child may carry, inline or by reference.
 _SOLID_REFERENCES = {"first", "second", "solid", "solidref"}
@@ -272,6 +283,10 @@ class _Describer:
     def _attributes(
         self, el: ET.Element, prefix: str, out: Description, lunit: float, aunit: float
     ) -> None:
+        for key in _ZERO_DEFAULTS.get(base.tag_name(el), ()):
+            if key not in el.attrib:
+                kind = "angle" if key in _ANGLE_ATTRIBUTES else "length"
+                out.values[f"{prefix}{key}"] = (kind, 0.0)
         for key, text in el.attrib.items():
             if key == "name" or key in _UNIT_ATTRIBUTES:
                 continue
@@ -301,6 +316,15 @@ class _Describer:
         ancestors: frozenset[str],
     ) -> None:
         counts: dict[str, int] = {}
+        if base.tag_name(el) in {"union", "intersection", "subtraction"}:
+            # An omitted operand transform is the identity. Leave explicit
+            # references to _transform so a dangling one remains an issue.
+            present = {base.tag_name(child).removesuffix("ref") for child in el}
+            for key in ("position", "rotation", "firstposition", "firstrotation"):
+                if key not in present:
+                    kind = "angle" if key.endswith("rotation") else "length"
+                    for axis in "xyz":
+                        out.values[f"{prefix}{key}.{axis}"] = (kind, 0.0)
         for child_el in el:
             tag = base.tag_name(child_el)
             if tag in _SOLID_REFERENCES:
