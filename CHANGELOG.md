@@ -83,15 +83,41 @@ process.
   (#196).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
+  the previous export to `g.gltf`, or has another size now. It was replaced without a
+  message before. Remove the file or choose another name (#193).
+- An existing `.gdml` file is never replaced by an output, whether it is an input or
+  not. The export stops with exit code 2 (#193).
+- A placement `scale` with components other than 1 and -1 gives an error, so
+  `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
+  stretched without a message. `--diff` no longer reports such a scale as a change,
+  but lists it under the limitations of the comparison (#197).
+- `--view-state` stops the export with exit code 2 if the viewer could not load the
+  view. Before, only the exported page reported this (#206).
 
 ### Command line
 
+- An output path that is also an input no longer replaces the GDML file: the export
+  stops with exit code 2 and writes nothing. This covers `--out`, `--report`,
+  `--bundle` and the files written beside them, and as inputs also the files that the
+  GDML file refers to, `--view-state` and `--grouping-rules`. Two outputs with the same
+  path are refused too, and so is an output in a folder whose path is that of another
+  output (#193).
 - Options that have no effect give a warning, such as `--port` without `--serve`,
   `--fail-on` without `--strict` or a `--default-load` name that does not exist
   (#114).
 - Exporting a lazy viewer to the same place again removes the files of the previous
   export that are no longer used. Files left behind by earlier versions stay: delete
   the `.assets` folder once and export again to get rid of them (#115).
+- `--view-state` embeds only the entries that the viewer knows. Notes and paths added
+  to the file stayed in the page before, also with `--redact-paths` (#206).
+- With `--backend pyg4ometry`, an export could contain text from other local files.
+  pyg4ometry now gets a checked temporary copy of the GDML file and opens no other
+  files (#206).
+- Warnings show only the start of long values and no local paths, also for a failure
+  of pyg4ometry. `--reuse-assets --redact-paths` removes the reason of such a failure
+  from an existing export (#206).
+- `--gltf` accepts `--redact-paths`. Its files never contain local paths (#206).
 - Every option has a help text, and `--help` shows the defaults in all modes.
   Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
 
@@ -122,8 +148,9 @@ process.
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
 - Files that include parts of themselves from other files as XML entities
-  (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only files in the
-  input directory are opened (#119).
+  (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
+  `.gdml` files in the input directory are opened, and no hidden ones, so that an
+  export cannot show text from private files (#119, #206).
 
 ### Comparing geometries
 
@@ -150,6 +177,9 @@ process.
 - Volumes, solids and materials may have names such as `constructor` or
   `__proto__`. The lazy viewer stayed empty for such a volume, and a material
   called `__proto__` was missing from the material list (#131).
+- Rotating or panning no longer changes the selection in the standalone viewer and
+  in comparisons. In the lazy viewer this still happened when a drag ended where it
+  began (#199).
 
 ## [2026.12.0] - 2026-12-23
 

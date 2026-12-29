@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from . import geometry as g
+from . import xmlfile
 
 
 def _required(el: ET.Element, tag: str) -> ET.Element:
@@ -198,6 +200,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                     if isinstance(exc, KeyError)
                     else str(exc)
                 )
+                reason = g.shorten(reason, 160)
                 builder.scene.diagnose(
                     "unsupported-daughter",
                     "warning",
@@ -349,8 +352,10 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
     materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        for volume in g.children(_required(builder.root, "structure"), "volume"):
+        structure = _required(builder.root, "structure")
+        for volume in g.children(structure, "volume"):
             builder.check_material(volume, materials)
+        builder.check_scales(structure)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -379,6 +384,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 name = file.get("name", "")
                 try:
                     path = (stack[-1].parent / name).resolve()
+                    if name and not os.path.isdir(path):
+                        builder.referenced.add(path)
                     if (
                         not name
                         or Path(name).is_absolute()
@@ -400,6 +407,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             0,
                             0,
                             input_directory=root.parent,
+                            referenced=builder.referenced,
                         )
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
@@ -444,14 +452,15 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         "error",
                         "reference",
                         "file",
-                        f"Cannot expand file {Path(name).name!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
-                        identifier=f"{owner}/{pv.get('name', Path(name).name)}",
+                        f"Cannot expand file {xmlfile.file_name(name)!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
+                        identifier=f"{owner}/{pv.get('name', xmlfile.file_name(name))}",
                     )
                     continue
                 pv.remove(file)
                 ET.SubElement(pv, "volumeref", ref=target)
             if is_volume:
                 names.open.pop()
+        builder.check_scales(structure)
 
     visit(builder, "", (root,))
     builder.world = names.volume(builder, "", builder.world)

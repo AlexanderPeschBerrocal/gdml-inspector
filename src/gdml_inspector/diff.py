@@ -23,6 +23,7 @@ from typing import Protocol, TypedDict, TypeVar, cast
 from . import __version__
 from . import geometry as base
 from ._options import HelpFormatter, tolerance
+from ._outputs import check_outputs
 from .semantic import (
     Description,
     Placement,
@@ -560,7 +561,7 @@ def add_tolerance_options(parser: argparse.ArgumentParser) -> None:
         default=DEFAULT_RELATIVE_TOLERANCE,
         metavar="X",
         help="Largest relative difference of dimensionless and material "
-        "quantities and of scale treated as unchanged",
+        "quantities treated as unchanged",
     )
 
 
@@ -605,9 +606,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"GDML file {label} not found: {path}", file=sys.stderr)
             return 2
 
+    model_a, model_b = build_model(args.gdml_a), build_model(args.gdml_b)
+    check_outputs(
+        [("--report", args.report)],
+        [("input file A", args.gdml_a), ("input file B", args.gdml_b)],
+        model_a.referenced | model_b.referenced,
+    )
     report = build_report(
-        build_model(args.gdml_a),
-        build_model(args.gdml_b),
+        model_a,
+        model_b,
         tolerance=args.tolerance,
         angle_tolerance=args.angle_tolerance,
         relative_tolerance=args.relative_tolerance,

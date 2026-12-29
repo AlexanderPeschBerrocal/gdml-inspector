@@ -12,9 +12,11 @@ from urllib.parse import quote
 import pytest
 
 from gdml_inspector import cli
+from gdml_inspector.viewstate import known_entries
 
 from .browser_helpers import VIEWPORT, next_frames, set_range
 from .test_clipping_browser import CELL, COVERAGE_JS
+from .test_private_text import FULL_VIEW, IMPOSSIBLE_VIEWS, OLDER_VIEWS, view
 
 pytestmark = pytest.mark.usefixtures("webgl_renderer")
 
@@ -286,6 +288,19 @@ def test_an_embedded_view_state_is_applied_on_load(
     assert page.evaluate("saveViewState()") == state
     assert page.evaluate("window.lastViewReport.source") == "embedded view state"
     watched_page.assert_clean()
+
+
+def test_the_export_and_the_viewer_accept_the_same_views(watched_page, standalone_html):
+    page = open_standalone(watched_page.page, standalone_html)
+    check = "raw => validateViewState(raw, SCENE.meta.bbox)"
+    whole = page.evaluate(check, FULL_VIEW)
+    assert (whole["errors"], whole["warnings"]) == ([], [])
+    kept, _ = known_entries(FULL_VIEW)
+    assert page.evaluate(check, kept) == whole
+    for sections in OLDER_VIEWS:
+        assert page.evaluate(check, view(**sections))["ok"], sections
+    for sections, _name in IMPOSSIBLE_VIEWS:
+        assert not page.evaluate(check, view(**sections))["ok"], sections
 
 
 def test_save_view_downloads_the_sidecar_file(watched_page, standalone_html, tmp_path):

@@ -19,6 +19,13 @@ the same machine can open those while it runs.
 Without `--out`, the destination is in the system temporary directory, with `--serve`
 in a new private folder there, and is printed on completion. `python -m gdml_inspector` provides the same CLI.
 
+Exporting to the same path again replaces the previous export. No mode writes over
+a file that it reads, including files that the GDML file refers to, or uses one path
+for two outputs, such as `--out` and `--report`, or for a file and a folder. It stops
+with exit code 2 before anything is written. An existing `.gdml` file is never replaced,
+even if the input does not refer to it. Files of other types are not recognised if only
+an external file that cannot be read refers to them.
+
 For larger geometries, export independently loadable layers:
 
 ```bash
@@ -295,7 +302,7 @@ gdml-inspector examples/detector.gdml --backend python \
 5 for error-severity diagnostics; repeatable `--fail-on` adds severities or
 categories to fail on, and errors always count. A strict export without `--validate-only` still writes
 its viewer for inspection. These controls belong to standalone/lazy exports;
-`--diff` has separate exit semantics and `--gltf` exposes `--report` only.
+`--diff` has separate exit semantics and, of these, `--gltf` exposes `--report` only.
 
 With `--report-format full`, the JSON object contains `completeness`,
 `provenance` and `diagnostics`. By default the file contains only the diagnostics
@@ -320,6 +327,8 @@ if the file stays [small enough for a browser](#control-large-exports). See
 projection, appearance, clipping, filters, selected/hidden/isolated placements,
 hierarchy expansion/search, and lazy layer selections. Diagnostics filters and
 hierarchy scroll position are not saved. Use `--view-state FILE` to embed a view.
+Entries that the viewer does not know, such as your own notes, are left out of the
+export with a warning. The names in the view stay, also with `--redact-paths`.
 
 Unknown placements/materials/layers are skipped and reported. A different input
 digest produces a stale-view warning. Invalid or newer-version files are rejected
@@ -362,7 +371,7 @@ prints and writes a summary of additions and removals and of changes to:
   `second.x` or `position.x`;
 - the material: density, state, Z/atom and composition through elements and
   isotopes (`properties`), and its name when the content also differs;
-- translation, scale magnitude and orientation;
+- translation and orientation;
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
 Named definitions are inlined and compared by content: renaming a solid, material
@@ -384,10 +393,10 @@ and listed under `coverage`.
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
 (rad, default: the length tolerance) for angles and normalized orientation
 entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
+quantities. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
-or unreadable file or a wrong option.
+or unreadable file, a wrong option or a `--report` path that is one of the inputs.
 
 ### View two geometries side by side
 
@@ -468,9 +477,13 @@ gdml-inspector --gltf examples/detector.gdml --backend python --out exports/dete
 ```
 
 GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`. Other
-extensions are refused.
+extensions are refused. An existing `.bin` file of that name is replaced only if the
+existing `.gltf` file gives its name and size, as after a previous export; otherwise the
+export stops with exit code 2. If nothing is drawn, no `.bin` is written, and that of
+the previous export stays without being used.
 Placements retain hierarchy and repeated volumes share meshes. Standard backend,
 quality, container/world and object/vertex options apply; `--report FILE` exports
-diagnostics. Coordinates convert from mm to metres without an axis remap.
+diagnostics. The files and the report never contain the path of the GDML file, so
+`--redact-paths` is accepted but changes nothing. Coordinates convert from mm to metres without an axis remap.
 See [glTF limitations](limitations.md#geometry-export-gltfglb) before using the
 result in another application.
