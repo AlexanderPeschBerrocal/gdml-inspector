@@ -80,6 +80,8 @@ process.
   before (#114).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- `--view-state` stops the export with exit code 2 if the viewer could not load the
+  view. Before, only the exported page reported this (#206).
 
 ### Command line
 
@@ -89,6 +91,11 @@ process.
 - Exporting a lazy viewer to the same place again removes the files of the previous
   export that are no longer used. Files left behind by earlier versions stay: delete
   the `.assets` folder once and export again to get rid of them (#115).
+- `--view-state` embeds only the entries that the viewer knows. Notes and paths added
+  to the file stayed in the page before, also with `--redact-paths` (#206).
+- Warnings show only the start of long values, and a failure of pyg4ometry no longer
+  adds local paths to the export (#206).
+- `--gltf` accepts `--redact-paths`. Its files never contain local paths (#206).
 - Every option has a help text, and `--help` shows the defaults in all modes.
   Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
 
@@ -115,8 +122,9 @@ process.
   a warning, because Geant4 does not accept them. With `--strict --fail-on
   reference` the export fails (#169).
 - Files that include parts of themselves from other files as XML entities
-  (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only files in the
-  input directory are opened (#119).
+  (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
+  `.gdml` files in the input directory are opened, and no hidden ones, so that an
+  export cannot show text from private files (#119, #206).
 
 ### Comparing geometries
 

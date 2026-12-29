@@ -228,6 +228,21 @@ def evaluate_expression(
         return None
 
 
+def shorten(text: str, limit: int = 80) -> str:
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}... ({len(text):,} characters)"
+
+
+def quoted(value: str | None, limit: int = 80) -> str:
+    """A value from the GDML file for use in a message. Only the start of a long
+    one: it can be the text of a whole included file, and exported pages and
+    reports hold the messages."""
+    if value is None or len(value) <= limit:
+        return repr(value)
+    return f"{value[:limit]!r}... ({len(value):,} characters)"
+
+
 MATERIAL_COLORS = {
     "Material_ECAL": (55, 130, 245, 185),
     "Material_HCAL": (235, 150, 35, 190),
@@ -1613,7 +1628,7 @@ class GDMLSceneBuilder:
                     "warning",
                     "numeric",
                     construct,
-                    f"Could not evaluate GDML expression {key}={value!r} on "
+                    f"Could not evaluate GDML expression {key}={quoted(value)} on "
                     f"<{construct}>; using its default value.",
                     identifier=key,
                 )
@@ -1655,10 +1670,11 @@ class GDMLSceneBuilder:
                     "error",
                     "numeric",
                     construct,
-                    f"Unknown GDML unit {attribute}={unit!r} on "
+                    f"Unknown GDML unit {attribute}={quoted(unit)} on "
                     f"<{construct}>{context}; assuming {fallback}. "
                     "Use a supported unit before trusting dimensions or transforms.",
-                    identifier=f"{identifier}:{attribute}:{unit}:{fallback}",
+                    identifier=f"{identifier}:{attribute}:"
+                    f"{unit and shorten(unit)}:{fallback}",
                 )
 
     def parse(self) -> None:
@@ -1781,7 +1797,7 @@ class GDMLSceneBuilder:
                             "error",
                             "numeric",
                             tag,
-                            f"Unsupported unit {unit!r} for quantity {name!r}.",
+                            f"Unsupported unit {quoted(unit)} for quantity {name!r}.",
                             identifier=name,
                         )
                         continue
@@ -1793,7 +1809,7 @@ class GDMLSceneBuilder:
                         "numeric",
                         tag,
                         f"Could not evaluate GDML {tag} {name!r} value "
-                        f"{value_text!r}; it is unavailable to other expressions.",
+                        f"{quoted(value_text)}; it is unavailable to other expressions.",
                         identifier=name,
                     )
                     continue

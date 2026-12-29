@@ -52,7 +52,7 @@ from .hierarchy import (
 )
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
 from .server import default_output, serve_file
-from .viewstate import load_view_state, stale_warning
+from .viewstate import known_entries, load_view_state, stale_warning
 
 MAGIC = b"GDMLCHN1"
 # 1: positions + colours; 2 adds one uint32 per vertex (objectId + 1).
@@ -1321,6 +1321,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             redact_manifest(manifest)
         if view_state is not None:
             manifest["viewState"] = view_state
+        elif "viewState" in manifest:
+            # Earlier versions embedded the whole file.
+            try:
+                manifest["viewState"], _ = known_entries(manifest["viewState"])
+            except ValueError as exc:
+                warn(f"removed the embedded saved view, which cannot be used: {exc}")
+                del manifest["viewState"]
         write_html(manifest, output)
         if args.bundle is not None:
             write_bundle(manifest, output, args.bundle)

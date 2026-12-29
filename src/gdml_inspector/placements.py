@@ -192,6 +192,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                     if isinstance(exc, KeyError)
                     else str(exc)
                 )
+                reason = g.shorten(reason, 160)
                 builder.scene.diagnose(
                     "unsupported-daughter",
                     "warning",

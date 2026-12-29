@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -16,6 +17,7 @@ from .geometry import (
     Triangle,
     Vec3,
     add_tri,
+    shorten,
     tag_name,
 )
 
@@ -444,6 +446,12 @@ def _mesh_resolution(segments: int) -> Iterator[None]:
             setattr(solid, key, default)
 
 
+# The folders of an absolute path.
+_FOLDERS = re.compile(
+    r"""(?<![\w.)\]/\\])(?:[A-Za-z]:)?(?:[\\/]+[^\\/\s'"<>|:]+)+[\\/]+"""
+)
+
+
 class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
     """Scene builder that asks pyg4ometry to tessellate each GDML solid.
 
@@ -499,7 +507,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 "backend",
                 "GDML",
                 f"pyg4ometry could not read {self.gdml.name} "
-                f"({type(exc).__name__}: {exc}); using the Python solid mesher "
+                f"({type(exc).__name__}: {self._reason(exc)}); using the Python solid mesher "
                 f"for every solid.{hint}",
                 identifier=self.gdml.name,
                 backend="pyg4ometry",
@@ -524,6 +532,17 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 if tag in {"first", "second"}:
                     pending.append(part.get("ref", ""))
         return False
+
+    def _reason(self, exc: Exception) -> str:
+        """The error's text without local folders, which exports must not hold."""
+        if isinstance(exc, OSError) and exc.strerror:
+            return exc.strerror
+        text = str(exc)
+        # First the known folder, whose name may contain spaces.
+        for folder in (self.gdml.parent, self.gdml.resolve().parent):
+            if folder.name:
+                text = text.replace(f"{folder}{os.sep}", "")
+        return shorten(_FOLDERS.sub("", text), 240)
 
     def _diagnose_fallback(self, ref: str, message: str) -> None:
         self.scene.diagnose(
@@ -560,7 +579,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             try:
                 tris = extract_triangles_from_pyg4ometry_mesh(solid.mesh())
             except Exception as exc:
-                reason = f"pyg4ometry mesh failed for {ref}: {exc}"
+                reason = f"pyg4ometry mesh failed for {ref}: {self._reason(exc)}"
             else:
                 if not tris:
                     reason = f"pyg4ometry returned no extractable triangles for {ref}"

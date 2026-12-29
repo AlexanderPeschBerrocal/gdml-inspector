@@ -77,7 +77,11 @@ whole; index streaming and prefetching are not implemented.
 Standalone/lazy provenance records tool/backend names and versions, input name
 and sha256, resolved build settings and units (mm/rad). By default source paths
 are included. `--redact-paths` removes the absolute source path while retaining
-name/digest; volume/material/placement names are not redacted.
+name/digest; volume/material/placement names are not redacted. glTF files never
+contain a source path; `--gltf` accepts the option without effect. `--diff` reports
+always name both source paths.
+
+Diagnostics quote only the first 80 characters of a longer value from the GDML file.
 
 `meta.diagnostics` contains structured records and `meta.diagnosticSummary`
 severity/category totals. `meta.warnings` retains human-readable strings for
@@ -117,7 +121,9 @@ current settings. Unknown keys warn; malformed/newer-version files are rejected
 before state mutation. Across viewers, unsupported sections are reported ignored.
 
 The shared validator and capture/apply adapters live in `assets/viewstate.js` and
-the templates; `viewstate.py` validates initial files for CLI embedding. The
+the templates; `viewstate.py` applies the same rules to initial files for CLI
+embedding. It embeds only known entries, names the others in a warning and refuses
+values that the viewer would refuse. The
 migration table currently accepts version 1 only. Feature additions need round-trip
 and cross-viewer checks, plus handling for older exports lacking the metadata.
 
