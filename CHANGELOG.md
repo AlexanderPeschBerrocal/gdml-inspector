@@ -99,6 +99,14 @@ process.
   but lists it under the limitations of the comparison (#197).
 - `--view-state` stops the export with exit code 2 if the viewer could not load the
   view. Before, only the exported page reported this (#206).
+- `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
+  changed copy numbers, auxiliary entries, property tables, materials in external
+  files, and more solid parameters (#195).
+- The report of `--diff` has `complete: false` in more cases, also when both files
+  have the same problem, such as a missing external file, an unknown unit or a scale
+  other than 1 and -1. The exit code does not show this: a script that takes 0 as
+  "equal" must also check `complete`. The new field `incompleteReasons` says why
+  (#195).
 
 ### Command line
 
@@ -165,6 +173,18 @@ process.
 - When the solid or material of repeated, same-named placements changes, `--diff`
   and `--compare` report each copy that stayed in place as changed. They were
   ambiguous before (#129).
+- `--diff` and `--compare` no longer miss these changes (#195):
+  - materials in external files, which were compared by name only;
+  - the numbers in the property tables of a material, and densities given by name
+    (`Dref`);
+  - the solid that a `reflectedSolid` refers to;
+  - the angles of a `twistedtrap` and `totphi` of a `twistedtubs`, which were taken
+    for lengths, like the numbers of `elcone`, `cutTube` and `twistedtubs` that have no
+    unit;
+  - copy numbers and auxiliary entries such as `SensDet`.
+- When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
+  and the reasons, and neither it nor the comparison page says "No differences in the
+  compared fields" (#195).
 
 ### Viewers
 

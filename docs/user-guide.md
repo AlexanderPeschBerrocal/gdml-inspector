@@ -368,16 +368,20 @@ whatever its solid, and nothing depends on a backend, mesh quality or budget. It
 prints and writes a summary of additions and removals and of changes to:
 
 - the solid: its type and every parameter, including nested sections such as
-  `zplane[1].rmax` and Boolean operands and their transforms such as
+  `zplane[1].rmax`, and the solids and transforms that it is made of, such as
   `second.x` or `position.x`;
-- the material: density, state, Z/atom and composition through elements and
-  isotopes (`properties`), and its name when the content also differs;
+- the material: density, state, Z/atom, composition through elements and
+  isotopes, and the numbers in its property tables (`properties`), and its name when
+  the content also differs;
 - translation and orientation;
+- the copy number (`copynumber`, 0 if the file gives none) and the auxiliary entries
+  of the volume, such as `SensDet` (`auxiliary`);
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
-Named definitions are inlined and compared by content: renaming a solid, material
-or position, reordering definitions or composition entries, or writing lengths in
-other units does not create a difference. Matching ignores regenerated Geant4
+Named definitions are inlined and compared by content: renaming a solid, material,
+matrix or position, reordering definitions, composition or auxiliary entries, or
+writing lengths in other units does not create a difference. The text of auxiliary
+entries is compared exactly, so `1` and `1.0` differ. Matching ignores regenerated Geant4
 address suffixes. Repeated same-named placements pair when their volume, content
 and transform are identical on both sides, and otherwise when exactly one
 remaining copy of the volume has the same transform on each side, so a changed
@@ -386,15 +390,28 @@ as several copies that moved, are reported as ambiguous rather than guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
 described, such as a dangling Boolean operand, a material component defined
-outside the file or an unexpanded daughter. The report's `complete` flag is false
-then, and also when a group is ambiguous; the text summary says why. Materials not
-defined in the file (Geant4 NIST materials such as `G4_Si`) are compared by name
-and listed under `coverage`.
+outside the file or an unexpanded daughter. Geant4's own materials, such as `G4_Si`,
+are compared by name and listed under `coverage`.
+
+**Check `complete` before you take two files for equal.** It is false, with the
+reasons in `incompleteReasons` and at the end of the text summary, when
+
+- a group is ambiguous or a placement is uncomparable;
+- something had to be guessed or left out in either file, even if it is the same in
+  both: an external file that cannot be read, an unknown unit, an expression that
+  cannot be evaluated, a loop that cannot run, a missing volume, an undefined
+  material, no world in `<setup>`, or a scale other than 1 and -1. This also counts for
+  definitions that no volume uses;
+- the auxiliary entries in `<userinfo>`, such as regions, differ. They belong to the
+  file and not to a placement, so they are not counted as a change.
+
+A solid that Geant4 cannot load, a name defined twice and a loop that never runs do
+not matter here, because their content is compared as Geant4 reads it.
 
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
 (rad, default: the length tolerance) for angles and normalized orientation
 entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities. `--backend`, `--max-objects` and `--max-vertices` are
+quantities, including property tables. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
 or unreadable file, a wrong option or a `--report` path that is one of the inputs.
@@ -431,9 +448,9 @@ The page also runs the `--diff` comparison of the two files (it accepts the same
 `--tolerance`, `--angle-tolerance` and `--relative-tolerance`) and shows:
 
 - **Sources and result:** both file names and sha256 digests, the counts by status,
-  the tolerances, and a warning listing the limitations whenever the comparison is
-  incomplete or limited. "No differences in the compared fields" never stands
-  alone when something could not be compared.
+  the tolerances, and a warning listing the reasons and limitations whenever the
+  comparison is incomplete or limited. "No differences in the compared fields" is
+  only shown for a complete comparison.
 - **Changes:** every added, removed, changed, ambiguous and uncomparable placement,
   with a path search and status filters (the first 500 matches are listed).
 - **Status colours** in both views (legend in the header): added green (B only),
