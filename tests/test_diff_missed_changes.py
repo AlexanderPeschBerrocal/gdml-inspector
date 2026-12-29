@@ -959,6 +959,33 @@ def test_a_solid_has_the_values_from_before_a_loop(geometry):
     assert_same(compare(write("i/10", 1, after=True), write("0.3", 1)))
 
 
+@pytest.mark.parametrize(
+    "define, content",
+    [
+        ('<constant name="c" value="i*2"/>', '<D value="c"/>'),
+        ('<quantity name="c" value="i" unit="g/cm3"/>', '<Dref ref="c"/>'),
+        (
+            '<matrix name="c" coldim="1" values="i 7"/>',
+            '<property name="P" ref="c"/><D value="1"/>',
+        ),
+    ],
+    ids=["constant", "quantity", "matrix"],
+)
+def test_a_definition_has_the_values_from_before_a_loop(geometry, define, content):
+    text = f'<material name="Mix" Z="6">{content}<atom value="12"/></material>'
+    paths = [
+        geometry(
+            define=f'<variable name="i" value="{value}"/>{define}',
+            materials=text,
+            solids=f'{BOX}<loop for="i" from="1" to="3" step="1">'
+            '<box name="b[i]" x="i" y="1" z="1"/></loop>',
+            structure=leaf_and_world(ref="Mix"),
+        )
+        for value in (1, 2)
+    ]
+    assert list(changes(compare(*paths))) == ["world/placed"]
+
+
 def test_the_texts_of_a_material_are_not_expressions(geometry):
     """``K`` is also the unit kelvin, and ``i`` a variable here."""
     text = MIX.format(**MIX_VALUES).replace("<element", '<element formula="{}"')
