@@ -560,3 +560,95 @@ def test_a_solid_in_an_external_file_uses_its_own_definitions(geometry):
 
     assert_same(compare(write(0.1, 0.5), write(0.1, 0.6)))
     assert list(changes(compare(write(0.1, 0.5), write(0.2, 0.5)))) == ["world/part"]
+
+
+# --- Values a material refers to ---------------------------------------------
+
+
+def with_property(
+    geometry, values, *, name="index", prop="RINDEX", coldim=2, ref=None, define=""
+):
+    matrix = f'<matrix name="{name}" coldim="{coldim}" values="{values}"/>'
+    text = f'<property name="{prop}" ref="{ref or name}"/>'
+    return geometry(
+        define=define + matrix,
+        materials=material("Mix", 1, text),
+        structure=leaf_and_world(ref="Mix"),
+    )
+
+
+def properties(report):
+    return changes(report)["world/placed"]["material"]["properties"]
+
+
+def test_a_changed_property_table_is_reported(geometry):
+    before = with_property(geometry, "2*eV 1.33 3*eV 1.34")
+    assert properties(
+        compare(before, with_property(geometry, "2*eV 1.33 3*eV 1.5"))
+    ) == {"property[RINDEX].values[2,2]": {"from": 1.34, "to": 1.5, "unit": ""}}
+    # A row more, and the same numbers in another shape.
+    longer = with_property(geometry, "2*eV 1.33 3*eV 1.34 4*eV 1.35")
+    assert set(properties(compare(before, longer))) == {
+        "property[RINDEX].values[3,1]",
+        "property[RINDEX].values[3,2]",
+    }
+    column = with_property(geometry, "2*eV 1.33 3*eV 1.34", coldim=1)
+    assert "property[RINDEX].coldim" in properties(compare(before, column))
+    renamed = with_property(geometry, "2*eV 1.33 3*eV 1.34", prop="GROUPVEL")
+    assert {key.split(".")[0] for key in properties(compare(before, renamed))} == {
+        "property[RINDEX]",
+        "property[GROUPVEL]",
+    }
+
+
+def test_the_same_property_table_written_differently_is_no_difference(geometry):
+    before = with_property(geometry, "2*eV 1.33 3*eV 1.34")
+    after = with_property(
+        geometry,
+        "e2 1.33 3000*meV 1.34".replace("meV", "millielectronvolt"),
+        name="other",
+        define='<quantity name="e2" value="0.002" unit="keV"/>',
+    )
+    assert_same(compare(before, after))
+
+
+def test_a_property_without_a_matrix_is_incomplete(geometry):
+    path = with_property(geometry, "2*eV 1.33", ref="nowhere")
+    report = compare(path, path)
+    assert report["complete"] is False
+    (entry,) = report["uncomparable"]
+    assert "matrix 'nowhere' is not defined" in entry["reasons"][0]
+
+
+def test_a_property_uses_the_matrix_of_its_own_file(geometry):
+    def write(index, main):
+        def matrix(value):
+            return f'<matrix name="index" coldim="2" values="1 {value}"/>'
+
+        text = material("Mix", 1, '<property name="RINDEX" ref="index"/>')
+        parts = {"part": part("part", text, define=matrix(index))}
+        return geometry(
+            parts,
+            define=matrix(main),
+            structure=f'<volume name="world">{WORLD}{external("part")}</volume>',
+        )
+
+    assert_same(compare(write(1.3, 1), write(1.3, 2)))
+    assert list(changes(compare(write(1.3, 1), write(1.4, 1)))) == ["world/part"]
+
+
+def test_a_quantity_named_by_a_material_is_compared_by_value(geometry):
+    def write(density, name="rho", unit="g/cm3"):
+        text = f'<material name="Mix" Z="6"><Dref ref="{name}"/><atom value="12"/>'
+        return geometry(
+            define=f'<quantity name="{name}" value="{density}" unit="{unit}"/>',
+            materials=text + "</material>",
+            structure=leaf_and_world(ref="Mix"),
+        )
+
+    plain = geometry(materials=material("Mix", 2), structure=leaf_and_world(ref="Mix"))
+    assert_same(compare(write(2), write(2000, "other", "mg/cm3")))
+    assert_same(compare(write(2), plain))
+    change = properties(compare(write(2), write(3)))
+    assert change["D"]["from"] == pytest.approx(2)
+    assert change["D"]["to"] == pytest.approx(3)

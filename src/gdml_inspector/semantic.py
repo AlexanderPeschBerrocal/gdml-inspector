@@ -16,7 +16,8 @@ referenced solid and material by content (issue #88):
   has its own tolerance.
 - A material is described by density, state, Z/atom and its composition,
   recursing through elements and isotopes. Components are sorted by their
-  own description, so declaration order and names do not matter. References
+  own description, so declaration order and names do not matter. A property
+  table is described by the numbers of the matrix that it names. References
   and expressions in an external file use that file's definitions.
 - Whatever cannot be described -- a dangling or cyclic reference, a value that
   cannot be evaluated -- is recorded as an issue, so a comparison can say it is
@@ -93,6 +94,8 @@ _DENSITY_UNITS = {
 }
 _MOLAR_MASS_UNITS = {None: 1.0, "": 1.0, "g/mole": 1.0, "g/mol": 1.0, "kg/mole": 1e3}
 _MATERIAL_QUANTITIES = {"D": _DENSITY_UNITS, "atom": _MOLAR_MASS_UNITS}
+# Material quantities given as the name of a <quantity>.
+_QUANTITY_REFERENCES = {"Dref", "Tref", "Pref", "MEEref"}
 
 
 @dataclass
@@ -494,6 +497,7 @@ class _Describer:
                     f"{key}={base.quoted(text)} of {kind} {ref!r} is not a number"
                 )
         components: list[tuple[str, str, float | None, Description]] = []
+        properties: dict[str, ET.Element] = {}
         for child_el in el:
             tag = base.tag_name(child_el)
             if tag in {"fraction", "composite"}:
@@ -517,6 +521,13 @@ class _Describer:
                         "is not a number"
                     )
                 components.append((tag, component.signature(), amount, component))
+                continue
+            if tag == "property":
+                name = base.semantic_name(child_el.get("name", ""))
+                properties[name] = child_el  # Geant4 keeps the last one
+                continue
+            if tag in _QUANTITY_REFERENCES:
+                self._quantity(child_el, tag, scope, out)
                 continue
             units = _MATERIAL_QUANTITIES.get(tag)
             value = scope.number(child_el.attrib.get("value", ""))
@@ -545,6 +556,8 @@ class _Describer:
                         "text",
                         child_el.attrib["unit"],
                     )
+        for name, child_el in properties.items():
+            self._property(child_el, f"property[{name}]", scope, out)
         components.sort(key=lambda c: (c[0], c[1]))
         for index, (tag, _, amount, component) in enumerate(components):
             component_prefix = f"{tag}[{index}]."
@@ -553,6 +566,32 @@ class _Describer:
             for component_key, component_value in component.values.items():
                 out.values[f"{component_prefix}{component_key}"] = component_value
             out.issues.extend(component.issues)
+
+    @staticmethod
+    def _quantity(el: ET.Element, tag: str, scope: _Scope, out: Description) -> None:
+        name = el.attrib.get("ref", "")
+        value = scope.names.constants.get(name)
+        if value is None:
+            out.values[tag] = ("text", "missing")
+            out.issues.append(f"quantity {name!r} is not defined")
+        elif tag == "Dref":  # the same as <D>
+            out.values["D"] = ("number", value / base.QUANTITY_UNITS["g/cm3"])
+        else:
+            out.values[tag] = ("number", value)
+
+    @staticmethod
+    def _property(el: ET.Element, key: str, scope: _Scope, out: Description) -> None:
+        name = el.attrib.get("ref", "")
+        matrix = scope.names.matrices.get(name)
+        if matrix is None:
+            out.values[key] = ("text", "missing")
+            out.issues.append(f"matrix {name!r} is not defined")
+            return
+        columns, entries = matrix
+        out.values[f"{key}.coldim"] = ("number", columns)
+        for i, value in enumerate(entries):
+            row, column = divmod(i, columns)
+            out.values[f"{key}.values[{row + 1},{column + 1}]"] = ("number", value)
 
 
 # Tolerances for definitions that say the same in other units.
