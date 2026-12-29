@@ -4,6 +4,8 @@ import http.client
 import os
 import re
 import stat
+import subprocess
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -197,6 +199,77 @@ def test_validate_only_leaves_no_folder(example_gdml, fake_serve, tmp_path, serv
         assert cli.main(argv) == 0
     assert not fake_serve
     assert not list((tmp_path / "tmp").iterdir())
+
+
+def run_process(argv, tmp_path, before=""):
+    """The command in its own process, since the clean-up is done when it ends.
+    ``before`` is code to run first. Returns (exit code, files and folders left)."""
+    temporary = tmp_path / "process-tmp"
+    temporary.mkdir()
+    code = f"""
+import sys, tempfile
+from gdml_inspector import cli, compare, gltf, lazy, standalone
+tempfile.tempdir = {str(temporary)!r}
+def interrupt(*args, **kwargs):
+    raise KeyboardInterrupt
+{before}
+sys.exit(cli.main({argv!r}))
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert "Traceback" not in done.stderr
+    return done.returncode, list(temporary.rglob("*"))
+
+
+MODE_ARGUMENTS = {
+    "standalone": ("standalone.write_html", []),
+    "compare": ("compare.write_page", ["--compare"]),
+    "lazy": ("lazy.write_assets", ["--lazy"]),
+    "gltf": ("gltf.write_glb", ["--gltf"]),
+}
+
+
+@pytest.mark.parametrize(
+    ("mode", "serve"),
+    [(m, s) for m in MODE_ARGUMENTS for s in (False, True) if (m, s) != ("gltf", True)],
+)
+@pytest.mark.parametrize("failure", ["malformed", "no backend", "Ctrl+C"])
+def test_a_failed_export_leaves_no_folder(example_gdml, tmp_path, mode, serve, failure):
+    writer, argv = MODE_ARGUMENTS[mode]
+    gdml, before, expected = example_gdml, "", 1
+    options = ["--serve", "--no-browser"] if serve else []
+    if failure == "malformed":
+        gdml = tmp_path / "bad.gdml"
+        gdml.write_text("<gdml")
+    elif failure == "no backend":
+        before, expected = "sys.modules['pyg4ometry'] = None", 3
+        options += ["--backend", "pyg4ometry"]
+    else:
+        before, expected = f"{writer} = interrupt", 130
+    files = [str(gdml)] * (2 if mode == "compare" else 1)
+    assert run_process([*argv, *files, *options], tmp_path, before) == (expected, [])
+
+
+@pytest.mark.parametrize("mode", ["standalone", "compare", "lazy"])
+def test_stopping_the_server_keeps_the_page(example_gdml, tmp_path, mode):
+    argv = [*MODE_ARGUMENTS[mode][1], *[str(example_gdml)] * (1 + (mode == "compare"))]
+    before = f"{mode}.serve_file = interrupt"
+    code, left = run_process([*argv, "--serve"], tmp_path, before)
+    assert code == 130
+    assert [path.suffix for path in left if path.is_file()].count(".html") == 1
+
+
+def test_only_folders_without_files_are_removed(tmp_path):
+    empty, used, linked = (tmp_path / name for name in ("empty", "used", "linked"))
+    (empty / "view.assets").mkdir(parents=True)
+    (used / "view.assets").mkdir(parents=True)
+    (used / "notes.txt").write_text("mine")
+    linked.mkdir()
+    (linked / "link").symlink_to(tmp_path / "used", target_is_directory=True)
+    for folder in (empty, used, linked, tmp_path / "missing"):
+        server.remove_if_empty(folder)
+    assert not empty.exists()
+    assert (used / "view.assets").is_dir() and (used / "notes.txt").is_file()
+    assert (linked / "link").is_symlink()
 
 
 def test_a_renamed_lazy_export_is_served_with_its_assets(

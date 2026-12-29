@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import atexit
 import os
 import tempfile
 import webbrowser
 from collections.abc import Iterable
+from contextlib import suppress
 from functools import partial
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -19,8 +21,22 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 def default_output(name: str) -> Path:
     """Where an export goes without ``--out``: a new folder in the system
     temporary directory that only this user can open. A fixed path there could
-    be a file or link of another user."""
-    return Path(tempfile.mkdtemp(prefix="gdml-inspector-")) / name
+    be a file or link of another user. If the folder is still empty when the
+    program ends, because the export failed, it is removed."""
+    folder = Path(tempfile.mkdtemp(prefix="gdml-inspector-"))
+    atexit.register(remove_if_empty, folder)
+    return folder / name
+
+
+def remove_if_empty(folder: Path) -> None:
+    """Remove a folder that holds nothing, or only empty folders."""
+    tree = list(os.walk(folder, topdown=False))
+    if any(files for _, _, files in tree):
+        return
+    # rmdir refuses anything that is not an empty folder, such as a link.
+    with suppress(OSError):
+        for path, _, _ in tree:
+            os.rmdir(path)
 
 
 def is_local_host(header: str | None) -> bool:
