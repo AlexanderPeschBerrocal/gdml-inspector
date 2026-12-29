@@ -270,6 +270,12 @@ def children(el: ET.Element, name: str) -> list[ET.Element]:
     return [item for item in list(el) if tag_name(item) == name]
 
 
+def zplane_attributes(solid: ET.Element) -> list[dict[str, str]]:
+    """Geant4 reads z, rmin and rmax in the solid's length unit only."""
+    unit = solid.get("lunit") or solid.get("unit") or "mm"
+    return [{**plane.attrib, "lunit": unit} for plane in children(solid, "zplane")]
+
+
 def f(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
     try:
         return float(attrs.get(key, default))
@@ -1058,21 +1064,13 @@ def _mesh_primitive(
             segments,
         )
     if kind in {"polycone", "polyhedra"}:
-        planes = [p for p in el if tag_name(p) == "zplane"]
+        planes = zplane_attributes(el)
         if len(planes) < 2:
             return []
         start, delta = _phi_sweep(attrs, kind)
-        zs: list[float] = []
-        rmins: list[float] = []
-        rmaxs: list[float] = []
-        for plane in planes:
-            plane_attrs = dict(plane.attrib)
-            plane_attrs.setdefault(
-                "lunit", attrs.get("lunit") or attrs.get("unit") or ""
-            )
-            zs.append(length(plane_attrs, "z"))
-            rmins.append(length(plane_attrs, "rmin"))
-            rmaxs.append(length(plane_attrs, "rmax"))
+        zs, rmins, rmaxs = (
+            [length(plane, key) for plane in planes] for key in ("z", "rmin", "rmax")
+        )
         if kind == "polyhedra":
             # Like G4Polyhedra, numsides counts the sides within deltaphi and
             # the radii are distances to the side faces, not to the corners.
@@ -1758,6 +1756,21 @@ class GDMLSceneBuilder:
                 continue
             element.attrib[key] = str(resolved)
 
+    def _diagnose_zplane_units(self, solid: ET.Element) -> None:
+        name = solid.get("name", "")
+        for plane in children(solid, "zplane"):
+            for attribute in ("lunit", "unit"):
+                if attribute in plane.attrib:
+                    self.scene.diagnose(
+                        "ignored-unit",
+                        "warning",
+                        "numeric",
+                        "zplane",
+                        f"Geant4 ignores {attribute} on <zplane> in "
+                        f"{tag_name(solid)} {name!r}. Set lunit on the solid.",
+                        identifier=f"{name}:{attribute}",
+                    )
+
     def _diagnose_units(self, solids: ET.Element) -> None:
         """Report geometry-unit fallbacks, excluding material density units.
 
@@ -1769,6 +1782,10 @@ class GDMLSceneBuilder:
             construct = tag_name(element)
             checks: list[tuple[str, dict[str | None, float], str]] = []
             if element in solid_elements:
+                if construct == "zplane":
+                    continue  # Units on a zplane are diagnosed on its solid.
+                if construct in {"polycone", "polyhedra"}:
+                    self._diagnose_zplane_units(element)
                 checks.extend(
                     [("lunit", LEN_UNITS, "mm"), ("aunit", ANGLE_UNITS, "rad")]
                 )

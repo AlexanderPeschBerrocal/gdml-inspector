@@ -321,7 +321,10 @@ class _Describer:
             index = counts.get(tag, 0)
             counts[tag] = index + 1
             child_prefix = f"{prefix}{tag}[{index}]."
-            child_lunit, child_aunit = self._units(child_el.attrib, lunit, aunit)
+            if tag == "zplane":
+                child_lunit, child_aunit = lunit, aunit
+            else:
+                child_lunit, child_aunit = self._units(child_el.attrib, lunit, aunit)
             self._attributes(child_el, child_prefix, out, child_lunit, child_aunit)
             self._children(
                 child_el, child_prefix, out, child_lunit, child_aunit, ancestors
