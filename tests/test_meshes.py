@@ -147,6 +147,19 @@ def test_polycone_inherits_parent_length_unit_for_zplanes():
     assert bounds(vertices(triangles)) == pytest.approx([-30, -30, -20, 30, 30, 20])
 
 
+@pytest.mark.parametrize(
+    "kind, extra", [("polycone", ""), ("polyhedra", 'numsides="6"')]
+)
+def test_zplane_uses_only_the_solid_length_unit(kind, extra):
+    solid = (
+        f'<{kind} {extra} lunit="cm" startphi="0" deltaphi="360" aunit="deg">'
+        '<zplane z="-2" rmin="1" rmax="2"/>'
+        '<zplane z="2" rmin="1" rmax="3"/>'
+        f"</{kind}>"
+    )
+    assert mesh(solid.replace("<zplane ", '<zplane lunit="mm" ', 1)) == mesh(solid)
+
+
 def test_hollow_polycone_inner_wall_normals_point_into_the_cavity():
     triangles = mesh(
         '<polycone lunit="mm" startphi="0" deltaphi="360" aunit="deg">'

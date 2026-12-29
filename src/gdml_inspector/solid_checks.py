@@ -265,8 +265,7 @@ def _tet(el: ET.Element, positions: Mapping[str, ET.Element]) -> None:
 def _z_planes(
     el: ET.Element,
 ) -> tuple[list[float], list[float], list[float]]:
-    unit = el.get("lunit") or el.get("unit") or ""
-    planes = [{"lunit": unit, **plane.attrib} for plane in g.children(el, "zplane")]
+    planes = g.zplane_attributes(el)
     if len(planes) < 2:
         raise _Rejected("it needs at least two zplanes")
     zs, rmins, rmaxs = (

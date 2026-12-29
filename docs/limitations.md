@@ -160,7 +160,10 @@ support.
 
 Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths (`z`,
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side
-faces, with `numsides` counting the sides within `deltaphi`. `sphere` measures
+faces, with `numsides` counting the sides within `deltaphi`. For both `polycone`
+and `polyhedra`, the solid's length unit applies to every plane. An `lunit` or
+`unit` on a `zplane` gives an `ignored-unit` warning and has no effect on the
+mesh, solid checks or `--diff`. `sphere` measures
 theta from +z and clips its theta range to [0, π]. A `deltaphi` above 360° is
 drawn as a full turn, and so is a zero, negative or missing one of a `polycone` or
 `polyhedra`, as in Geant4. These angles, unless missing, give an `invalid-solid`

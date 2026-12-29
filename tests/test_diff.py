@@ -535,6 +535,29 @@ def test_changed_zplane_is_reported_by_its_nested_key(write_gdml):
     }
 
 
+def test_zplane_unit_does_not_change_dimensions(write_gdml):
+    solid = POLYCONE.format(r=4)
+    path_a = _placed_leaf_gdml(write_gdml, solid=solid)
+    path_b = _placed_leaf_gdml(
+        write_gdml, solid=solid.replace("<zplane ", '<zplane lunit="cm" ', 1)
+    )
+    report = _report(path_a, path_b)
+    assert report["complete"] is True
+    assert report["changed"] == []
+
+
+def test_ignored_zplane_unit_does_not_hide_a_radius_change(write_gdml):
+    path_a = _placed_leaf_gdml(write_gdml, solid=POLYCONE.format(r=4))
+    solid = POLYCONE.format(r=4.5).replace('z="0"', 'z="0" unit="unknown"')
+    path_b = _placed_leaf_gdml(write_gdml, solid=solid)
+    report = _report(path_a, path_b)
+    assert report["complete"] is True
+    (entry,) = report["changed"]
+    assert entry["dimensions"] == {
+        "zplane[1].rmax": {"from": 4.0, "to": 4.5, "unit": "mm"}
+    }
+
+
 def test_changed_boolean_operand_dimension_is_reported(write_gdml):
     path_a = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1, px=0))
     path_b = _placed_leaf_gdml(write_gdml, solid=BOOLEAN.format(bx=1.5, px=0))

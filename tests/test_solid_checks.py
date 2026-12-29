@@ -290,6 +290,21 @@ def test_a_mesh_without_volume_is_not_represented(build, solid):
     assert meta["completeness"]["placements"]["notMeshed"] == 1
 
 
+@pytest.mark.parametrize("attribute", ['lunit="cm"', 'unit="cm"', 'lunit="unknown"'])
+def test_ignored_zplane_unit_warns_without_rejecting_the_solid(build, attribute):
+    # Applying cm to the first plane would put both at z=10 with disjoint radii.
+    _, meta = build(
+        f'<polycone name="shape" {FULL}>'
+        f'<zplane z="1" rmin="1" rmax="2" {attribute}/>'
+        '<zplane z="10" rmin="1" rmax="2"/></polycone>'
+    )
+    (diagnostic,) = meta["diagnostics"]
+    assert (diagnostic["code"], diagnostic["severity"]) == ("ignored-unit", "warning")
+    assert "Geant4" in diagnostic["message"]
+    assert "zplane" in diagnostic["message"]
+    assert meta["objects"] == 1
+
+
 def test_an_unevaluable_number_is_not_called_missing(build):
     # Without deltaphi, Geant4 rejects the tube; here the file has one.
     _, meta = build('<tube name="shape" rmax="5" z="10" deltaphi="unknown_name"/>')
