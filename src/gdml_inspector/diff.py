@@ -108,24 +108,12 @@ def match_objects(
     """Match objects by address-suffix-insensitive placement path.
 
     Returns (matched, added, removed, ambiguous). Within a semantic-path
-    group present on both sides: a raw path held by exactly one object on
-    each side pairs immediately (handles unchanged geometry and reordered
-    definitions). A raw path is NOT a safe pairing key on its own when it is
-    not unique within one side's list -- anonymous repeated physvols (no
-    ``name`` attribute) all share their volumeref as the path, so two
-    placements can collide on the very same raw path; those go to the
-    leftover pool instead of being paired by accidental dict-key collision.
-    If exactly one object is then left on each side, it is paired too (the
-    only remaining candidate, not a "nearest name" guess); anything else
-    left over is reported ambiguous rather than guessed, per #9's acceptance
-    criteria.
-
-    Before that last step, leftovers can pair by each of ``fingerprints`` in
-    turn: one held by exactly one leftover on each side identifies the same
-    placement. The report first uses volume, content and world transform,
-    which pairs repeated same-named placements whose address suffixes were
-    regenerated. Then it leaves out the content, which pairs copies whose
-    solid or material changed in place. Copies that moved stay unpaired.
+    group, a unique path without an address pairs immediately. A regenerated
+    address may now belong to a different copy. For those paths, prefer a
+    unique match by volume, content and world transform, then by volume and
+    transform alone (a copy changed in place), before using the raw path.
+    Each key must be unique on both sides. A sole leftover on each side
+    pairs too, otherwise the remaining copies are ambiguous.
     """
     groups_a = group_by_semantic_path(objects_a)
     groups_b = group_by_semantic_path(objects_b)
@@ -142,6 +130,9 @@ def match_objects(
         if not b_list:
             removed.extend(a_list)
             continue
+        if len(a_list) == len(b_list) == 1:
+            matched.append((a_list[0], b_list[0]))
+            continue
         a_by_raw_path: dict[str, list[_P]] = {}
         for obj in a_list:
             a_by_raw_path.setdefault(str(obj["path"]), []).append(obj)
@@ -153,12 +144,12 @@ def match_objects(
         for raw_path in sorted(set(a_by_raw_path) | set(b_by_raw_path)):
             a_group = a_by_raw_path.get(raw_path, [])
             b_group = b_by_raw_path.get(raw_path, [])
-            if len(a_group) == 1 and len(b_group) == 1:
+            if raw_path == key and len(a_group) == len(b_group) == 1:
                 matched.append((a_group[0], b_group[0]))
             else:
                 leftover_a.extend(a_group)
                 leftover_b.extend(b_group)
-        for fingerprint in fingerprints:
+        for fingerprint in (*fingerprints, _raw_path):
             if len(leftover_a) <= 1 and len(leftover_b) <= 1:
                 break
             leftover_a, leftover_b = _pair_by_fingerprint(
@@ -175,6 +166,10 @@ def match_objects(
                 }
             )
     return matched, added, removed, ambiguous
+
+
+def _raw_path(obj: _HasPath) -> str:
+    return str(obj["path"])
 
 
 def _pair_by_fingerprint(
