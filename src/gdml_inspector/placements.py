@@ -345,8 +345,10 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
     materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        for volume in g.children(_required(builder.root, "structure"), "volume"):
+        structure = _required(builder.root, "structure")
+        for volume in g.children(structure, "volume"):
             builder.check_material(volume, materials)
+        builder.check_scales(structure)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -448,6 +450,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 ET.SubElement(pv, "volumeref", ref=target)
             if is_volume:
                 names.open.pop()
+        builder.check_scales(structure)
 
     visit(builder, "", (root,))
     builder.world = names.volume(builder, "", builder.world)

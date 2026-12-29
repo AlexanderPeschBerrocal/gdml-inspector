@@ -183,13 +183,13 @@ def test_rotation_only_change_is_classified_as_orientation(write_gdml):
     assert _only_changed_aspects(entry) == {"orientation"}
 
 
-def test_scale_magnitude_change_is_classified_as_scale(write_gdml):
+def test_scale_magnitude_is_not_a_change_of_geometry(write_gdml):
+    # Geant4 does not resize volumes, so both files describe the same geometry.
     path_a = _placed_leaf_gdml(write_gdml)
     path_b = _placed_leaf_gdml(write_gdml, placement='<scale x="2" y="1" z="1"/>')
     report = _report(path_a, path_b)
-    (entry,) = report["changed"]
-    assert _only_changed_aspects(entry) == {"scale"}
-    assert entry["scale"]["to"] == pytest.approx([2, 1, 1])
+    assert report["changed"] == []
+    assert any("scale (2, 1, 1)" in text for text in report["limitations"])
 
 
 def test_reflection_without_a_magnitude_change_is_orientation_not_scale(write_gdml):

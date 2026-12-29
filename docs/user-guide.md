@@ -364,7 +364,7 @@ prints and writes a summary of additions and removals and of changes to:
   `second.x` or `position.x`;
 - the material: density, state, Z/atom and composition through elements and
   isotopes (`properties`), and its name when the content also differs;
-- translation, scale magnitude and orientation;
+- translation and orientation;
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
 Named definitions are inlined and compared by content: renaming a solid, material
@@ -386,7 +386,7 @@ and listed under `coverage`.
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
 (rad, default: the length tolerance) for angles and normalized orientation
 entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
+quantities. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
 or unreadable file or a wrong option.

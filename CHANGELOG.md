@@ -80,6 +80,10 @@ process.
   before (#114).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- A placement `scale` with components other than 1 and -1 gives an error, so
+  `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
+  stretched without a message. `--diff` no longer reports such a scale as a change,
+  but lists it under the limitations of the comparison (#197).
 - `--view-state` stops the export with exit code 2 if the viewer could not load the
   view. Before, only the exported page reported this (#206).
 
