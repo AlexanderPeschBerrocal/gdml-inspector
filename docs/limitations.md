@@ -244,7 +244,8 @@ interchange rather than a lossless GDML representation.
 - A failed solid has no mesh. Diagnostics remain available through `--report`;
   this mode does not expose `--strict` or `--fail-on`.
 - If nothing is drawn, the file holds only the node tree, and a `.gltf` export
-  writes no `.bin`.
+  writes no `.bin`. If one is left from the previous export, `asset.extras.unusedBuffer`
+  gives its name and size, so that a later export may replace it.
 - Tests independently decode GLB/glTF and check the emitted structure. They do
   not replace validation in an external glTF validator or target application.
 

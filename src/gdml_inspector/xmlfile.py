@@ -9,6 +9,7 @@ never URLs, and external DTDs are not read.
 from __future__ import annotations
 
 import hashlib
+import os
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import unquote
@@ -121,7 +122,8 @@ class Document:
         path = (directory / name).resolve()
         if not path.is_file():
             path = (directory / unquote(name)).resolve()  # it is a URI reference
-        self.referenced.add(path)
+        if name and not os.path.isdir(path):
+            self.referenced.add(path)
         if (
             not name
             or "://" in name

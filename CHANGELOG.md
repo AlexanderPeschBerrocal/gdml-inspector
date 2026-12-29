@@ -80,9 +80,11 @@ process.
   before (#114).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
-- `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that the existing
-  `g.gltf` does not use. It was replaced without a message before. Remove the file or
-  choose another name (#193).
+- `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
+  the previous export to `g.gltf`, or has another size now. It was replaced without a
+  message before. Remove the file or choose another name (#193).
+- An existing `.gdml` file is never replaced by an output, whether it is an input or
+  not. The export stops with exit code 2 (#193).
 
 ### Command line
 
@@ -92,8 +94,6 @@ process.
   GDML file refers to, `--view-state` and `--grouping-rules`. Two outputs with the same
   path are refused too, and so is an output in a folder whose path is that of another
   output (#193).
-- `--gltf` to an existing `.gltf` file removes the `.bin` file of the previous export
-  if nothing is drawn any more (#193).
 - Options that have no effect give a warning, such as `--port` without `--serve`,
   `--fail-on` without `--strict` or a `--default-load` name that does not exist
   (#114).

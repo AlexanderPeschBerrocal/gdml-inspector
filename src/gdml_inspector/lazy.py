@@ -1408,7 +1408,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             assets = possible_assets(output, [*others, *builder.referenced])
             outputs += [("an asset file of --out", path) for path in assets]
             folder = output.parent / f"{output.stem}.assets"
-            folders = [("the assets folder of --out", folder)]
+            folders = [
+                ("the assets folder of --out", folder),
+                ("the temporary folder of --out", folder / SPILL_FOLDER),
+            ]
         check_outputs(outputs, inputs, builder.referenced, folders)
         output.parent.mkdir(parents=True, exist_ok=True)
         if not args.validate_only:

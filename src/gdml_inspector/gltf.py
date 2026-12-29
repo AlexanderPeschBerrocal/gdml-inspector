@@ -26,13 +26,17 @@ from urllib.parse import quote, unquote
 
 from . import __version__
 from . import geometry as base
-from ._options import HelpFormatter, add_geometry_options, warn
+from ._options import HelpFormatter, add_geometry_options
 from ._outputs import OutputConflict, check_outputs
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 _COMPONENT_TYPE_FLOAT = 5126
 _TARGET_ARRAY_BUFFER = 34962
 _MODE_TRIANGLES = 4
+
+# In asset.extras of a .gltf file without meshes: the .bin file that the export
+# before it left behind, so that the next one may replace it.
+_UNUSED_BUFFER = "unusedBuffer"
 
 _GLB_VERSION = 2
 _GLB_CHUNK_TYPE_JSON = b"JSON"
@@ -333,35 +337,43 @@ def write_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
 
 
-def uses_bin_file(path: Path) -> bool:
-    """Whether there is a .gltf file at ``path`` that uses the .bin file beside it,
-    as after a previous export."""
-    name = path.with_suffix(".bin").name
+def _bin_files(path: Path) -> list[object]:
+    """What the .gltf file at ``path``, if there is one, says about the files with
+    its binary data: its buffers, and a file that it no longer uses."""
     try:
-        buffers = json.loads(path.read_text(encoding="utf-8"))["buffers"]
-        return any(unquote(buffer.get("uri", "")) == name for buffer in buffers)
-    except (OSError, ValueError, LookupError, TypeError, AttributeError):
-        return False  # no .gltf file, or not one with buffers
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(document, dict):
+        return []
+    buffers = document.get("buffers")
+    entries = list(buffers) if isinstance(buffers, list) else []
+    asset = document.get("asset")
+    extras = asset.get("extras") if isinstance(asset, dict) else None
+    if isinstance(extras, dict):
+        entries.append(extras.get(_UNUSED_BUFFER))
+    return entries
 
 
-def replace_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None:
-    """Write a .gltf file and its .bin file in place of a previous export. A .bin
-    file that is not from that export is neither replaced nor removed."""
+def previous_bin_file(path: Path) -> dict[str, object] | None:
+    """The .bin file beside ``path`` as its name and size, or None if there is none.
+    Raise OutputConflict if it is not the one that a previous export to ``path``
+    recorded in the .gltf file."""
     bin_path = path.with_suffix(".bin")
-    replaceable = uses_bin_file(path)
-    if binary_data and bin_path.exists() and not replaceable:
-        raise OutputConflict(
-            f"{path.name} needs a second file, {bin_path}, but that exists and is not "
-            "from a previous export to the same place. Choose another --out name, or "
-            "remove the file if you do not need it; nothing was written."
-        )
-    write_gltf_external(gltf_json, binary_data, path)
-    if not binary_data and replaceable and bin_path.is_file():
-        try:
-            bin_path.unlink()
-            print(f"Removed {bin_path} of the previous export")
-        except OSError as error:
-            warn(f"could not remove a file of the previous export: {error}")
+    if not bin_path.exists():
+        return None
+    size = bin_path.stat().st_size
+    for entry in _bin_files(path):
+        if isinstance(entry, dict) and entry.get("byteLength") == size:
+            uri = entry.get("uri")
+            if isinstance(uri, str) and unquote(uri) == bin_path.name:
+                return {"byteLength": size, "uri": quote(bin_path.name)}
+    raise OutputConflict(
+        f"{path.name} needs a second file, {bin_path}, but that exists and is not "
+        "from a previous export to the same place, or has been changed since. Choose "
+        "another --out name, or remove the file if you do not need it; nothing was "
+        "written."
+    )
 
 
 def output_path(text: str) -> Path:
@@ -422,6 +434,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             [("the input file", args.gdml)],
             builder.referenced,
         )
+        if external:
+            previous_bin_file(output)
         output.parent.mkdir(parents=True, exist_ok=True)
 
     builder_cls: type[GltfGDMLSceneBuilder] | type[GltfPyg4ometrySceneBuilder] = (
@@ -452,7 +466,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     gltf_json, binary_data = build_gltf(builder)
 
     if output.suffix.lower() == ".gltf":
-        replace_gltf_external(gltf_json, binary_data, output)
+        # Checked again, because building can take long.
+        unused = previous_bin_file(output)
+        if unused is not None and not binary_data:
+            gltf_json["asset"]["extras"] = {_UNUSED_BUFFER: unused}
+            print(f"{output.with_suffix('.bin')} is no longer used")
+        write_gltf_external(gltf_json, binary_data, output)
     else:
         write_glb(gltf_json, binary_data, output)
     print(f"Wrote {output}")

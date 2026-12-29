@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 
-from gdml_inspector import cli
+from gdml_inspector import cli, gltf
 
 MAIN = """<?xml version="1.0"?>
 <!DOCTYPE gdml [<!ENTITY parts SYSTEM "parts.xml">]>
@@ -227,45 +227,126 @@ def test_discarded_outputs(folder):
 
 
 @pytest.mark.parametrize(
-    "gltf",
+    "document",
     [
         None,
         "not JSON",
         "[]",
         '{"buffers": 1}',
         '{"buffers": [{"byteLength": 4}, {"uri": 3}, null]}',
-        '{"buffers": [{"uri": "other.bin"}]}',
+        '{"buffers": [{"uri": "other.bin", "byteLength": 4}]}',
+        '{"buffers": [{"uri": "g.bin"}]}',
+        '{"buffers": [{"uri": "g.bin", "byteLength": 5}]}',
+        '{"asset": {"extras": {"unusedBuffer": {"uri": "g.bin", "byteLength": 5}}}}',
+        '{"asset": {"extras": []}}',
     ],
 )
-def test_an_unrelated_bin_file_is_kept(refused, folder, gltf):
+def test_an_unrelated_bin_file_is_kept(refused, folder, document):
     (folder / "g.bin").write_bytes(b"mine")
-    if gltf is not None:
-        (folder / "g.gltf").write_text(gltf, encoding="utf-8")
+    if document is not None:
+        (folder / "g.gltf").write_text(document, encoding="utf-8")
     refused("--gltf b.gdml --out g.gltf", "g.bin", "previous export")
     assert cli.main("--gltf b.gdml --out g.glb".split()) == 0
     assert (folder / "g.bin").read_bytes() == b"mine"
-    # An export without meshes writes no .bin file, so it does not need the name.
-    assert cli.main("--gltf b.gdml --max-objects 0 --out g.gltf".split()) == 0
-    assert (folder / "g.bin").read_bytes() == b"mine"
-    refused("--gltf b.gdml --out g.gltf", "g.bin", "previous export")
+    # Also if this export would not need the file, so that the answer is quick.
+    refused("--gltf b.gdml --max-objects 0 --out g.gltf", "g.bin", "previous export")
+
+
+def test_the_bin_file_is_checked_before_meshing(refused, folder, monkeypatch):
+    def mesh(*args):
+        raise AssertionError("meshed a solid")
+
+    monkeypatch.setattr(gltf.GltfGDMLSceneBuilder, "solid_mesh", mesh)
+    (folder / "g.bin").write_bytes(b"mine")
+    refused("--gltf b.gdml --out g.gltf", "g.bin")
 
 
 @pytest.mark.parametrize("name", ["g", "a&b"])
-def test_an_export_without_meshes_removes_the_bin_file_of_the_previous_one(
+def test_an_export_without_meshes_keeps_the_bin_file_of_the_previous_one(
     folder, name, capsys
 ):
     export = f"--gltf b.gdml --out {name}.gltf"
     empty = f"{export} --max-objects 0"
+    assert cli.main(empty.split()) == 0
+    assert "extras" not in json.loads((folder / f"{name}.gltf").read_text())["asset"]
+    assert "no longer used" not in capsys.readouterr().out
+
     assert cli.main(export.split()) == 0
     first = snapshot(folder)
-    capsys.readouterr()
-    assert cli.main(empty.split()) == 0
-    assert "Removed" in capsys.readouterr().out
-    assert not (folder / f"{name}.bin").exists()
-    assert cli.main(empty.split()) == 0
-    assert "Removed" not in capsys.readouterr().out
+    for _ in range(2):
+        assert cli.main(empty.split()) == 0
+        assert f"{name}.bin is no longer used" in capsys.readouterr().out
+        assert (folder / f"{name}.bin").read_bytes() == first[f"{name}.bin"]
+        assert "buffers" not in json.loads((folder / f"{name}.gltf").read_text())
     assert cli.main(export.split()) == 0
     assert snapshot(folder) == first
+
+
+@pytest.mark.parametrize("empty_between", [False, True])
+def test_a_replaced_bin_file_is_kept(refused, folder, empty_between):
+    export = "--gltf b.gdml --out g.gltf"
+    empty = f"{export} --max-objects 0"
+    assert cli.main(export.split()) == 0
+    if empty_between:
+        assert cli.main(empty.split()) == 0
+    (folder / "g.bin").write_bytes(b"mine")
+    refused(export, "g.bin", "previous export")
+    refused(empty, "g.bin", "previous export")
+
+
+@pytest.mark.parametrize("name", ["leaf.gdml", "leaf.GDML", "link.html"])
+@pytest.mark.parametrize(
+    "command",
+    [
+        "in.gdml --out {}",
+        "in.gdml --out v.html --report {}",
+        "--lazy in.gdml --out v.html --bundle {}",
+        "--diff in.gdml b.gdml --report {}",
+        "--compare in.gdml b.gdml --out {}",
+        "--gltf in.gdml --out g.glb --report {}",
+    ],
+)
+def test_no_gdml_file_is_replaced(refused, folder, command, name):
+    """Files that only an unreadable file refers to are not known."""
+    (folder / "broken.gdml").write_text('<gdml><file name="leaf.gdml"/>')
+    real = "leaf.gdml" if name == "link.html" else name
+    (folder / real).write_text(PART, encoding="utf-8")
+    if name == "link.html":
+        os.symlink(real, folder / name)
+    refused(command.format(name), "would overwrite a GDML file")
+
+
+def test_a_new_file_may_be_called_gdml(folder):
+    assert cli.main("b.gdml --out new.gdml".split()) == 0
+
+
+@pytest.mark.parametrize("name", ["v.assets", "v.assets/.spill"])
+@pytest.mark.parametrize("broken_link", [False, True])
+def test_a_file_at_the_path_of_the_assets_folder(refused, folder, name, broken_link):
+    path = folder / name
+    path.parent.mkdir(exist_ok=True)
+    if broken_link:
+        os.symlink("nowhere", path)
+    else:
+        path.write_text("mine", encoding="utf-8")
+    refused("--lazy b.gdml --out v.html", name, "folder")
+
+
+@pytest.mark.parametrize("name", ["", ".", "../v.assets"])
+@pytest.mark.parametrize("entity", [False, True])
+def test_a_reference_to_a_folder_is_not_a_file_that_is_read(folder, name, entity):
+    """The GDML file is in the assets folder, which it names as ``name``."""
+    assets = folder / "v.assets"
+    assets.mkdir()
+    text = PART.replace(
+        "</volume>", '<physvol name="p"><file name="{}"/></physvol></volume>'
+    )
+    if entity:
+        text = f'<!DOCTYPE gdml [<!ENTITY e SYSTEM "{name}">]>' + PART.replace(
+            "</volume>", "&e;</volume>"
+        )
+    (assets / "in.gdml").write_text(text.replace("{}", name), encoding="utf-8")
+    assert cli.main("--lazy v.assets/in.gdml --out v.html".split()) == 0
 
 
 @pytest.mark.parametrize(

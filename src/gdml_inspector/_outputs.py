@@ -38,10 +38,10 @@ def check_outputs(
     folders: Iterable[Named] = (),
 ) -> None:
     """Raise OutputConflict if an output is the same file as one of the inputs,
-    a file that they refer to (``references``) or an output with another name, or
-    if a file would have to be a folder or the other way round. ``folders`` are
-    outputs that are folders, so other outputs can be inside them. Options that
-    were not given (None) are skipped."""
+    a file that they refer to (``references``) or an output with another name, if
+    it is an existing GDML file, or if a file would have to be a folder or the
+    other way round. ``folders`` are outputs that are folders, so other outputs can
+    be inside them. Options that were not given (None) are skipped."""
     used: dict[Hashable, Named] = {}
     read = [*inputs, *(("a file that the input refers to", p) for p in references)]
     for name, path in read:
@@ -56,10 +56,23 @@ def check_outputs(
                 raise OutputConflict(
                     f"{name} ({path}) would overwrite {other} ({other_path}). {_ADVICE}"
                 )
+    for name, path in folders:
+        if (path.exists() or path.is_symlink()) and not path.is_dir():
+            raise OutputConflict(
+                f"{name} ({path}) cannot be written: it is a file, not a folder. "
+                f"{_ADVICE}"
+            )
     written = {path.resolve(): (name, path) for name, path in files}
     for name, path in files:
         if path.is_dir():
             raise OutputConflict(f"{name} ({path}) is a folder. {_ADVICE}")
+        # Other files of the geometry may be unknown, because the file that refers
+        # to them could not be read.
+        suffixes = {path.suffix.lower(), path.resolve().suffix.lower()}
+        if ".gdml" in suffixes and path.is_file():
+            raise OutputConflict(
+                f"{name} ({path}) would overwrite a GDML file. {_ADVICE}"
+            )
         for parent in path.resolve().parents:
             if parent in written:
                 other, other_path = written[parent]

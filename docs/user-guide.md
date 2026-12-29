@@ -22,7 +22,9 @@ in a new private folder there, and is printed on completion. `python -m gdml_ins
 Exporting to the same path again replaces the previous export. No mode writes over
 a file that it reads, including files that the GDML file refers to, or uses one path
 for two outputs, such as `--out` and `--report`, or for a file and a folder. It stops
-with exit code 2 before anything is written.
+with exit code 2 before anything is written. An existing `.gdml` file is never replaced,
+even if the input does not refer to it. Files of other types are not recognised if only
+an external file that cannot be read refers to them.
 
 For larger geometries, export independently loadable layers:
 
@@ -474,9 +476,9 @@ gdml-inspector --gltf examples/detector.gdml --backend python --out exports/dete
 
 GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`. Other
 extensions are refused. An existing `.bin` file of that name is replaced only if the
-existing `.gltf` file uses it, as after a previous export; otherwise the export stops
-with exit code 2. If nothing is drawn, there is no new `.bin`, and that of the previous
-export is removed.
+existing `.gltf` file gives its name and size, as after a previous export; otherwise the
+export stops with exit code 2. If nothing is drawn, no `.bin` is written, and that of
+the previous export stays without being used.
 Placements retain hierarchy and repeated volumes share meshes. Standard backend,
 quality, container/world and object/vertex options apply; `--report FILE` exports
 diagnostics. Coordinates convert from mm to metres without an axis remap.
