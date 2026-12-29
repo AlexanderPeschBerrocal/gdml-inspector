@@ -93,6 +93,30 @@ def test_cut_tube_vertices_lie_on_its_declared_planes():
     assert on_low and on_high
 
 
+@pytest.mark.parametrize("scale", [1, 1e-5])
+def test_small_meshes_keep_faces(scale):
+    box = f'<box lunit="mm" name="box" x="{scale}" y="{scale}" z="{scale}"/>'
+    assert len(mesh(box, segments=12)) == 12
+
+    tube = (
+        '<tube lunit="mm" aunit="deg" name="tube" rmin="0" '
+        f'rmax="{5 * scale}" z="{1000 * scale}" '
+        'startphi="0" deltaphi="360"/>'
+    )
+    tris = mesh(tube, segments=12)
+    assert len(tris) == 48
+    assert sum(a[2] == b[2] == c[2] for a, b, c in tris) == 24
+
+
+def test_add_tri_rejects_roundoff_but_keeps_narrow_faces():
+    tris = []
+    geometry.add_tri(tris, (0, 0, 0), (1, 0, 0), (1, 1e-16, 0))
+    assert len(tris) == 0
+
+    geometry.add_tri(tris, (0, 0, 0), (1e-5, 0, 0), (0, 1e-10, 0))
+    assert len(tris) == 1
+
+
 def test_degenerate_triangles_are_not_added():
     triangles = []
     geometry.add_tri(triangles, (0, 0, 0), (1, 1, 1), (2, 2, 2))
