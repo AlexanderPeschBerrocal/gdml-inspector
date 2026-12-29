@@ -293,12 +293,12 @@ def test_no_gl_error_when_an_instanced_chunk_is_unloaded_between_frames(
 
 
 @pytest.mark.parametrize("expand", [False, True])
-@pytest.mark.parametrize("facets", [1, 2, 3, 4])
+@pytest.mark.parametrize("facets", [2, 3, 4, 5])
 def test_instanced_chunks_load_for_any_vertex_count(
     watched_page, served, write_gdml, tmp_path, facets, expand
 ):
     """The edge flags take one byte per vertex, so the matrices behind them
-    start at a multiple of 4 only for some vertex counts (#144)."""
+    start at a multiple of 4 only for some vertex counts (#144). A single facet has no volume."""
     corners = [(-10, -10), (10, -10), (0, 10)]
     define = "".join(
         f'<position name="v{k}{i}" x="{x}" y="{y}" z="{k}" unit="mm"/>'

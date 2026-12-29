@@ -197,7 +197,7 @@ def test_pyg4ometry_fallback_is_diagnosed_without_the_package_installed():
 
 
 _DIAGNOSING_SOLIDS = """
-<box name="shape" x="unknown_name" y="4" z="6" lunit="mm"/>
+<ellipsoid name="shape" ax="2" by="4" cz="6" zcut1="unknown_name"/>
 <hype name="odd" rmin="0" rmax="2" inst="0" outst="0.5" z="4"/>"""
 _DIAGNOSING_STRUCTURE = """
 <volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
@@ -223,11 +223,11 @@ _EXPECTED_DIAGNOSTICS = [
         "code": "unevaluable-expression",
         "severity": "warning",
         "category": "numeric",
-        "construct": "box",
-        "identifier": "x",
+        "construct": "ellipsoid",
+        "identifier": "zcut1",
         "backend": "",
-        "message": "Could not evaluate GDML expression x='unknown_name' on <box>; "
-        "using its default value.",
+        "message": "Could not evaluate GDML expression zcut1='unknown_name' on "
+        "<ellipsoid>; using its default value.",
         "count": 1,
     },
     {

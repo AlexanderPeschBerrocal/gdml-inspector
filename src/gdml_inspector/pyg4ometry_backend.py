@@ -12,10 +12,12 @@ from typing import TextIO, cast
 
 from .geometry import (
     BOOLEAN_SOLIDS,
+    PRIMITIVE_SOLIDS,
     GDMLSceneBuilder,
     Triangle,
     Vec3,
     add_tri,
+    encloses_volume,
     tag_name,
 )
 
@@ -507,6 +509,26 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             return
         self.pyg4ometry_solids = solid_dict
 
+    def _contains_rejected_solid(self, ref: str) -> bool:
+        """Whether Geant4 rejects a solid, or one that a Boolean is made of."""
+        if not self.rejected_solids:
+            return False
+        pending, seen = [ref], set()
+        while pending:
+            name = pending.pop()
+            if name in self.rejected_solids:
+                return True
+            el = self.solids.get(name)
+            if el is None or name in seen or tag_name(el) not in BOOLEAN_SOLIDS:
+                continue
+            seen.add(name)
+            pending.extend(
+                part.get("ref", "")
+                for part in el
+                if tag_name(part) in {"first", "second"}
+            )
+        return False
+
     def _moves_first_operand(self, ref: str) -> bool:
         """Whether a Boolean, or one it is made of, transforms its first
         operand, which pyg4ometry's reader ignores."""
@@ -525,6 +547,10 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                     pending.append(part.get("ref", ""))
         return False
 
+    def _has_closed_mesh(self, ref: str) -> bool:
+        el = self.solids.get(ref)
+        return el is not None and tag_name(el) in PRIMITIVE_SOLIDS - {"tessellated"}
+
     def _diagnose_fallback(self, ref: str, message: str) -> None:
         self.scene.diagnose(
             "pyg4ometry-fallback",
@@ -542,6 +568,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         if (
             ref in self.generated_solids
             or getattr(self, "pyg4ometry_read_error", None) is not None
+            or self._contains_rejected_solid(ref)
         ):
             return super().solid_mesh(ref, depth, ancestors)
         key = f"pyg4ometry:{ref}"
@@ -564,6 +591,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             else:
                 if not tris:
                     reason = f"pyg4ometry returned no extractable triangles for {ref}"
+                elif not encloses_volume(tris, self._has_closed_mesh(ref)):
+                    reason = f"pyg4ometry returned a mesh without volume for {ref}"
         if reason:
             # Fall back to the Python mesher (exact Booleans included) and
             # remember the result: every placement of the solid would

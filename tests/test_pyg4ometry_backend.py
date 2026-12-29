@@ -191,3 +191,23 @@ def test_expanded_daughters_match_python(write_gdml, daughter):
     assert [o["path"] for o in theirs["objects"]] == [
         o["path"] for o in ours["objects"]
     ]
+
+
+@pytest.mark.parametrize(
+    "solid, objects, codes",
+    [
+        ('<box name="shape" x="-2" y="4" z="6"/>', 0, {"invalid-solid"}),
+        (
+            '<box name="a" x="2" y="4" z="6"/>'
+            '<tube name="b" rmin="3" rmax="1" z="1" deltaphi="7"/>'
+            '<union name="shape"><first ref="a"/><second ref="b"/></union>',
+            1,
+            {"invalid-solid", "boolean-approximated"},
+        ),
+    ],
+)
+def test_solids_geant4_rejects_are_errors(single_volume, solid, objects, codes):
+    meta = pyg4ometry_builder(single_volume(solid)).build()["meta"]
+    found = {d["code"] for d in meta["diagnostics"]} - {"pyg4ometry-fallback"}
+    assert (meta["objects"], found) == (objects, codes)
+    assert meta["completeness"]["placements"]["represented"] == 0

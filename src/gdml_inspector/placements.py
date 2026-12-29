@@ -179,6 +179,9 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                 ref = _required(el, "volumeref").attrib["ref"]
                 daughter = builder.volumes[ref]
                 shape = builder.solids[daughter.solid]
+                for name in (volume.solid, daughter.solid):
+                    if name in builder.rejected_solids:
+                        raise ValueError(f"solid {name!r} is invalid")
                 if tag == "paramvol":
                     copies = _parameters(el, shape)
                 else:
@@ -512,6 +515,7 @@ def _merge_document(
             solid.set("name", prefix + solid.attrib["name"])
     nested._parse_local()
     builder.solids.update(nested.solids)
+    builder.rejected_solids.update(nested.rejected_solids)
     builder.volumes.update(nested.volumes)
     builder.assemblies.update(nested.assemblies)
     builder.positions.update(nested.positions)

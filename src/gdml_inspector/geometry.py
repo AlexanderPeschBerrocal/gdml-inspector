@@ -19,7 +19,7 @@ from importlib.metadata import version as _distribution_version
 from pathlib import Path
 from typing import TypedDict, cast
 
-from . import __version__, csg, loops, placements, xmlfile
+from . import __version__, csg, loops, placements, solid_checks, xmlfile
 from .feature_edges import feature_edge_masks
 from .units import ANGLE_UNITS, LEN_UNITS, PREDEFINED, QUANTITY_UNITS
 
@@ -431,6 +431,27 @@ def signed_volume(tris: Sequence[Triangle]) -> float:
     return total / 6.0
 
 
+def encloses_volume(tris: Sequence[Triangle], closed: bool = True) -> bool:
+    """Whether a mesh is more than a flat sheet or a shell without thickness.
+
+    The volume says nothing if the surface may be open or have facets facing the
+    wrong way (``closed`` is false). Then only a flat mesh has no volume.
+    """
+    if not tris:
+        return False
+    x, y, z = tris[0][0]
+    total = size = 0.0
+    for a, b, c in tris:
+        ax, ay, az = a[0] - x, a[1] - y, a[2] - z
+        bx, by, bz = b[0] - x, b[1] - y, b[2] - z
+        cx, cy, cz = c[0] - x, c[1] - y, c[2] - z
+        u, v, w = by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx
+        volume = ax * u + ay * v + az * w
+        total += volume if closed else abs(volume)
+        size += abs(ax * u) + abs(ay * v) + abs(az * w)
+    return abs(total) > 1e-13 * size
+
+
 def orient_outward(tris: list[Triangle]) -> list[Triangle]:
     """Flip a consistently wound closed surface that faces inwards.
 
@@ -471,19 +492,17 @@ def _phi_sweep(attrs: dict[str, str], kind: str) -> tuple[float, float]:
 
 def angle_problem(el: ET.Element) -> str | None:
     """What is unusual about a swept solid's angles and how it is drawn. Angles
-    that are only rounded, such as 6.2832 rad, are fine."""
+    that are only rounded, such as 6.2832 rad, are fine. Angles that Geant4
+    rejects are found by solid_checks."""
     kind, attrs = tag_name(el), el.attrib
     if kind not in PHI_SWEPT_SOLIDS:
         return None
-    rejected = "Geant4 cannot load this solid"
     delta = angle(attrs, "deltaphi", 360)
     written = f"deltaphi is {math.degrees(delta):g} degrees"
     if delta > FULL_TURN * 1.001:
         return f"{written}; drawn as a full turn, as in Geant4"
     if delta <= 0 and kind in {"polycone", "polyhedra"}:
         return f"{written}; drawn as a full turn, as in Geant4"
-    if delta < 0:
-        return f"{written}; drawn backwards from startphi, but {rejected}"
     if kind != "sphere":
         return None
     start, delta = angle(attrs, "starttheta"), angle(attrs, "deltatheta", 180)
@@ -491,8 +510,6 @@ def angle_problem(el: ET.Element) -> str | None:
         f"theta goes from {math.degrees(start):g} to "
         f"{math.degrees(start + delta):g} degrees"
     )
-    if delta < 0 or not 0 <= start <= math.pi * 1.001:
-        return f"{written}; the part between 0 and 180 is drawn, but {rejected}"
     if start + delta > math.pi * 1.001:
         return f"{written}; drawn up to 180, as in Geant4"
     return None
@@ -1047,44 +1064,44 @@ def _mesh_primitive(
             ]
         )
     if kind == "trap":
-        # Like G4GDMLReadSolids::TrapRead: z, y1, y2 and x1..x4 are full
-        # lengths. x1/x2 (x3/x4) are the widths at -y1/+y1 (-y2/+y2) of the
-        # face at -z (+z); theta/phi tilt the line joining the face centres
-        # and alpha1/alpha2 shear each face along x.
-        dz = length(attrs, "z") / 2
-        if dz <= 0:
-            return []
-        theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
-        cx, cy = (
-            dz * math.tan(theta) * math.cos(phi),
-            dz * math.tan(theta) * math.sin(phi),
-        )
-        vertices: list[Vec3] = []
-        for z, xa, xb, yy, alpha in (
-            (
-                -dz,
-                length(attrs, "x1"),
-                length(attrs, "x2"),
-                length(attrs, "y1") / 2,
-                angle(attrs, "alpha1"),
-            ),
-            (
-                dz,
-                length(attrs, "x3"),
-                length(attrs, "x4"),
-                length(attrs, "y2") / 2,
-                angle(attrs, "alpha2"),
-            ),
-        ):
-            shiftx = (z / dz) * cx
-            shifty = (z / dz) * cy
-            for y, halfx in ((-yy, xa / 2), (yy, xb / 2)):
-                sx = shiftx + y * math.tan(alpha)
-                vertices.extend(
-                    ((sx - halfx, y + shifty, z), (sx + halfx, y + shifty, z))
-                )
-        return _mesh_hexahedron(vertices)
+        return _mesh_hexahedron(_trap_corners(attrs)) if length(attrs, "z") > 0 else []
     return []
+
+
+def _trap_corners(attrs: dict[str, str]) -> list[Vec3]:
+    # Like G4GDMLReadSolids::TrapRead: z, y1, y2 and x1..x4 are full
+    # lengths. x1/x2 (x3/x4) are the widths at -y1/+y1 (-y2/+y2) of the
+    # face at -z (+z); theta/phi tilt the line joining the face centres
+    # and alpha1/alpha2 shear each face along x.
+    dz = length(attrs, "z") / 2
+    theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
+    cx, cy = (
+        dz * math.tan(theta) * math.cos(phi),
+        dz * math.tan(theta) * math.sin(phi),
+    )
+    vertices: list[Vec3] = []
+    for z, xa, xb, yy, alpha in (
+        (
+            -dz,
+            length(attrs, "x1"),
+            length(attrs, "x2"),
+            length(attrs, "y1") / 2,
+            angle(attrs, "alpha1"),
+        ),
+        (
+            dz,
+            length(attrs, "x3"),
+            length(attrs, "x4"),
+            length(attrs, "y2") / 2,
+            angle(attrs, "alpha2"),
+        ),
+    ):
+        shiftx = (z / dz) * cx
+        shifty = (z / dz) * cy
+        for y, halfx in ((-yy, xa / 2), (yy, xb / 2)):
+            sx = shiftx + y * math.tan(alpha)
+            vertices.extend(((sx - halfx, y + shifty, z), (sx + halfx, y + shifty, z)))
+    return vertices
 
 
 def _mesh_hexahedron(v: Sequence[Vec3]) -> list[Triangle]:
@@ -1538,6 +1555,8 @@ class GDMLSceneBuilder:
         self.dependencies: dict[Path, str] = dict(document.files)
         self.has_files = bool(document.files or document.problems)
         self.generated_solids: set[str] = set()
+        # Why Geant4 rejects a solid, for each one that it rejects.
+        self.rejected_solids: dict[str, str] = {}
         self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
         self.has_setup = False  # whether <setup> names the world
@@ -1825,6 +1844,7 @@ class GDMLSceneBuilder:
         for el in list(solids_el):
             self._register(self.solids, "solid", el)
         self._check_boolean_references()
+        self._check_dimensions()
         for el in children(structure, "assembly"):
             self._register(self.assemblies, "assembly", el)
         counts: dict[str, int] = {}
@@ -1879,18 +1899,26 @@ class GDMLSceneBuilder:
             )
         kind = tag_name(el)
         if kind in PRIMITIVE_SOLIDS:
-            tris = mesh_solid_primitive(el, self.segments, self.positions)
+            rejected = ref in self.rejected_solids
+            tris = (
+                []
+                if rejected
+                else mesh_solid_primitive(el, self.segments, self.positions)
+            )
+            if not encloses_volume(tris, closed=kind != "tessellated"):
+                tris = []
             self.solid_fidelity[ref] = "exact" if tris else "none"
-            if not tris:
+            if not tris and not rejected:  # _check_dimensions reports the others
                 self.scene.diagnose(
                     "invalid-solid",
                     "error",
                     "geometry",
                     kind,
-                    f"Cannot mesh {kind} solid {ref!r}. Check dimensions and vertices.",
+                    f"Cannot mesh {kind} solid {ref!r}: it has no volume or an "
+                    "invalid shape. Check dimensions and vertices.",
                     identifier=ref,
                 )
-            elif problem := angle_problem(el):
+            elif tris and (problem := angle_problem(el)):
                 self.scene.diagnose(
                     "invalid-solid",
                     "warning",
@@ -2045,6 +2073,25 @@ class GDMLSceneBuilder:
                     f"{kind} is drawn without that operand.",
                     identifier=operand_ref,
                 )
+
+    def _check_dimensions(self) -> None:
+        """Report the solids Geant4 rejects. It creates every solid of a file,
+        so this includes those of undrawn volumes and those nothing uses."""
+        for name, el in self.solids.items():
+            reason = solid_checks.rejection(el, self.positions)
+            if reason is None:
+                continue
+            self.rejected_solids[name] = reason
+            kind = tag_name(el)
+            self.scene.diagnose(
+                "invalid-solid",
+                "error",
+                "geometry",
+                kind,
+                f"{kind} solid {name!r} is not drawn, and Geant4 cannot load this "
+                f"file: {reason}.",
+                identifier=name,
+            )
 
     def add_volume(self, volume: VolumeDef, matrix: Mat4, path: str) -> None:
         tris, solid_type = self.solid_mesh(volume.solid)

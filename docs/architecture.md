@@ -40,6 +40,7 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `loops.py` | Expands `<loop>` elements while evaluating expression attributes in document order |
 | `placements.py` | Expands replicas, divisions, parameterised volumes and external files into ordinary placements before traversal |
 | `csg.py` | Union, subtraction and intersection of closed meshes for the Python mesher |
+| `solid_checks.py` | Finds primitive solids that Geant4 cannot load, following its constructors |
 | `units.py` | Geant4's units and the names its expressions predefine |
 | `xmlfile.py` | Reads the XML; opens the local files that external entities name |
 | `pyg4ometry_backend.py` | Optional solid tessellation and fallback diagnostics; retains local traversal |
