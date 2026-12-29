@@ -1295,6 +1295,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.reuse_assets:
         output = (args.out or default_output(default_name, private=False)).resolve()
+        if not base.check_output_paths([args.gdml], output, args.bundle):
+            return 2
         if not output.exists():
             print(f"Existing lazy-viewer HTML not found: {output}", file=sys.stderr)
             return 4
@@ -1360,7 +1362,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         default_name, private=args.serve and not args.validate_only
     )
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
     builder = builder_cls(
         args.gdml,
         quality=args.quality,
@@ -1374,6 +1375,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         grouping=grouping,
     )
     builder.redact_paths = args.redact_paths
+    if not base.check_output_paths(
+        [args.gdml, *builder.dependencies],
+        None if args.validate_only else output,
+        args.report,
+        args.bundle,
+    ):
+        return 2
     spill_dir = (
         None
         if args.validate_only
@@ -1384,6 +1392,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             spill_dir.mkdir(parents=True, exist_ok=True)
             builder.spill_dir = spill_dir
         builder.build_chunks()
+        if not base.check_output_paths(
+            [args.gdml, *builder.dependencies],
+            None if args.validate_only else output,
+            args.report,
+            args.bundle,
+        ):
+            return 2
+        output.parent.mkdir(parents=True, exist_ok=True)
         return _finish_lazy_export(builder, args, output, view_state)
     finally:
         if spill_dir is not None:

@@ -29,6 +29,7 @@ from .geometry import (
     STRICT_EXIT_CODE,
     SceneDict,
     SolidInfo,
+    check_output_paths,
     diagnostics_matching,
     format_completeness,
 )
@@ -255,7 +256,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         private=args.serve and not args.validate_only,
     )
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
 
     builder = builder_cls(
         args.gdml,
@@ -268,6 +268,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     builder.redact_paths = args.redact_paths
     scene = builder.build()
     meta = scene["meta"]
+    if not check_output_paths(
+        [args.gdml, *builder.dependencies],
+        None if args.validate_only else output,
+        args.report,
+    ):
+        return 2
+    output.parent.mkdir(parents=True, exist_ok=True)
     if args.validate_only:
         print(f"Validated {args.gdml}; not writing a viewer (--validate-only).")
     else:

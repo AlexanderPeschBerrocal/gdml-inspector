@@ -250,3 +250,35 @@ def test_fail_on_never_makes_strict_accept_errors(
     args += ["--validate-only", "--out", str(tmp_path / "out.html")]
     assert cli.main([*args, "--strict", "--fail-on", extra]) == 5
     assert "Missing volume reference: absent" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["{a}", "--out", "{a}"],
+        ["{a}", "--out", "{alias}"],
+        ["{a}", "--out", "{out}", "--report", "{out}"],
+        ["--lazy", "{a}", "--report", "{a}", "--out", "{out}"],
+        ["--compare", "{a}", "{b}", "--out", "{b}"],
+        ["--diff", "{a}", "{b}", "--report", "{b}"],
+        ["--lazy", "{a}", "--out", "{out}", "--bundle", "{out}"],
+        ["--gltf", "{a}", "--out", "{gltf}"],
+    ],
+)
+def test_output_collisions_leave_all_files_untouched(args, single_volume, tmp_path):
+    a = single_volume('<box name="shape" x="2" y="4" z="6" lunit="mm"/>')
+    b = tmp_path / "second.gdml"
+    b.write_bytes(a.read_bytes())
+    out = tmp_path / "viewer.html"
+    gltf = tmp_path / "model.gltf"
+    binary = gltf.with_suffix(".bin")
+    binary.write_bytes(b"unrelated")
+    before = {p: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()}
+    alias = tmp_path / "alias.html"
+    if "{alias}" in args:
+        alias.hardlink_to(a)
+        before[alias] = a.read_bytes()
+    argv = [arg.format(a=a, b=b, out=out, gltf=gltf, alias=alias) for arg in args]
+    assert cli.main(argv) == 2
+    assert {p: p.read_bytes() for p in tmp_path.iterdir() if p.is_file()} == before
+    assert not out.exists() and not gltf.exists()
