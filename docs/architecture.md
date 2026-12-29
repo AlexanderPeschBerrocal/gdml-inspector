@@ -99,7 +99,7 @@ standalone data or asynchronously loaded lazy data.
 | Component | Responsibility |
 | --- | --- |
 | `camera.js` | Projection, camera matrices, camera-relative vertex positions, scale bar and framing |
-| `navigation.js` | Mouse, touch and keyboard control of the camera |
+| `navigation.js` | Mouse, touch and keyboard control of the camera; tells clicks from drags |
 | `tree.js`, `picking.js`, `inspector.js` | Hierarchy, depth-tested ID picking, selection and details |
 | `eta.js` | Lines of constant pseudorapidity and their labels |
 | `filters.js` | Shared metadata-based filtering and control panel |

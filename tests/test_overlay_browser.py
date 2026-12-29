@@ -227,6 +227,42 @@ def test_selection_and_picking_in_the_overlay(review):
     assert page.text_content("#details h2") == "added"
 
 
+@pytest.mark.parametrize("linked", [True, False])
+@pytest.mark.parametrize("key", ["a", "b", "o"])
+def test_dragging_in_a_pane_keeps_the_selected_change(review, key, linked):
+    page = review
+    if key == "o":
+        show_overlay(page)
+    if not linked:
+        page.uncheck("#linkCameras")
+    page.click('#changeList li:has(.path:text-is("world/moved"))')
+    settle(page)
+    details = page.inner_html("#details")
+    assert "Translation" in details
+    before = camera(page, key)
+    box = pane(page, key).query_selector("#gl").bounding_box()
+    # Near the right edge. Depending on the pane, the drag ends over another part
+    # or over the background.
+    x, y = box["x"] + box["width"] - 60, box["y"] + box["height"] * 0.7
+    for modifier in (None, "Shift"):
+        if modifier:
+            page.keyboard.down(modifier)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 40, y - 10, steps=4)
+        page.mouse.up()
+        if modifier:
+            page.keyboard.up(modifier)
+        settle(page)
+        assert camera(page, key) != before
+        before = camera(page, key)
+        assert page.text_content("#changeList li.selected .path") == "world/moved"
+        assert page.inner_html("#details") == details
+    page.mouse.click(x, y)
+    settle(page)
+    assert page.query_selector("#changeList li.selected") is None
+
+
 def test_a_selection_made_before_the_overlay_opens_is_shown(review):
     page = review
     page.click('#changeList li:has(.path:text-is("world/removed"))')

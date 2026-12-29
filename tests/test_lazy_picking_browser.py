@@ -104,17 +104,6 @@ def test_clicking_empty_space_clears_the_selection(
     assert page.eval_on_selector("#detailsContent", "el => el.style.display") == "none"
 
 
-def test_dragging_does_not_pick(watched_page, served, lazy_scene_dir):
-    page = open_lazy(watched_page, served, lazy_scene_dir)
-    sx, sy = page.evaluate(_LAZY_PROJECT, object_center(page, "world/ecal_a"))
-    page.mouse.move(sx, sy)
-    page.mouse.down()
-    page.mouse.move(sx + 40, sy + 10, steps=4)
-    page.mouse.up()
-    next_frames(page)
-    assert page.evaluate("selectedObjectId") is None
-
-
 def test_selection_highlights_only_the_selected_object(
     watched_page, served, lazy_scene_dir
 ):

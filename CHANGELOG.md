@@ -155,6 +155,9 @@ process.
 - Volumes, solids and materials may have names such as `constructor` or
   `__proto__`. The lazy viewer stayed empty for such a volume, and a material
   called `__proto__` was missing from the material list (#131).
+- Rotating or panning no longer changes the selection in the standalone viewer and
+  in comparisons. In the lazy viewer this still happened when a drag ended where it
+  began (#199).
 
 ## [2026.12.0] - 2026-12-23
 
