@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from . import geometry as g
+from . import xmlfile
 
 
 def _required(el: ET.Element, tag: str) -> ET.Element:
@@ -192,6 +193,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                     if isinstance(exc, KeyError)
                     else str(exc)
                 )
+                reason = g.shorten(reason, 160)
                 builder.scene.diagnose(
                     "unsupported-daughter",
                     "warning",
@@ -438,8 +440,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         "error",
                         "reference",
                         "file",
-                        f"Cannot expand file {Path(name).name!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
-                        identifier=f"{owner}/{pv.get('name', Path(name).name)}",
+                        f"Cannot expand file {xmlfile.file_name(name)!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
+                        identifier=f"{owner}/{pv.get('name', xmlfile.file_name(name))}",
                     )
                     continue
                 pv.remove(file)
