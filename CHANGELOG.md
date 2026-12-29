@@ -97,6 +97,8 @@ process.
   `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
   stretched without a message. `--diff` no longer reports such a scale as a change,
   but lists it under the limitations of the comparison (#197).
+- `--diff` returns 1 instead of 0 for two files that differ in the `lunit` of a `tet`
+  or of a facet of a `tessellated` solid (#194).
 - `--view-state` stops the export with exit code 2 if the viewer could not load the
   view. Before, only the exported page reported this (#206).
 
@@ -165,6 +167,13 @@ process.
 - When the solid or material of repeated, same-named placements changes, `--diff`
   and `--compare` report each copy that stayed in place as changed. They were
   ambiguous before (#129).
+- `lunit` of a `tet` or of a facet is compared. Before, a tenfold change of size gave
+  "no difference". Facets with `type="RELATIVE"` are compared by their resulting
+  vertices, so they equal absolute facets in the same place (#194).
+- Units are applied to the same values as in Geant4. Angles of `twistedtubs`
+  (`totphi`) and `reflectedSolid` were compared as lengths, and numbers without a
+  unit, such as `cutTube` normals and `dx` and `dy` of an `elcone`, changed with
+  `lunit` (#194).
 
 ### Viewers
 
