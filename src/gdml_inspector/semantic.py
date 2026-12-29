@@ -48,6 +48,9 @@ _ANGLE_ATTRIBUTES = {
     "alpha1",
     "alpha2",
     "PhiTwist",
+    "Theta",
+    "Phi",
+    "Alph",
     "twistedangle",
     "totphi",
     "rx",
@@ -315,6 +318,22 @@ class _Describer:
                 out.values[f"{prefix}{key}"] = ("angle", value * aunit)
             else:
                 out.values[f"{prefix}{key}"] = ("length", value * lunit)
+        if tag == "cutTube":
+            self._normalize(prefix, "low", out)
+            self._normalize(prefix, "high", out)
+
+    @staticmethod
+    def _normalize(prefix: str, end: str, out: Description) -> None:
+        """Only the direction of a normal matters; Geant4 normalizes it too."""
+        keys = [f"{prefix}{end}{axis}" for axis in "XYZ"]
+        values = [out.values.get(key, ("direction", 0.0))[1] for key in keys]
+        if any(isinstance(value, str) for value in values):
+            return
+        size = math.hypot(*map(float, values))
+        if size:
+            for key, value in zip(keys, values, strict=True):
+                if key in out.values:
+                    out.values[key] = ("direction", float(value) / size)
 
     def _children(
         self,

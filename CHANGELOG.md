@@ -170,10 +170,10 @@ process.
 - `lunit` of a `tet` or of a facet is compared. Before, a tenfold change of size gave
   "no difference". Facets with `type="RELATIVE"` are compared by their resulting
   vertices, so they equal absolute facets in the same place (#194).
-- Units are applied to the same values as in Geant4. Angles of `twistedtubs`
-  (`totphi`) and `reflectedSolid` were compared as lengths, and numbers without a
-  unit, such as `cutTube` normals and `dx` and `dy` of an `elcone`, changed with
-  `lunit` (#194).
+- Units are applied to the same values as in Geant4. Angles of `twistedtrap`,
+  `twistedtubs` (`totphi`) and `reflectedSolid` were compared as lengths, and numbers
+  without a unit, such as `cutTube` normals and `dx` and `dy` of an `elcone`, changed
+  with `lunit`. Of a `cutTube` normal, only the direction is compared (#194).
 
 ### Viewers
 

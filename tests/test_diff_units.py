@@ -218,6 +218,7 @@ SOLIDS = {
         "lowX lowY lowZ highX highY highZ",
     ),
     "twistedbox": ("x y z", "PhiTwist", ""),
+    "twistedtrap": ("z y1 x1 x2 y2 x3 x4", "PhiTwist Theta Phi Alph", ""),
     "twistedtrd": ("x1 x2 y1 y2 z", "PhiTwist", ""),
     "twistedtubs": (
         "endinnerrad endouterrad zlen midinnerrad midouterrad negativeEndz "
@@ -279,11 +280,23 @@ def test_a_unit_on_a_nested_element_has_no_effect(report, tag):
     assert report(_solid(tag, "mm", "rad"), nested)["changed"] == []
 
 
+def _cut_tube(x, z):
+    return (
+        '<cutTube name="shape" rmax="1" z="10" deltaphi="1" '
+        f'lowX="{x}" lowY="0" lowZ="{-z}" highX="0" highY="0" highZ="1"/>'
+    )
+
+
 def test_rounding_of_a_cut_tube_normal_is_no_difference(report):
-    solid = _solid("cutTube", "mm", "rad")
-    zero = solid.replace('lowX="1.0"', 'lowX="0"')
-    rounded = solid.replace('lowX="1.0"', 'lowX="6.1e-17"')
-    assert report(zero, rounded)["changed"] == []
-    tilted = solid.replace('lowX="1.0"', 'lowX="1e-3"')
-    assert _solid_changes(report(zero, tilted)) == {"lowX": (0, 1e-3, "")}
-    assert report(zero, tilted, angle_tolerance=1e-2)["changed"] == []
+    straight, tilted = _cut_tube(0, 1), _cut_tube(1e-3, 1)
+    assert report(straight, _cut_tube(6.1e-17, 1))["changed"] == []
+    changes = _solid_changes(report(straight, tilted))
+    assert changes == {"lowX": (0, pytest.approx(1e-3), "")}
+    assert report(straight, tilted, angle_tolerance=1e-2)["changed"] == []
+
+
+def test_the_length_of_a_cut_tube_normal_does_not_matter(report):
+    assert report(_cut_tube(0.1, 1), _cut_tube(0.2, 2))["changed"] == []
+    assert report(_cut_tube(0.1, 1), _cut_tube(0.2, 1))["changed"] != []
+    # Not a direction; Geant4 takes the default.
+    assert report(_cut_tube(0, 0), _cut_tube(0, 0))["changed"] == []
