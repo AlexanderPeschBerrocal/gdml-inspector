@@ -32,6 +32,7 @@ import math
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import cached_property
 from itertools import zip_longest
 from pathlib import Path
 
@@ -116,9 +117,20 @@ class Description:
     def complete(self) -> bool:
         return not self.issues
 
-    def signature(self) -> str:
-        """A stable text form, for sorting and for equality of content."""
+    def text(self) -> str:
         return repr(sorted(self.values.items()))
+
+    # Both are used for every volume or mixture that has the solid or material, so they
+    # must not be read before the description is complete.
+    @cached_property
+    def signature(self) -> str:
+        """A stable text form, for sorting."""
+        return self.text()
+
+    @cached_property
+    def digest(self) -> str:
+        """For equality of content."""
+        return hashlib.sha256(self.text().encode()).hexdigest()
 
 
 @dataclass(slots=True)
@@ -228,12 +240,12 @@ class _StructureWalker(base.GDMLSceneBuilder):
                 material = self.describer.material(volume)
                 self.material_descriptions[material_key] = material
         material_text = (
-            material.signature()
+            material.digest
             if material is not None
             else base.semantic_name(volume.material)
         )
         content = hashlib.sha256(
-            (solid.signature() + "\0" + material_text).encode()
+            f"{solid.digest}\0{material_text}".encode()
         ).hexdigest()
         solid_type = str(solid.values.get("type", ("text", "missing"))[1])
         unexpanded = _unexpanded(volume, self.describer.scope_of(volume.name))
@@ -294,6 +306,7 @@ class _Describer:
         self.order = materials.ReadingOrder(self.scopes, walker.reading_order)
         self.scope = self.scopes[""]  # of the solid that is being described
         self.solid_cache: dict[str, Description] = {}
+        self.definition_cache: dict[int, Description] = {}
 
     def scope_of(self, name: str) -> materials.Scope:
         """The file that defines a solid or volume, from the prefix of its name."""
@@ -505,8 +518,13 @@ class _Describer:
     ) -> Description:
         if definition.scope is None:
             return _external(ref)
+        cached = self.definition_cache.get(id(definition.element))
+        if cached is not None:
+            return cached
         out = Description()
         self._material_into(definition, out, ancestors)
+        if out.complete:  # else it can be a part of a cycle, which ends elsewhere
+            self.definition_cache[id(definition.element)] = out
         return out
 
     def _material_into(
@@ -553,7 +571,7 @@ class _Describer:
                         f"{tag} n={base.quoted(child_el.get('n'))} of {kind} {ref!r} "
                         "is not a number"
                     )
-                components.append((tag, component.signature(), amount, component))
+                components.append((tag, component.signature, amount, component))
                 continue
             if tag == "property":
                 name = base.semantic_name(child_el.get("name", ""))

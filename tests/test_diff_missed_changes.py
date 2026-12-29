@@ -7,12 +7,13 @@ copies.
 
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
 import gdml_inspector
-from gdml_inspector import diff
+from gdml_inspector import diff, semantic
 from gdml_inspector.semantic import build_model
 
 BOX = '<box name="shape" x="2" y="4" z="6" lunit="mm"/>'
@@ -771,6 +772,39 @@ def test_the_same_property_table_written_differently_is_no_difference(geometry):
         define='<quantity name="e2" value="0.002" unit="keV"/>',
     )
     assert_same(compare(before, after))
+
+
+def test_a_shared_definition_is_described_once(geometry, monkeypatch):
+    """Files have thousands of volumes with the same solid and large table (#247)."""
+    path = with_property(geometry, "1 2 3 4")
+    text = path.read_text()
+    leaf = text[text.index('<volume name="leaf"') : text.index('<volume name="world"')]
+    copies = "".join(leaf.replace("leaf", f"leaf{i}") for i in range(20))
+    placed = "".join(place("p", f'<volumeref ref="leaf{i}"/>') for i in range(20))
+    text = text.replace(leaf, leaf + copies)
+    path.write_text(text.replace("<physvol", placed + "<physvol", 1))
+    calls = Counter()
+
+    def counted(name):
+        original = getattr(semantic._Describer, name)
+
+        def call(self, *args):
+            calls[name] += 1
+            return original(self, *args)
+
+        monkeypatch.setattr(semantic._Describer, name, call)
+
+    counted("_material_into")
+    counted("_solid_into")
+    original = semantic.Description.text
+    monkeypatch.setattr(
+        semantic.Description,
+        "text",
+        lambda self: calls.update(["text"]) or original(self),
+    )
+    assert len(build_model(path).placements) == 22
+    # Two materials and two solids: those of the leaves and of the world.
+    assert calls == {"_material_into": 2, "_solid_into": 2, "text": 4}
 
 
 def test_a_property_without_a_matrix_is_incomplete(geometry):
