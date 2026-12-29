@@ -27,6 +27,17 @@ def test_unit_attributes_match_the_units_table():
     assert named(units.QUANTITY_UNITS) == pytest.approx(everything, rel=1e-9)
 
 
+def test_lengths_and_angles_are_exactly_those_of_geant4():
+    # Checks of solids that compare without a tolerance need the last digit.
+    lengths, angles = UNITS_TABLE["Length"], UNITS_TABLE["Angle"]
+    assert named(units.LEN_UNITS) == lengths
+    assert named(units.ANGLE_UNITS) == angles
+    names = {n for row in units._LENGTHS + units._ANGLES for n in row[0].split()}
+    assert {n: units.PREDEFINED[n] for n in names} == {
+        n: EXPRESSION_NAMES[n] for n in names
+    }
+
+
 @pytest.mark.parametrize(
     ("expression", "expected"),
     [

@@ -125,6 +125,7 @@ class SemanticModel:
     materials: dict[str, Description]
     external_materials: set[str]
     diagnostics: list[base.DiagnosticDict]
+    referenced: set[Path]  # the other files that the source names
 
 
 class _StructureWalker(base.GDMLSceneBuilder):
@@ -510,6 +511,7 @@ def build_model(path: Path) -> SemanticModel:
         materials=walker.material_descriptions,
         external_materials=walker.external_materials,
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
+        referenced=walker.referenced,
     )
 
 

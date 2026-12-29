@@ -788,6 +788,7 @@ attachNavigation(canvas, {
   orbit: (dx, dy) => { yaw += dx*0.006; pitch = Math.max(-1.55, Math.min(1.55, pitch + dy*0.006)); cameraUp = [0,1,0]; },
   pan: (dx, dy) => { panX -= dx*dist/900; panY += dy*dist/900; },
   zoom: factor => { dist = Math.max(radius*0.01, Math.min(radius*50, dist*factor)); },
+  click: pickAtClick,
 });
 buildPanelToggle();
 function setCamera(newYaw, newPitch, up) {
@@ -837,13 +838,13 @@ function applyFilters() {
   if (selectedObjectId !== null && !objectVisible[selectedObjectId]) clearSelection();
 }
 
-canvas.addEventListener('click', e => {
+function pickAtClick(e) {
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
   const devX = Math.floor((e.clientX - rect.left) * dpr);
   const devY = canvas.height - 1 - Math.floor((e.clientY - rect.top) * dpr);
   selectObject(pickAt(devX, devY));
-});
+}
 
 // --- Physical-volume hierarchy (see assets/tree.js) ----------------------
 // Built from HIERARCHY, a flat pre-order list of every placement (rendered

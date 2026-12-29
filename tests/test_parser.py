@@ -357,13 +357,15 @@ def test_unitless_expression_uses_the_predefined_pi(single_volume):
 def test_unevaluable_expression_is_reported_and_falls_back_to_its_default(
     single_volume,
 ):
-    path = single_volume('<box name="shape" x="unknown_name" y="4" z="6" lunit="mm"/>')
+    path = single_volume(
+        '<ellipsoid name="shape" ax="2" by="4" cz="6" zcut1="unknown_name"/>'
+    )
     scene = scene_builder(path).build()
     assert any(
-        "Could not evaluate GDML expression x='unknown_name'" in w
+        "Could not evaluate GDML expression zcut1='unknown_name'" in w
         for w in scene["meta"]["warnings"]
     )
-    assert scene["meta"]["bbox"] == [0, -2, -3, 0, 2, 3]
+    assert scene["meta"]["bbox"] == pytest.approx([-2, -4, -6, 2, 4, 6])
 
 
 def test_named_position_reference_moves_the_placed_volume(single_volume):

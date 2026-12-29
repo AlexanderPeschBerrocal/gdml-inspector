@@ -28,6 +28,7 @@ raise rather than silently using identity transforms.
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
+| `scale` of a placement | Reflections (components of 1 and -1). Other values give an `invalid-scale` error; see [below](#placement-scales) |
 | Undefined material | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
 | No `<setup>` with a world | Warning; the last volume is used as the world. Geant4 finds no world in such a file. An external file only needs one if it is placed without `volname` |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
@@ -36,6 +37,40 @@ Geometry lengths normalize to mm. Unitless angles default to radians. Physical
 placement rotations use Geant4's inverse convention, with scale applied before
 rotation. Boolean operand rotations are used as supplied, not inverted. The
 [reference comparison](reference-validation.md) checks a subset of these conventions.
+
+### Placement scales
+
+Geant4 uses the scale of a `physvol` for reflections only and never resizes a
+volume. For components other than 1 and -1 (sum of the deviations above 1e-8), the
+inspector reports an `invalid-scale` error, which fails `--strict`, and uses only
+the signs. In Geant4 11.4, the result depends on what is placed:
+
+- A volume placed in a volume: with an even number of negative components, Geant4
+  places it in its own size, without a message, and the inspector draws the same.
+  With an odd number, Geant4 cannot load the file, and the inspector draws the
+  reflection.
+- Anything placed in an `assembly`: Geant4 uses only the signs, without a message,
+  and the inspector draws the same.
+- An `assembly` placed in a volume: Geant4 multiplies the positions inside the
+  assembly by the scale, but does not resize the volumes, and the inspector draws
+  the same, except for some rotated parts (see below). The reflections inside the
+  assembly count too: Geant4 cannot load the file if a volume in it is reflected an
+  odd number of times in total. A scale of `-2` can therefore load, and a scale of
+  `2` can fail.
+- A component of 0: Geant4 places the volumes with an invalid rotation. The
+  inspector takes 0 as 1.
+
+In a scaled `assembly`, Geant4 loses the rotation of a volume if the scale differs
+along the axes that a rotation in the assembly mixes, for example a scale of
+`(2, 1, 1)` with a rotation of 30 degrees about z. It then places the volume without
+any rotation and prints `rotateAxes: bad axis vectors`, so everything inside the
+volume is in another place too. The inspector uses the given rotation. Rotations by
+multiples of 90 degrees about the axes are not affected, nor is a scale of
+`(2, 2, 1)` with any rotation about z.
+
+A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
+have no scale, and `scaledSolid` and `reflectedSolid` are
+[unsupported solids](#solid-support-and-fidelity).
 
 ### Repeated placements and dependencies
 
@@ -75,9 +110,14 @@ reader and mesher for external files.
 XML entities can also bring in files: after `<!ENTITY materials SYSTEM
 "materials.xml">`, `&materials;` stands for the contents of that file. The same
 rules apply: the file name is relative to the GDML file that declares it, the file
-must be inside the input directory, and it is listed as a dependency. A file that
+must be inside the input directory, and it is listed as a dependency. Because an
+export can show text of these files, only `.xml` and `.gdml` files are read, and no
+hidden files or folders (names starting with a dot) inside the input directory. For a
+symbolic link, this applies to the link and to its target. A file that
 cannot be used gives an `external-file` error and its contents are left out. URLs
-are never opened. Entities declared in an external DTD are not known.
+are never opened. Entities declared in an external DTD are not known. pyg4ometry's
+own reader does not check which files it opens, so it only gets a temporary copy of the
+GDML file without entities, comments and external files.
 
 A quantity becomes a scalar in Geant4's internal units, so lengths are in mm,
 angles in radians and energies in MeV. The same holds for units in expressions.
@@ -122,17 +162,42 @@ Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths 
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side
 faces, with `numsides` counting the sides within `deltaphi`. `sphere` measures
 theta from +z and clips its theta range to [0, π]. A `deltaphi` above 360° is
-drawn as a full turn, and so is a zero or negative one of a `polycone` or
-`polyhedra`, as in Geant4. Geant4 rejects a negative `deltaphi` of other solids;
-they are drawn backwards from `startphi`. All of these give an `invalid-solid`
+drawn as a full turn, and so is a zero, negative or missing one of a `polycone` or
+`polyhedra`, as in Geant4. These angles, unless missing, give an `invalid-solid`
 warning, as does a theta range that is clipped. `ellipsoid` takes semi-axes
 `ax`, `by`, `cz`; `zcut1` and `zcut2` cut it below and above, both zero means
 uncut, but a single zero is a cut at z = 0. `tet` and `tessellated` vertices name
 `<define>` positions, which keep their own unit and are then scaled by the
 element's `lunit`, as in Geant4. Every primitive is a closed surface wound
 outwards, which the Boolean mesher relies on. A `tessellated` solid is only as
-closed and consistently wound as its facets; an open one is still drawn, but
-should not be used as a Boolean operand.
+closed and consistently wound as its facets; an open one is still drawn, unless all
+its facets are in one plane, but should not be used as a Boolean operand.
+
+### Invalid solids
+
+A solid of the first two rows above that Geant4 11.4 cannot load is not drawn. It
+gives an `invalid-solid` error, which fails `--strict`, and its placements count as
+`notMeshed`. Examples are a zero or negative length, `rmin` not below `rmax`,
+a `torus` with `rtor` not above `rmax`, side faces of a `trap` that are not flat,
+cuts of a `cutTube` that cross, and an r-z outline of a `polycone` or `polyhedra`
+that crosses itself. As in Geant4's GDML reader, a missing number is 0, also
+`deltaphi` and `deltatheta`. All solids of a file are checked, also unused ones,
+those of undrawn volumes and further definitions of a name, because Geant4 creates
+them all.
+
+The limits are those of Geant4's constructors with its default tolerance of
+1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
+with `rmin` above `rmax` at one end. The exception is a solid without volume, which
+is not drawn: a flat one, such as a `cone` with `z="0"` or a `tessellated` solid with
+all facets in one plane, and a `cone` with `rmin` equal to `rmax` at both ends. That
+is also an `invalid-solid` error, reported when the solid would be drawn. So is a
+valid solid smaller than about 0.1 µm, because triangles up to 5e-9 mm² are left out.
+
+Solids with a number that could not be evaluated, also in a vertex of a `tet`, and
+solid types that only pyg4ometry can mesh are not checked. An `xtru` outline that
+crosses itself is only found if it cannot be meshed or has four corners. Replicas and
+divisions are not expanded if the solid of the mother or the daughter is invalid, and
+a `paramvol` if that of the daughter is.
 
 ### Boolean solids
 
@@ -145,7 +210,7 @@ can have several times the triangles of its operands, which counts against
 `--max-vertices`.
 
 A Boolean is approximated, with a `boolean-approximated` warning, only when an
-operand has no mesh (an unsupported solid type or a dangling reference): a union
+operand has no mesh (an unsupported or invalid solid, or a dangling reference): a union
 then shows the operand surfaces that exist and a subtraction or intersection its
 first operand. A Boolean over an approximated operand is itself counted as
 approximated. An operand reference naming no solid is an error diagnostic,
@@ -179,7 +244,7 @@ counted once, as:
 | --- | --- |
 | `represented` | Drawn with an exactly meshed solid (curved solids are still tessellated) |
 | `approximated` | Drawn with an approximated solid, such as a Boolean missing an operand |
-| `notMeshed` | Not drawn: unsupported solid, missing solid or empty Boolean result |
+| `notMeshed` | Not drawn: unsupported, invalid or missing solid, or empty Boolean result |
 | `excluded` | Not drawn by choice: containers and the world, per `--include-containers` and `--include-world`. A world without any daughters is always included |
 | `truncated` | Not drawn because the object or vertex budget was reached |
 
@@ -215,10 +280,13 @@ containers are all included and no budget applies. Remaining limits:
   as a length; this only matters when the two files use different units.
 - Angle values are compared as numbers: `startphi="0"` and `startphi="360"` with
   `aunit="deg"` differ even when they describe the same solid.
+- Placement scales are compared [as they are drawn](#placement-scales): a scale of 2
+  equals no scale, and is listed under the limitations of the report.
 - Orientation compares normalized columns of the world transform; scale compares
-  column lengths. Rotation and reflection share one orientation category. The
-  implementation does not report determinant/handedness changes separately or
-  recover signed scale axes; general affine shear is not fully decomposed.
+  column lengths, which are always 1 for a placement. Rotation and reflection
+  share one orientation category. The implementation does not report
+  determinant/handedness changes separately or recover signed scale axes; general
+  affine shear is not fully decomposed.
 - Paths ignore regenerated address suffixes. Raw-path matches, identical
   content-and-transform matches, then copies of a volume at the same transform
   and sole remaining candidates pair; anything else is reported ambiguous.
@@ -244,7 +312,8 @@ interchange rather than a lossless GDML representation.
 - A failed solid has no mesh. Diagnostics remain available through `--report`;
   this mode does not expose `--strict` or `--fail-on`.
 - If nothing is drawn, the file holds only the node tree, and a `.gltf` export
-  writes no `.bin`.
+  writes no `.bin`. If one is left from the previous export, `asset.extras.unusedBuffer`
+  gives its name and size, so that a later export may replace it.
 - Tests independently decode GLB/glTF and check the emitted structure. They do
   not replace validation in an external glTF validator or target application.
 
