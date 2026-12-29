@@ -285,6 +285,7 @@ class _Describer:
             value = _number(text, self.constants)
             if value is None:
                 out.values[f"{prefix}{key}"] = ("text", text)
+                out.issues.append(f"{prefix}{key}={base.quoted(text)} is not a number")
             elif key in _DIMENSIONLESS_ATTRIBUTES:
                 out.values[f"{prefix}{key}"] = ("number", value)
             elif key in _ANGLE_ATTRIBUTES:
@@ -415,6 +416,10 @@ class _Describer:
             out.values[f"{prefix}{key}"] = (
                 ("text", text) if value is None else ("number", value)
             )
+            if value is None and key not in _TEXT_ATTRIBUTES:
+                out.issues.append(
+                    f"{key}={base.quoted(text)} of {kind} {ref!r} is not a number"
+                )
         components: list[tuple[str, str, float | None, Description]] = []
         for child_el in el:
             tag = base.tag_name(child_el)
@@ -431,19 +436,29 @@ class _Describer:
                     child_kind = "material"
                 self._material_into(child_ref, child_kind, "", component, ancestors)
                 amount = _number(child_el.attrib.get("n", ""), self.constants)
+                if amount is None:
+                    out.issues.append(
+                        f"{tag} n={base.quoted(child_el.get('n'))} of {kind} {ref!r} "
+                        "is not a number"
+                    )
                 components.append((tag, component.signature(), amount, component))
                 continue
             units = _MATERIAL_QUANTITIES.get(tag)
             value = _number(child_el.attrib.get("value", ""), self.constants)
             if value is None:
-                out.values[f"{prefix}{tag}"] = (
-                    "text",
-                    child_el.attrib.get("value", ""),
+                text = child_el.attrib.get("value", "")
+                out.values[f"{prefix}{tag}"] = ("text", text)
+                out.issues.append(
+                    f"{tag}={base.quoted(text)} of {kind} {ref!r} is not a number"
                 )
             elif units is not None:
                 unit_text = child_el.attrib.get("unit")
                 if unit_text not in units:
                     out.values[f"{prefix}{tag}.unit"] = ("text", unit_text or "")
+                    out.issues.append(
+                        f"{tag} of {kind} {ref!r} has the unknown unit "
+                        f"{base.quoted(unit_text)}"
+                    )
                 out.values[f"{prefix}{tag}"] = (
                     "number",
                     value * units.get(unit_text, 1.0),

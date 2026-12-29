@@ -35,6 +35,18 @@ from .semantic import (
 DEFAULT_TOLERANCE = 1e-6
 DEFAULT_RELATIVE_TOLERANCE = 1e-9
 
+# Diagnostics that do not make a comparison incomplete. Any other one does, because it
+# means that something was guessed or left out, in one file or in both alike.
+HARMLESS_DIAGNOSTICS = {
+    "duplicate-definition": "the definition that Geant4 uses is compared",
+    "empty-loop": "Geant4 does not run the loop either",
+    "invalid-solid": "all parameters are compared, whether Geant4 accepts them or not",
+    # Reported with the placements concerned, so not for unused definitions.
+    "missing-solid-reference": "the placements of the solid are uncomparable",
+    "unsupported-daughter": "the placements of the mother are uncomparable",
+    "undefined-material": "covered by the materials of the model",
+}
+
 
 class AmbiguousDict(TypedDict):
     semanticPath: str
@@ -384,6 +396,14 @@ def build_report(
         else:
             unchanged += 1
 
+    reasons: list[str] = []
+    if ambiguous:
+        reasons.append(f"{len(ambiguous)} ambiguous group(s) were not paired")
+    partial = len(uncomparable) + sum("incomplete" in entry for entry in changed)
+    if partial:
+        reasons.append(
+            f"{partial} placement(s) could not be fully compared, see their entries"
+        )
     limitations: list[str] = []
     coverage: dict[str, object] = {"matched": len(matched)}
     for label, model, objects in (("A", model_a, objects_a), ("B", model_b, objects_b)):
@@ -422,19 +442,31 @@ def build_report(
                 f"Source {label}: {len(model.external_materials)} material(s) are not "
                 "defined in the file and were compared by name only."
             )
+        # Geant4 has materials of its own, with names that begin with G4_.
+        undefined = sorted(
+            m for m in model.external_materials if not m.startswith("G4_")
+        )
+        if undefined:
+            reasons.append(
+                f"Source {label}: {len(undefined)} material(s) are used but not defined "
+                f"(e.g. {base.quoted(undefined[0])}) and were compared by name only."
+            )
         for tag, count in sorted(unexpanded.items()):
             limitations.append(
                 f"Source {label}: {count} {tag} construct(s) are not expanded; "
                 "only their declared parameters were compared."
             )
         for diagnostic in model.diagnostics:
-            if diagnostic["severity"] == "error" and diagnostic["category"] in {
-                "reference",
-                "numeric",
-            }:
-                limitations.append(f"Source {label}: {diagnostic['message']}")
+            message = f"Source {label}: {diagnostic['message']}"
+            affects = diagnostic["code"] not in HARMLESS_DIAGNOSTICS
+            if affects:
+                reasons.append(message)
+            if affects or (
+                diagnostic["severity"] == "error"
+                and diagnostic["category"] in {"reference", "numeric"}
+            ):
+                limitations.append(message)
 
-    complete = not uncomparable and not any("incomplete" in entry for entry in changed)
     return {
         "schema": 2,
         "sourceA": str(model_a.source),
@@ -451,7 +483,8 @@ def build_report(
             "density": "g/cm3",
             "molarMass": "g/mole",
         },
-        "complete": complete and not ambiguous,
+        "complete": not reasons,
+        "incompleteReasons": reasons,
         "summary": {
             "added": len(added),
             "removed": len(removed),
@@ -523,19 +556,32 @@ def print_summary(report: dict[str, object]) -> None:
         cast(list, report["uncomparable"]),
         lambda o: f"{cast(dict, o)['semanticPath']}: {cast(dict, o)['reasons'][0]}",
     )
-    _print_bucket("Limitations", cast(list, report["limitations"]), lambda item: item)
-    differences = s["added"] or s["removed"] or s["changed"] or s["ambiguous"]
-    if not differences:
-        print("No differences in the compared fields.")
+    reasons = cast(list, report["incompleteReasons"])
+    _print_bucket(
+        "Limitations",
+        [text for text in cast(list, report["limitations"]) if text not in reasons],
+        lambda item: item,
+    )
     if not report["complete"]:
-        reasons = []
-        if s["ambiguous"]:
-            reasons.append(f"{s['ambiguous']} ambiguous group(s) were not paired")
-        if s["uncomparable"] or any(
-            "incomplete" in cast(dict, o) for o in cast(list, report["changed"])
-        ):
-            reasons.append("some fields could not be compared")
-        print(f"Comparison incomplete: {'; '.join(reasons)} (see the report).")
+        print_incomplete(report)
+    elif not (s["added"] or s["removed"] or s["changed"]):
+        print("No differences in the compared fields.")
+
+
+def print_incomplete(report: dict[str, object]) -> None:
+    """Say that the result is no proof, and why."""
+    s = cast(dict, report["summary"])
+    if s["added"] or s["removed"] or s["changed"] or s["ambiguous"]:
+        meaning = "there may be more differences than those listed"
+    else:
+        meaning = (
+            "no differences were found, but this does not show that the files are equal"
+        )
+    _print_bucket(
+        f"COMPARISON INCOMPLETE: {meaning}. Reasons",
+        cast(list, report["incompleteReasons"]),
+        lambda item: item,
+    )
 
 
 def add_tolerance_options(parser: argparse.ArgumentParser) -> None:

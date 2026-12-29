@@ -289,15 +289,14 @@ function renderResult() {
   let out = `<div class="counts">${STATUSES.map(status =>
     `<span><span class="swatch" style="background:var(--${status})"></span>${s[status]} ${status}</span>`).join('')}
     <span><span class="swatch unchanged"></span>${s.unchanged} unchanged</span></div>`;
-  if (!differences) out += '<div class="ok" id="noDifferences">No differences in the compared fields.</div>';
+  if (!differences && REPORT.complete) out += '<div class="ok" id="noDifferences">No differences in the compared fields.</div>';
   if (!REPORT.complete || REPORT.limitations.length) {
-    const reasons = [];
-    if (s.ambiguous) reasons.push(`${s.ambiguous} ambiguous group(s) were not paired`);
-    if (s.uncomparable) reasons.push(`${s.uncomparable} placement(s) could not be compared`);
-    out += `<div class="warning" id="limitations"><b>${REPORT.complete ? 'Comparison limits' : 'Comparison incomplete'}</b>${
-      reasons.length ? ': ' + escapeHtml(reasons.join('; ')) + '.' : ''}${
-      !differences && !REPORT.complete ? ' "No differences" covers the compared fields only.' : ''}
-      <ul>${REPORT.limitations.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`;
+    // The reasons first; the limitations repeat some of them.
+    const texts = [...new Set([...REPORT.incompleteReasons, ...REPORT.limitations])];
+    const meaning = differences ? 'There may be more differences than those listed.'
+      : 'No differences were found, but this does not show that the files are equal.';
+    out += `<div class="warning" id="limitations"><b>${REPORT.complete ? 'Comparison limits' : `Comparison incomplete. ${meaning}`}</b>
+      <ul>${texts.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`;
   }
   out += `<div class="hint">Tolerances: ${t.length} mm, ${t.angle} rad, ${t.relative} relative.</div>`;
   document.getElementById('result').innerHTML = out;

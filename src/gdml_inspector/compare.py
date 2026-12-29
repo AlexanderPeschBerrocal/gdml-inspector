@@ -39,7 +39,7 @@ from ._options import (
     warn_without_partner,
 )
 from ._outputs import check_outputs
-from .diff import add_tolerance_options, build_report
+from .diff import add_tolerance_options, build_report, print_incomplete
 from .hierarchy import HierarchyNodeDict
 from .semantic import build_model
 from .server import default_output, serve_file
@@ -123,6 +123,7 @@ def render_compare_page(
             "digestB",
             "summary",
             "complete",
+            "incompleteReasons",
             "limitations",
             "tolerances",
             "units",
@@ -239,8 +240,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(
         "Changes: "
         + ", ".join(f"{n} {k}" for k, n in counts.items() if k != "unchanged")
-        + ("" if report["complete"] else " (comparison incomplete)")
     )
+    if not report["complete"]:
+        print_incomplete(report)
 
     label_a, label_b = args.gdml_a.name, args.gdml_b.name
     if label_a == label_b:

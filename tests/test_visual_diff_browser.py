@@ -229,8 +229,10 @@ def test_uncomparable_geometry_is_not_styled_unchanged(page, tmp_path, write_gdm
   <physvol name="odd"><volumeref ref="leaf"/></physvol></volume>"""
     path = write_gdml(solids=solids, structure=leaf)
     open_compare(page, tmp_path, path, path)
-    assert "Comparison incomplete" in page.inner_text("#limitations")
-    assert page.query_selector("#noDifferences") is not None
+    warning = page.inner_text("#limitations")
+    assert "Comparison incomplete" in warning
+    assert "1 placement(s) could not be fully compared" in warning
+    assert page.query_selector("#noDifferences") is None
     (row,) = page.query_selector_all("#changeList li[data-status]")
     assert row.get_attribute("data-status") == "uncomparable"
     assert override(page, "a", "world/odd") == [124, 58, 237, 255]
@@ -251,3 +253,21 @@ def test_hide_unchanged_hides_only_unchanged_placements(review):
     settle(page)
     assert not page.is_checked("#hideUnchanged")
     assert pane(page, "a").evaluate("objectVisible.every(v => v === 1)")
+
+
+def test_a_missing_file_on_both_sides_is_not_shown_as_equal(page, tmp_path, write_gdml):
+    path = write_gdml(
+        solids=SOLIDS,
+        structure="""
+<volume name="cell"><materialref ref="G4_Si"/><solidref ref="cell_box"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="cell"><volumeref ref="cell"/></physvol>
+  <physvol name="part"><file name="nowhere.gdml"/></physvol></volume>""",
+    )
+    open_compare(page, tmp_path, path, path)
+    warning = page.inner_text("#limitations")
+    assert "Comparison incomplete. No differences were found, but" in warning
+    # Once for each file, although the limitations repeat the reasons.
+    assert warning.count("nowhere.gdml") == 2
+    assert page.query_selector("#noDifferences") is None
+    assert "comparison is incomplete" in page.inner_text("#changeList")
