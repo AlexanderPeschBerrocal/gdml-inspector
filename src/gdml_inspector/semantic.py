@@ -327,13 +327,12 @@ class _Describer:
         """Only the direction of a normal matters; Geant4 normalizes it too."""
         keys = [f"{prefix}{end}{axis}" for axis in "XYZ"]
         values = [out.values.get(key, ("direction", 0.0))[1] for key in keys]
-        if any(isinstance(value, str) for value in values):
-            return
-        size = math.hypot(*map(float, values))
-        if size:
-            for key, value in zip(keys, values, strict=True):
+        numbers = [value for value in values if isinstance(value, (int, float))]
+        size = math.hypot(*numbers)
+        if size and len(numbers) == len(keys):
+            for key, number in zip(keys, numbers, strict=True):
                 if key in out.values:
-                    out.values[key] = ("direction", float(value) / size)
+                    out.values[key] = ("direction", number / size)
 
     def _children(
         self,
@@ -443,11 +442,10 @@ class _Describer:
             if not relative or attribute == "vertex1":
                 continue
             for axis in ("x", "y", "z"):
-                origin = out.values.get(f"{prefix}vertex1.{axis}", ("text", ""))
-                offset = out.values[f"{key}.{axis}"]
-                if origin[0] == offset[0] == "length":
-                    value = float(origin[1]) + float(offset[1])
-                    out.values[f"{key}.{axis}"] = ("length", value)
+                origin = out.values.get(f"{prefix}vertex1.{axis}", ("text", ""))[1]
+                offset = out.values[f"{key}.{axis}"][1]
+                if isinstance(origin, float) and isinstance(offset, float):
+                    out.values[f"{key}.{axis}"] = ("length", origin + offset)
 
     # --- materials -------------------------------------------------------
 
