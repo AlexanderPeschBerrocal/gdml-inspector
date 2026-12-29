@@ -231,4 +231,5 @@ def test_linked_panes_pan_together_in_side_views(compare_page, source, other):  
         drag(page, source, 60, -40, shift=True)
         after = [pane(page, k).evaluate(SCREEN, point) for k in (source, other)]
         for old, new in zip(before, after, strict=True):
-            assert moved(old, new) == pytest.approx([60, -40], abs=0.05), view
+            # Not closer: the panes can differ by a pixel in size, and so in scale.
+            assert moved(old, new) == pytest.approx([60, -40], abs=0.3), view
