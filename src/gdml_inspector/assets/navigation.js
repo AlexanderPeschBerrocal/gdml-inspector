@@ -4,6 +4,7 @@
 //   attachNavigation(canvas, {
 //     orbit: (dx, dy) => {}, pan: (dx, dy) => {},  // CSS pixels, as dragged
 //     zoom: factor => {},                          // multiplies the distance
+//     click: event => {},                          // a click that was not a drag
 //   });
 //
 // One pointer rotates (pans with Shift); two fingers pan and pinch to zoom.
@@ -11,9 +12,10 @@
 
 const NAVIGATION_KEY_STEP = 20; // CSS pixels of dragging per key press
 const NAVIGATION_KEY_ZOOM = 1.15;
+const NAVIGATION_CLICK_SLOP = 4; // CSS pixels the pointer may move in a click
 const NAVIGATION_ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
 
-function attachNavigation(canvas, {orbit, pan, zoom}) {
+function attachNavigation(canvas, {orbit, pan, zoom, click}) {
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'application');
   canvas.setAttribute('aria-label', '3D view. Arrow keys rotate, Shift and arrow keys pan, plus and minus zoom.');
@@ -21,6 +23,12 @@ function attachNavigation(canvas, {orbit, pan, zoom}) {
 
   const pointers = new Map(); // id -> last position of each pressed pointer
   let shift = false;
+  // The browser sends a click after a drag too. A press counts as a drag once
+  // it has been too far from its start, even if it returns, or had two fingers.
+  let press = null; // {x, y, dragged}, from the first pointer down to the click
+  const trackPress = e => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > NAVIGATION_CLICK_SLOP) press.dragged = true;
+  };
   // Middle and spread of the pressed pointers.
   const gesture = () => {
     const [a, b = a] = pointers.values();
@@ -29,11 +37,14 @@ function attachNavigation(canvas, {orbit, pan, zoom}) {
   canvas.addEventListener('pointerdown', e => {
     if (pointers.size >= 2) return;
     pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pointers.size === 1) press = {x: e.clientX, y: e.clientY, dragged: false};
+    else if (press) press.dragged = true;
     shift = e.shiftKey;
     canvas.setPointerCapture(e.pointerId); // keep dragging outside the canvas
   });
   canvas.addEventListener('pointermove', e => {
     if (!pointers.has(e.pointerId)) return;
+    trackPress(e);
     const before = gesture();
     pointers.set(e.pointerId, {x: e.clientX, y: e.clientY});
     const after = gesture();
@@ -47,6 +58,12 @@ function attachNavigation(canvas, {orbit, pan, zoom}) {
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(type, e => pointers.delete(e.pointerId));
   }
+  canvas.addEventListener('click', e => {
+    trackPress(e);
+    const dragged = press && press.dragged;
+    press = null;
+    if (!dragged) click(e);
+  });
   canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); }, {passive: false});
   canvas.addEventListener('keydown', e => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
