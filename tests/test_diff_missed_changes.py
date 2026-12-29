@@ -424,3 +424,139 @@ def test_lengths_are_compared_with_their_unit(geometry, kind, attribute):
 
     assert_same(compare(write(5, "mm"), write(0.5, "cm")))
     assert changes(compare(write(5, "mm"), write(5, "cm")))
+
+
+# --- Materials of external files ----------------------------------------------
+
+
+def test_a_density_changed_in_an_external_file_is_reported(geometry):
+    paths = [
+        with_parts(geometry, {"part": part("part", material("Mix", density))})
+        for density in (1, 5)
+    ]
+    report = compare(*paths)
+    entry = changes(report)["world/part"]
+    assert entry["material"] == {
+        "from": "Mix",
+        "to": "Mix",
+        "properties": {"D": {"from": 1.0, "to": 5.0, "unit": "g/cm3"}},
+    }
+    assert report["complete"] is True
+    assert report["coverage"]["A"]["externalMaterials"] == []
+    assert not any("by name only" in text for text in report["limitations"])
+    assert_same(compare(paths[0], paths[0]))
+
+
+def test_a_density_changed_in_a_nested_external_file_is_reported(geometry):
+    def write(density):
+        return with_parts(
+            geometry,
+            {
+                "inner": part("inner", material("Mix", density)),
+                "part": part(
+                    "part",
+                    material("Other", 2),
+                    daughters=external("inner"),
+                    ref="Other",
+                ),
+            },
+        )
+
+    entry = changes(compare(write(1), write(5)))
+    assert list(entry) == ["world/part/inner"]
+    assert entry["world/part/inner"]["material"]["properties"]["D"]["to"] == 5.0
+
+
+def test_an_external_material_uses_the_definitions_of_its_own_file(geometry):
+    def write(value, define):
+        text = material("Mix", value)
+        return with_parts(geometry, {"part": part("part", text, define=define)})
+
+    five = '<constant name="d" value="5"/>'
+    assert_same(compare(write("5", ""), write("d", five)))
+    report = compare(write("d", five), write("d", five.replace("5", "6")))
+    assert changes(report)["world/part"]["material"]["properties"]["D"] == {
+        "from": 5.0,
+        "to": 6.0,
+        "unit": "g/cm3",
+    }
+
+
+def test_same_named_materials_of_two_files_are_not_mixed_up(geometry):
+    def write(first, second):
+        return with_parts(
+            geometry,
+            {
+                "one": part("one", material("Mix", first)),
+                "two": part("two", material("Mix", second)),
+            },
+            placed=("one", "two"),
+        )
+
+    assert_same(compare(write(1, 5), write(1, 5)))
+    assert list(changes(compare(write(1, 5), write(1, 6)))) == ["world/two"]
+    # Geant4 uses the first definition it reads everywhere, so a change of this one
+    # concerns both volumes.
+    entry = changes(compare(write(1, 5), write(2, 5)))
+    assert entry["world/one"]["material"]["properties"] == {
+        "D": {"from": 1.0, "to": 2.0, "unit": "g/cm3"}
+    }
+    assert entry["world/two"]["material"]["properties"] == {
+        "firstDefinition.D": {"from": 1.0, "to": 2.0, "unit": "g/cm3"}
+    }
+
+
+def test_the_first_definition_of_an_element_is_compared_too(geometry):
+    def element(z):
+        return (
+            f'<element name="E" Z="{z}"><atom value="20"/></element>'
+            '<material name="Mix"><D value="3"/><fraction n="1" ref="E"/></material>'
+        )
+
+    def write(main):
+        parts = {"part": part("part", element(8))}
+        return with_parts(geometry, parts, materials=main)
+
+    assert_same(compare(write(element(6)), write(element(6))))
+    # Equal definitions in both files are one definition.
+    assert_same(compare(write(""), write(element(8))))
+    assert "world/part" in changes(compare(write(element(6)), write(element(7))))
+
+
+def test_an_external_file_can_use_a_material_of_the_main_file(geometry):
+    paths = [
+        with_parts(
+            geometry, {"part": part("part", "")}, materials=material("Mix", density)
+        )
+        for density in (1, 5)
+    ]
+    assert_same(compare(paths[0], paths[0]))
+    entry = changes(compare(*paths))["world/part"]
+    assert entry["material"]["properties"]["D"]["to"] == 5.0
+
+
+def test_moving_a_material_to_another_file_is_no_difference(geometry):
+    text = material("Mix", 1)
+    assert_same(
+        compare(
+            with_parts(geometry, {"part": part("part", text)}),
+            with_parts(geometry, {"part": part("part", "")}, materials=text),
+        )
+    )
+
+
+def test_a_solid_in_an_external_file_uses_its_own_definitions(geometry):
+    def write(own, main):
+        def constant(value):
+            return f'<constant name="twist" value="{value}"/>'
+
+        solid = '<twistedbox name="part_shape" x="1" y="1" z="1" PhiTwist="twist"/>'
+        spec = part("part", "", ref="G4_Si", define=constant(own)) | {"solids": solid}
+        return geometry(
+            {"part": spec},
+            define=constant(main),
+            structure=f'<volume name="world">{WORLD}{external("part")}</volume>',
+        )
+
+    assert_same(compare(write(0.1, 0.5), write(0.1, 0.6)))
+    assert list(changes(compare(write(0.1, 0.5), write(0.2, 0.5)))) == ["world/part"]

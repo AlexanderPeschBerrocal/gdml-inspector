@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
 
 from . import __version__, csg, loops, placements, solid_checks, xmlfile
 from .feature_edges import feature_edge_masks
@@ -158,6 +158,14 @@ _EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
 
 
 MatrixValues = dict[str, tuple[int, list[float]]]
+
+
+class FileScope(NamedTuple):
+    """The names that expressions and materials of one file can use."""
+
+    constants: dict[str, float]
+    matrices: MatrixValues
+    materials: ET.Element | None
 
 
 def evaluate_expression(
@@ -1670,6 +1678,8 @@ class GDMLSceneBuilder:
         self.scales: dict[str, ET.Element] = {}
         self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
+        # External files by the prefix of their names, in Geant4's reading order.
+        self.scopes: dict[str, FileScope] = {}
         self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = dict(document.files)
         self.has_files = bool(document.files or document.problems)

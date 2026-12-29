@@ -274,17 +274,21 @@ class _Comparator:
             changes["solidStructure"] = structure
         return changes, issues
 
-    def material(self, ref_a: str, ref_b: str) -> tuple[dict[str, object], list[str]]:
-        key = (ref_a, ref_b)
+    def material(
+        self, obj_a: Placement, obj_b: Placement
+    ) -> tuple[dict[str, object], list[str]]:
+        key = (obj_a.materialKey, obj_b.materialKey)
         if key not in self._materials:
-            self._materials[key] = self._compare_materials(ref_a, ref_b)
+            self._materials[key] = self._compare_materials(obj_a, obj_b)
         return self._materials[key]
 
     def _compare_materials(
-        self, ref_a: str, ref_b: str
+        self, obj_a: Placement, obj_b: Placement
     ) -> tuple[dict[str, object], list[str]]:
-        name_a, name_b = base.semantic_name(ref_a), base.semantic_name(ref_b)
-        desc_a, desc_b = self.a.materials.get(ref_a), self.b.materials.get(ref_b)
+        name_a = base.semantic_name(obj_a.material)
+        name_b = base.semantic_name(obj_b.material)
+        desc_a = self.a.materials.get(obj_a.materialKey)
+        desc_b = self.b.materials.get(obj_b.materialKey)
         renamed = {"from": name_a, "to": name_b}
         if desc_a is None or desc_b is None:
             # A material not defined in the file, such as a Geant4 NIST
@@ -310,7 +314,7 @@ class _Comparator:
         changes: dict[str, object] = {}
         issues: list[str] = []
         for part, part_issues in (
-            self.material(obj_a.material, obj_b.material),
+            self.material(obj_a, obj_b),
             self.solid(obj_a.solid, obj_b.solid),
         ):
             changes.update(part)

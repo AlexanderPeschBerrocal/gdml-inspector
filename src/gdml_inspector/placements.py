@@ -548,6 +548,9 @@ def _merge_document(
         elif "name" in solid.attrib:
             solid.set("name", prefix + solid.attrib["name"])
     nested._parse_local()
+    builder.scopes[prefix] = g.FileScope(
+        nested.constants, nested.matrices, g.child(nested.root, "materials")
+    )
     builder.solids.update(nested.solids)
     builder.rejected_solids.update(nested.rejected_solids)
     builder.volumes.update(nested.volumes)
