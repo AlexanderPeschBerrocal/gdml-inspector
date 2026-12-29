@@ -181,6 +181,8 @@ process.
   - the angles of a `twistedtrap` and `totphi` of a `twistedtubs`, which were taken
     for lengths, like the numbers of `elcone`, `cutTube` and `twistedtubs` that have no
     unit;
+  - values such as `PhiTwist` that differ between the solids of a `<loop>`: all of them
+    had the value of the last one;
   - copy numbers and auxiliary entries such as `SensDet`.
 - When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
   and the reasons, and neither it nor the comparison page says "No differences in the

@@ -681,6 +681,30 @@ def test_the_same_copynumber_written_differently_is_no_difference(geometry):
     )
 
 
+def twisted_loop(geometry, attributes):
+    """Two solids of a type that is not drawn, one for each step of a loop."""
+    placed = "".join(place(f"p{i}", f'<volumeref ref="leaf{i}"/>') for i in (0, 1))
+    return geometry(
+        define='<variable name="i" value="7"/>',
+        solids='<loop for="i" from="1" to="2" step="1">'
+        f'<twistedtrap name="t[i]" {attributes} lunit="mm" aunit="deg"/></loop>',
+        structure=volume("leaf0", solid="t_0")
+        + volume("leaf1", solid="t_1")
+        + f'<volume name="world">{WORLD}{placed}</volume>',
+    )
+
+
+@pytest.mark.parametrize("key", ["PhiTwist", "Theta", "Alph", "z"])
+def test_every_solid_of_a_loop_has_its_own_values(geometry, key):
+    a = twisted_loop(geometry, f'{key}="10*i"')
+    values = [build_model(a).solids[name].values[key][1] for name in ("t_0", "t_1")]
+    assert values[1] == pytest.approx(2 * values[0])
+    # The value of the last step for all copies, and the same values in other words.
+    report = compare(a, twisted_loop(geometry, f'{key}="20"'))
+    assert report["summary"]["changed"] == 1
+    assert_same(compare(a, twisted_loop(geometry, f'{key}="i*20/2"')))
+
+
 def test_the_copynumbers_of_a_loop_follow_its_variable(geometry):
     def write(number):
         loop = (

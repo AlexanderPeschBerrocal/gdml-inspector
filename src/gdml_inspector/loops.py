@@ -19,6 +19,8 @@ LOOP_PARENTS = {"solids", "structure", "volume"}
 # Copies of loop bodies made for one document, nested loops included.
 MAX_LOOP_COPIES = 1_000_000
 _NAME_KEYS = ("name", "ref", "solid", "vertex1", "vertex2", "vertex3", "vertex4")
+# Attributes of solids that are texts, not expressions.
+_TEXT_KEYS = {*_NAME_KEYS, "lunit", "aunit", "unit", "type", "model", "finish"}
 _BRACKETS = re.compile(r"\[([^\[\]]*)\]")
 
 
@@ -36,10 +38,13 @@ class _Expander:
         self.builder = builder
         self.copies = 0
         self.running = 0  # nested loops around the current element
+        self.in_solids = False  # whether the outermost of them is in <solids>
 
     def walk(self, el: ET.Element) -> None:
         if self.running:
             self._solve_names(el)
+            if self.in_solids:
+                self._solve_numbers(el)
         self.builder._resolve_expression_attributes(el)
         if all(g.tag_name(daughter) != "loop" for daughter in el):
             for daughter in el:
@@ -77,6 +82,7 @@ class _Expander:
             tag = g.tag_name(parent)
             if tag not in LOOP_PARENTS:
                 raise ValueError(f"GDML does not allow a loop in <{tag}>")
+            self.in_solids = tag == "solids"
             return self._run(loop)
         except ValueError as exc:
             # Expand a nest completely or not at all.
@@ -153,6 +159,21 @@ class _Expander:
         for key in _NAME_KEYS:
             if "[" in el.get(key, ""):
                 el.set(key, _BRACKETS.sub(solve, el.attrib[key]))
+
+    def _solve_numbers(self, el: ET.Element) -> None:
+        """Evaluate the attributes that only a comparison reads, such as PhiTwist,
+        while the variable has the value of this copy."""
+        for key, text in el.attrib.items():
+            if key in _TEXT_KEYS:
+                continue
+            try:
+                float(text)
+            except ValueError:
+                value = g.evaluate_expression(
+                    text, self.builder.constants, self.builder.matrices
+                )
+                if value is not None:
+                    el.set(key, repr(value))
 
 
 def _number_repeated_names(
