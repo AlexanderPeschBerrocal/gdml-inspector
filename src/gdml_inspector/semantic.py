@@ -19,6 +19,7 @@ referenced solid and material by content (issue #88):
   own description, so declaration order and names do not matter. A property
   table is described by the numbers of the matrix that it names. References
   and expressions in an external file use that file's definitions.
+- A placement has its copy number, and its volume's auxiliary entries as text.
 - Whatever cannot be described -- a dangling or cyclic reference, a value that
   cannot be evaluated -- is recorded as an issue, so a comparison can say it is
   incomplete instead of reporting "no difference".
@@ -29,12 +30,17 @@ from __future__ import annotations
 import hashlib
 import math
 import xml.etree.ElementTree as ET
+from collections import Counter
 from dataclasses import dataclass, field
+from itertools import zip_longest
 from pathlib import Path
 
 from . import geometry as base
 
 Value = tuple[str, float | str]
+# One <auxiliary>: type, value, unit and the sorted entries inside it.
+Auxiliary = tuple[str, str, str, tuple["Auxiliary", ...]]
+Changes = dict[str, dict[str, float | str | None]]
 
 # Solid attributes holding angles; every other numeric solid attribute is a
 # length unless it is listed as dimensionless. The names are spelled as in Geant4's
@@ -131,6 +137,10 @@ class Placement:
     # Digest of the solid's and material's descriptions: equal exactly when
     # their content is, whatever the definitions are called.
     content: str
+    # The text if it is not an integer. Geant4 numbers the volumes of an assembly
+    # itself, so they have 0 here.
+    copynumber: int | str
+    auxiliary: tuple[Auxiliary, ...]
 
     def __getitem__(self, key: str) -> object:
         # Lets diff.match_objects treat placements like its other records.
@@ -145,6 +155,7 @@ class SemanticModel:
     materials: dict[str, Description]
     external_materials: set[str]
     diagnostics: list[base.DiagnosticDict]
+    userinfo: tuple[Auxiliary, ...]  # belongs to the file, not to a volume
     referenced: set[Path]  # the other files that the source names
 
 
@@ -168,13 +179,22 @@ class _StructureWalker(base.GDMLSceneBuilder):
         self.solid_descriptions: dict[str, Description] = {}
         self.material_descriptions: dict[str, Description] = {}
         self.external_materials: set[str] = set()
-        self._per_volume: dict[str, tuple[str, str, str, Description]] = {}
+        self._per_volume: dict[
+            str, tuple[str, str, str, Description, tuple[Auxiliary, ...]]
+        ] = {}
+        # Shared by the placements, of which there can be millions.
+        self._copynumbers: dict[str, int | str] = {}
 
     def add_volume(self, volume: base.VolumeDef, matrix: base.Mat4, path: str) -> None:
         cached = self._per_volume.get(volume.name)
         if cached is None:
             cached = self._per_volume[volume.name] = self._describe_volume(volume)
-        material_key, solid_type, content, unexpanded = cached
+        material_key, solid_type, content, unexpanded, auxiliary = cached
+        physvol = self.current_physvol
+        text = "0" if physvol is None else physvol.get("copynumber", "0")
+        copynumber = self._copynumbers.get(text)
+        if copynumber is None:
+            copynumber = self._copynumbers[text] = _copynumber(text)
         self.placements.append(
             Placement(
                 path=path,
@@ -186,12 +206,14 @@ class _StructureWalker(base.GDMLSceneBuilder):
                 matrix=(*matrix[0], *matrix[1], *matrix[2]),
                 unexpanded=unexpanded,
                 content=content,
+                copynumber=copynumber,
+                auxiliary=auxiliary,
             )
         )
 
     def _describe_volume(
         self, volume: base.VolumeDef
-    ) -> tuple[str, str, str, Description]:
+    ) -> tuple[str, str, str, Description, tuple[Auxiliary, ...]]:
         solid = self.describer.solid(volume.solid)
         self.solid_descriptions[volume.solid] = solid
         scope = self.describer.material_scope(volume)
@@ -212,7 +234,8 @@ class _StructureWalker(base.GDMLSceneBuilder):
         ).hexdigest()
         solid_type = str(solid.values.get("type", ("text", "missing"))[1])
         unexpanded = _unexpanded(volume, self.describer.scope_of(volume.name))
-        return material_key, solid_type, content, unexpanded
+        auxiliary = read_auxiliary(volume.element)
+        return material_key, solid_type, content, unexpanded, auxiliary
 
     def walk(self) -> None:
         self.parse()
@@ -228,6 +251,31 @@ class _StructureWalker(base.GDMLSceneBuilder):
 _TEXT_ATTRIBUTES = frozenset(
     {"formula", "state", "ref", "unit", "lunit", "aunit", "axis", "volname"}
 )
+
+
+def _copynumber(text: str) -> int | str:
+    try:
+        value = float(text)
+    except ValueError:
+        return text
+    return int(value) if value.is_integer() else text
+
+
+def read_auxiliary(
+    parent: ET.Element | None, in_userinfo: bool = False
+) -> tuple[Auxiliary, ...]:
+    """The auxiliary entries in an element, sorted. Geant4 passes their text on as it
+    is, so only an application knows whether "1" and "1.0" mean the same."""
+    entries: list[Auxiliary] = []
+    for el in () if parent is None else base.children(parent, "auxiliary"):
+        kind, value = el.get("auxtype", ""), el.get("auxvalue", "")
+        if in_userinfo and kind == "volume":
+            # Geant4 writes the volumes of a region with an address.
+            value = base.semantic_name(value)
+        entries.append(
+            (kind, value, el.get("auxunit", ""), read_auxiliary(el, in_userinfo))
+        )
+    return tuple(sorted(entries))
 
 
 class _Scope:
@@ -641,6 +689,7 @@ def build_model(path: Path) -> SemanticModel:
         solids=walker.solid_descriptions,
         materials=walker.material_descriptions,
         external_materials=walker.external_materials,
+        userinfo=read_auxiliary(base.child(walker.root, "userinfo"), True),
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
         referenced=walker.referenced,
     )
@@ -672,6 +721,37 @@ def compare_values(
             "to": None if vb is None else vb[1],
             "unit": _unit(key, kind),
         }
+    return changes
+
+
+def compare_auxiliary(
+    a: tuple[Auxiliary, ...], b: tuple[Auxiliary, ...], prefix: str = ""
+) -> Changes:
+    """The entries that only one side has, by type; those of the same type are paired
+    in sorted order. Keys are paths of types, such as ``Region.gamcut.unit``."""
+    if a == b:
+        return {}
+    in_a, in_b = Counter(a), Counter(b)
+    only_a, only_b = sorted((in_a - in_b).elements()), sorted((in_b - in_a).elements())
+    changes: Changes = {}
+    for kind in sorted({entry[0] for entry in only_a + only_b}):
+        pairs = list(
+            zip_longest(
+                (entry for entry in only_a if entry[0] == kind),
+                (entry for entry in only_b if entry[0] == kind),
+            )
+        )
+        for index, (old, new) in enumerate(pairs):
+            key = f"{prefix}{kind}" + (f"[{index}]" if len(pairs) > 1 else "")
+            value_a, value_b = old and old[1], new and new[1]
+            unit_a, unit_b = (old and old[2]) or None, (new and new[2]) or None
+            if value_a != value_b:
+                changes[key] = {"from": value_a, "to": value_b, "unit": ""}
+            if unit_a != unit_b:
+                changes[f"{key}.unit"] = {"from": unit_a, "to": unit_b, "unit": ""}
+            changes |= compare_auxiliary(
+                old[3] if old else (), new[3] if new else (), f"{key}."
+            )
     return changes
 
 

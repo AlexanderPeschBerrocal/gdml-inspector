@@ -216,6 +216,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
             volume.element.remove(el)
             for i, (pv, solid) in enumerate(copies):
                 pv.set("name", f"{el.get('name', ref)}[{i}]")
+                pv.set("copynumber", str(i))
                 target = ref
                 if solid is not shape:
                     key = tuple(sorted(solid.attrib.items()))

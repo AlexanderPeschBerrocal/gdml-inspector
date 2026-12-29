@@ -122,6 +122,7 @@ _EXTRA_KEYS = {
     "divisionvol": {"number", "width", "offset"},
     "paramvol": {"ncopies"},
     "parameters": {"number"},
+    "physvol": {"copynumber"},
 }
 _EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
@@ -1697,6 +1698,9 @@ class GDMLSceneBuilder:
         self.placement_counts = dict.fromkeys(PLACEMENT_STATUSES, 0)
         self.feature_edge_cache: dict[str, bytes] = {}
         self._local_matrices: dict[int, Mat4] = {}
+        # The physvol whose volume is being traversed; None for the world and in an
+        # assembly.
+        self.current_physvol: ET.Element | None = None
         # Each volume's daughter lists, found once however often the volume
         # is placed.
         self._daughters: dict[
@@ -1755,6 +1759,8 @@ class GDMLSceneBuilder:
                 pass
             resolved = evaluate_expression(value, self.constants, self.matrices)
             if resolved is None:
+                if key == "copynumber":
+                    continue  # not geometry; the comparison reports it
                 construct = tag_name(element)
                 self.scene.diagnose(
                     "unevaluable-expression",
@@ -2520,6 +2526,7 @@ class GDMLSceneBuilder:
                         identifier=ref,
                     )
                     continue
+                self.current_physvol = pv if stretch is None else None
                 self.traverse(child_vol, child_matrix, child_path, depth + 1, ancestors)
             if self._budget_exceeded():
                 self._record_budget_exceeded()

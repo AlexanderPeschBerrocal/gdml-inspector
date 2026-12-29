@@ -391,6 +391,8 @@ function renderDetails(item) {
     }
     if (d.scale) out += `<div class="label">Scale</div>${pairTable(d.scale.from, d.scale.to)}`;
     if (d.orientation) out += '<div class="label">Orientation</div><p>Rotated or reflected.</p>';
+    if (d.copynumber) out += `<div class="label">Copy number</div>${pairTable(d.copynumber.from, d.copynumber.to)}`;
+    if (d.auxiliary) out += `<div class="label">Auxiliary information</div>${valueTable(d.auxiliary)}`;
     if (d.unexpandedDaughters) out += `<div class="label">Unexpanded daughters</div>${valueTable(d.unexpandedDaughters)}`;
     if (d.incomplete) out += `<div class="warning">Also not fully compared:<ul>${d.incomplete.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
   }

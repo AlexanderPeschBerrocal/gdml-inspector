@@ -147,6 +147,10 @@ def unknown_position(geometry):
     return geometry(structure=leaf_and_world(placement='<position x="nowhere"/>'))
 
 
+def unknown_copynumber(geometry):
+    return geometry(structure=leaf_and_world(attributes='copynumber="nowhere"'))
+
+
 def unsupported_loop(geometry):
     loop = f'<loop for="nowhere" to="3" step="1">{BOX}</loop>'
     return geometry(solids=BOX + loop)
@@ -183,6 +187,7 @@ INCOMPLETE = {
     unknown_twist: "nowhere",
     unknown_density: "nowhere",
     unknown_position: "nowhere",
+    unknown_copynumber: "nowhere",
     unsupported_loop: "nowhere",
     missing_volume: "nowhere",
     invalid_scale: "(-2, 1, 1)",
@@ -652,3 +657,222 @@ def test_a_quantity_named_by_a_material_is_compared_by_value(geometry):
     change = properties(compare(write(2), write(3)))
     assert change["D"]["from"] == pytest.approx(2)
     assert change["D"]["to"] == pytest.approx(3)
+
+
+# --- Copy numbers and auxiliary information ------------------------------------
+
+
+def numbered(geometry, number, **main):
+    attributes = "" if number is None else f'copynumber="{number}"'
+    return geometry(structure=leaf_and_world(attributes=attributes), **main)
+
+
+def test_a_changed_copynumber_is_reported(geometry):
+    report = compare(numbered(geometry, 1), numbered(geometry, 2))
+    assert changes(report) == {"world/placed": {"copynumber": {"from": 1, "to": 2}}}
+    assert report["complete"] is True
+
+
+def test_the_same_copynumber_written_differently_is_no_difference(geometry):
+    assert_same(compare(numbered(geometry, None), numbered(geometry, 0)))
+    define = '<constant name="n" value="2"/>'
+    assert_same(
+        compare(numbered(geometry, 7), numbered(geometry, "3*n+1", define=define))
+    )
+
+
+def test_the_copynumbers_of_a_loop_follow_its_variable(geometry):
+    def write(number):
+        loop = (
+            '<loop for="i" from="1" to="3" step="1"><physvol name="copy[i]" '
+            f'copynumber="{number}"><volumeref ref="leaf"/>'
+            '<position x="10*i"/></physvol></loop>'
+        )
+        return geometry(
+            define='<variable name="i" value="1"/>',
+            structure=volume("leaf") + f'<volume name="world">{WORLD}{loop}</volume>',
+        )
+
+    explicit = geometry(
+        structure=volume("leaf")
+        + f'<volume name="world">{WORLD}'
+        + "".join(
+            place(
+                f"copy_{i - 1}",
+                f'<volumeref ref="leaf"/><position x="{10 * i}"/>',
+                f'copynumber="{i}"',
+            )
+            for i in (1, 2, 3)
+        )
+        + "</volume>"
+    )
+    assert_same(compare(write("i"), explicit))
+    changed = changes(compare(write("i"), write("4-i")))
+    assert changed == {
+        "world/copy_0": {"copynumber": {"from": 1, "to": 3}},
+        "world/copy_2": {"copynumber": {"from": 3, "to": 1}},
+    }
+
+
+def test_replicas_have_the_numbers_that_geant4_gives_them(geometry):
+    slab = '<box name="shape" x="250" y="1000" z="1000"/>'
+    replica = (
+        '<replicavol number="4"><volumeref ref="leaf"/><replicate_along_axis>'
+        '<direction x="1"/><width value="250" unit="mm"/><offset value="0" unit="mm"/>'
+        "</replicate_along_axis></replicavol>"
+    )
+    explicit = "".join(
+        place(
+            f"leaf[{i}]",
+            f'<volumeref ref="leaf"/><position x="{250 * i - 375}"/>',
+            f'copynumber="{i}"',
+        )
+        for i in range(4)
+    )
+    a, b = (
+        geometry(
+            solids=slab,
+            structure=volume("leaf")
+            + f'<volume name="world">{WORLD}{daughters}</volume>',
+        )
+        for daughters in (replica, explicit)
+    )
+    assert_same(compare(a, b))
+
+
+def test_repeated_copies_are_paired_by_place_and_not_by_number(geometry):
+    def write(numbers):
+        copies = "".join(
+            place(
+                "copy",
+                f'<volumeref ref="leaf"/><position x="{10 * i}"/>',
+                f'copynumber="{n}"',
+            )
+            for i, n in enumerate(numbers)
+        )
+        return geometry(
+            structure=volume("leaf") + f'<volume name="world">{WORLD}{copies}</volume>'
+        )
+
+    report = compare(write([1, 2, 3]), write([1, 3, 2]))
+    assert report["summary"]["ambiguous"] == 0
+    assert [entry["copynumber"] for entry in report["changed"]] == [
+        {"from": 2, "to": 3},
+        {"from": 3, "to": 2},
+    ]
+
+
+def test_copynumbers_that_geant4_ignores_are_not_compared(geometry):
+    """Geant4 numbers the volumes of an assembly itself."""
+
+    def write(inside, outside):
+        inner = place("in", '<volumeref ref="leaf"/>', f'copynumber="{inside}"')
+        outer = place("placed", '<volumeref ref="group"/>', f'copynumber="{outside}"')
+        return geometry(
+            structure=volume("leaf")
+            + f'<assembly name="group">{inner}</assembly>'
+            + f'<volume name="world">{WORLD}{outer}</volume>'
+        )
+
+    assert_same(compare(write(1, 2), write(3, 4)))
+
+
+def aux(kind, value, unit="", content=""):
+    unit = f' auxunit="{unit}"' if unit else ""
+    return f'<auxiliary auxtype="{kind}" auxvalue="{value}"{unit}>{content}</auxiliary>'
+
+
+def with_aux(geometry, text):
+    return geometry(structure=leaf_and_world(text))
+
+
+def auxiliary(report):
+    (entry,) = report["changed"]
+    assert {k for k in entry if not k.startswith(("path", "semantic"))} == {"auxiliary"}
+    assert report["complete"] is True
+    return {k: (v["from"], v["to"]) for k, v in entry["auxiliary"].items()}
+
+
+@pytest.mark.parametrize(
+    "before, after, expected",
+    [
+        (
+            aux("SensDet", "Tracker"),
+            aux("SensDet", "Calo"),
+            {"SensDet": ("Tracker", "Calo")},
+        ),
+        ("", aux("SensDet", "Calo"), {"SensDet": (None, "Calo")}),
+        (aux("Flag", ""), "", {"Flag": ("", None)}),
+        (
+            aux("Cut", "1", "mm"),
+            aux("Cut", "1", "cm"),
+            {"Cut.unit": ("mm", "cm")},
+        ),
+        (
+            aux("Region", "R", content=aux("gamcut", "1") + aux("ecut", "2")),
+            aux("Region", "R", content=aux("ecut", "3") + aux("gamcut", "1")),
+            {"Region.ecut": ("2", "3")},
+        ),
+        # Only the entry that changed, not those sorted after it.
+        (
+            aux("Id", "a") + aux("Id", "b") + aux("Id", "c"),
+            aux("Id", "z") + aux("Id", "b") + aux("Id", "c"),
+            {"Id": ("a", "z")},
+        ),
+        (
+            aux("Id", "a") + aux("Id", "b"),
+            aux("Id", "c") + aux("Id", "d"),
+            {"Id[0]": ("a", "c"), "Id[1]": ("b", "d")},
+        ),
+        # Geant4 passes the text on, so another spelling of a number may matter.
+        (aux("Id", "1"), aux("Id", "1.0"), {"Id": ("1", "1.0")}),
+        (aux("Id", "0x1F"), aux("Id", "0x2F"), {"Id": ("0x1F", "0x2F")}),
+        # The same entry twice is not the same as once.
+        (aux("Id", "a") * 2, aux("Id", "a"), {"Id": ("a", None)}),
+    ],
+)
+def test_changed_auxiliary_entries_are_reported(geometry, before, after, expected):
+    assert auxiliary(
+        compare(with_aux(geometry, before), with_aux(geometry, after))
+    ) == (expected)
+
+
+def test_the_order_of_auxiliary_entries_does_not_matter(geometry):
+    inner = [aux("ecut", "1"), aux("gamcut", "2")]
+    entries = [aux("SensDet", "T"), aux("Region", "R", content="".join(inner))]
+    other = [aux("Region", "R", content="".join(inner[::-1])), aux("SensDet", "T")]
+    assert_same(
+        compare(
+            with_aux(geometry, "".join(entries)), with_aux(geometry, "".join(other))
+        )
+    )
+
+
+def test_auxiliary_entries_of_external_files_are_compared(geometry):
+    def write(value):
+        text = aux("SensDet", value)
+        parts = {"part": part("part", "", ref="G4_Si", daughters=text)}
+        return with_parts(geometry, parts)
+
+    assert auxiliary(compare(write("T"), write("C"))) == {"SensDet": ("T", "C")}
+
+
+def test_changed_user_information_of_a_file_is_not_a_proof(geometry):
+    def write(cut, suffix="0x1"):
+        path = geometry()
+        text = aux(
+            "Region", "R", content=aux("volume", f"leaf{suffix}") + aux("ecut", cut)
+        )
+        content = path.read_text(encoding="utf-8")
+        path.write_text(
+            content.replace("<setup", f"<userinfo>{text}</userinfo><setup"),
+            encoding="utf-8",
+        )
+        return path
+
+    assert_same(compare(write(1), write(1, "0x2")))
+    report = compare(write(1), write(2))
+    assert report["complete"] is False
+    (reason,) = report["incompleteReasons"]
+    assert "<userinfo>" in reason and "Region.ecut" in reason
+    assert compare(geometry(), write(1))["complete"] is False

@@ -29,6 +29,7 @@ from .semantic import (
     Placement,
     SemanticModel,
     build_model,
+    compare_auxiliary,
     compare_values,
 )
 
@@ -329,6 +330,16 @@ class _Comparator:
                 changes["unexpandedDaughters"] = unexpanded
             issues.extend(sorted(set(unexpanded_a.issues) | set(unexpanded_b.issues)))
 
+        if obj_a.copynumber != obj_b.copynumber:
+            changes["copynumber"] = {"from": obj_a.copynumber, "to": obj_b.copynumber}
+        for label, number in ("A", obj_a.copynumber), ("B", obj_b.copynumber):
+            if isinstance(number, str):
+                issues.append(
+                    f"{label}: copynumber={base.quoted(number)} is not an integer"
+                )
+        if obj_a.auxiliary != obj_b.auxiliary:
+            changes["auxiliary"] = compare_auxiliary(obj_a.auxiliary, obj_b.auxiliary)
+
         if obj_a.matrix == obj_b.matrix:
             return changes, issues
         tol = self.tolerances
@@ -409,6 +420,15 @@ def build_report(
             f"{partial} placement(s) could not be fully compared, see their entries"
         )
     limitations: list[str] = []
+    userinfo = compare_auxiliary(model_a.userinfo, model_b.userinfo)
+    if userinfo:
+        # Regions and cuts, for example: a real difference, but not one of a placement.
+        text = (
+            "The auxiliary entries in <userinfo> differ, which is not counted as a "
+            f"change of any placement: {base.shorten(', '.join(userinfo), 200)}"
+        )
+        reasons.append(text)
+        limitations.append(text)
     coverage: dict[str, object] = {"matched": len(matched)}
     for label, model, objects in (("A", model_a, objects_a), ("B", model_b, objects_b)):
         incomplete = sorted(ref for ref, d in model.solids.items() if not d.complete)

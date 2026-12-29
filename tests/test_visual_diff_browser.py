@@ -255,6 +255,32 @@ def test_hide_unchanged_hides_only_unchanged_placements(review):
     assert pane(page, "a").evaluate("objectVisible.every(v => v === 1)")
 
 
+def test_copy_numbers_and_auxiliary_entries_are_shown(page, tmp_path, write_gdml):
+    def write(number, value):
+        return write_gdml(
+            solids='<box name="shape" x="20" y="20" z="20"/>',
+            structure=f"""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/>
+  <auxiliary auxtype="SensDet" auxvalue="{value}"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="cell" copynumber="{number}"><volumeref ref="leaf"/></physvol>
+</volume>""",
+        )
+
+    errors = open_compare(page, tmp_path, write(0, "&lt;b&gt;"), write(7, "Calo"))
+    (row,) = page.query_selector_all("#changeList li[data-status]")
+    assert row.query_selector(".aspects").inner_text() == "copynumber, auxiliary"
+    select(page, "world/cell")
+    tables = page.eval_on_selector_all(
+        "#details table", "tables => tables.map(t => [...t.rows].map(r => r.innerText))"
+    )
+    assert tables == [
+        ["A\t0", "B\t7"],
+        ["Field\tA\tB\tUnit", "SensDet\t<b>\tCalo\t"],
+    ]
+    assert errors == []
+
+
 def test_a_missing_file_on_both_sides_is_not_shown_as_equal(page, tmp_path, write_gdml):
     path = write_gdml(
         solids=SOLIDS,
