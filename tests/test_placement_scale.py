@@ -275,7 +275,8 @@ MOVED = (
             {"scale": scale(-0.5, 1, 3)},
             "'placed' in 'world'",
             "-0.5, 1, 3",
-            MOVED.format("-1, 1, 1", "0.5, 1, 3"),
+            MOVED.format("-1, 1, 1", "0.5, 1, 3")
+            + " Geant4 may not be able to load this file.",
         ),
         # Nothing moves for a 0, which is drawn as 1.
         (
@@ -305,7 +306,51 @@ def test_the_message_says_what_is_drawn(assemblies, options, place, given, effec
     ]
 
 
+@pytest.mark.parametrize(
+    ("components", "loads"),
+    [
+        ((2, 1, 1), True),
+        ((-1, -2, 1), True),
+        ((-2, 1, 1), False),
+        ((-2, -2, -2), False),
+        ((-1.0000001, 1, 1), False),
+        ((-2, 0, 1), True),
+    ],
+)
+def test_the_message_says_when_geant4_cannot_load_a_volume(nested, components, loads):
+    (message,) = messages(nested(scale(*components)))
+    assert message.endswith(" Geant4 cannot load this file.") is not loads
+
+
+@pytest.mark.parametrize(
+    ("options", "loads"),
+    [
+        ({"scale": scale(2)}, True),
+        ({"scale": scale(-2)}, False),
+        # Reflections of the parts and of assemblies in between count too.
+        ({"scale": scale(2), "inner": scale(-1)}, False),
+        ({"scale": scale(2), "middle": scale(-1)}, False),
+        ({"scale": scale(-2), "inner": scale(-1)}, True),
+        ({"scale": scale(2), "middle": scale(-1), "inner": scale(-1)}, True),
+        # An invalid rotation instead.
+        ({"scale": scale(-2, 0)}, True),
+        ({"scale": scale(-2), "inner": '<scale x="0"/>'}, True),
+        # In an assembly, only the signs count.
+        ({"middle": scale(-2)}, True),
+        ({"inner": scale(-2)}, True),
+    ],
+)
+def test_the_message_says_when_geant4_may_not_load_an_assembly(
+    assemblies, options, loads
+):
+    found = messages(assemblies(**options))
+    assert not any("cannot load" in text for text in found)
+    warned = [t for t in found if "Geant4 may not be able to load this file." in t]
+    assert len(warned) == (0 if loads else 1)
+
+
 def test_the_message_for_an_assembly_of_an_external_file(assemblies, write_gdml):
+    # Geant4 cannot load this file at all: a volname must be a volume (#242).
     part = assemblies()
     path = write_gdml(
         solids="",

@@ -53,15 +53,20 @@ the signs. In Geant4 11.4, the result depends on what is placed:
   and the inspector draws the same.
 - An `assembly` placed in a volume: Geant4 multiplies the positions inside the
   assembly by the scale, but does not resize the volumes, and the inspector draws
-  the same. The reflections inside the assembly count too: Geant4 cannot load the
-  file if a volume in it is reflected an odd number of times in total. A scale of
-  `-2` can therefore load, and a scale of `2` can fail.
+  the same, except for some rotated parts (see below). The reflections inside the
+  assembly count too: Geant4 cannot load the file if a volume in it is reflected an
+  odd number of times in total. A scale of `-2` can therefore load, and a scale of
+  `2` can fail.
 - A component of 0: Geant4 places the volumes with an invalid rotation. The
   inspector takes 0 as 1.
 
-Where an `assembly` with such a scale contains a rotation that is not a multiple of
-90 degrees, Geant4's orientation of the volumes is not meaningful, and the inspector
-uses the given one.
+In a scaled `assembly`, Geant4 loses the rotation of a volume if the scale differs
+along the axes that a rotation in the assembly mixes, for example a scale of
+`(2, 1, 1)` with a rotation of 30 degrees about z. It then places the volume without
+any rotation and prints `rotateAxes: bad axis vectors`, so everything inside the
+volume is in another place too. The inspector uses the given rotation. Rotations by
+multiples of 90 degrees about the axes are not affected, nor is a scale of
+`(2, 2, 1)` with any rotation about z.
 
 A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
 have no scale, and `scaledSolid` and `reflectedSolid` are

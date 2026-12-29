@@ -382,6 +382,12 @@ def is_reflection_scale(scale: Vec3) -> bool:
     return sum(abs(abs(v) - 1) for v in scale) <= SCALE_TOLERANCE
 
 
+def scale_handedness(scale: Vec3) -> int:
+    """-1 for a reflection, otherwise 1; 0 if a component is 0 or not a number."""
+    product = scale[0] * scale[1] * scale[2]
+    return (product > 0) - (product < 0)
+
+
 def _components(vector: Vec3) -> str:
     return ", ".join(f"{v:.12g}" for v in vector)
 
@@ -1740,6 +1746,29 @@ class GDMLSceneBuilder:
             identifier=name,
         )
 
+    def _reflects_a_part(self, assembly: str, handedness: int) -> bool:
+        """Whether an assembly placed with this handedness has a reflected volume.
+        The scales in it, also of nested assemblies, count too."""
+        todo = [(assembly, handedness)]
+        seen = set(todo)
+        while todo:
+            name, outer = todo.pop()
+            for pv in children(self.assemblies[name], "physvol"):
+                try:
+                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                except ValueError:
+                    continue  # a missing definition, raised if this is placed
+                total = outer * scale_handedness(scale)
+                target = child(pv, "volumeref")
+                part = (target.get("ref", "") if target is not None else "", total)
+                if part[0] not in self.assemblies:
+                    if total < 0:
+                        return True
+                elif part not in seen:
+                    seen.add(part)
+                    todo.append(part)
+        return False
+
     def check_scales(self, structure: ET.Element) -> None:
         """Report scales that are not reflections, also in unplaced volumes,
         which Geant4 reads too. External files must be resolved before."""
@@ -1778,6 +1807,15 @@ class GDMLSceneBuilder:
                         f"positions are multiplied by ({_components(factors)}); "
                         f"using ({used}) for the assembly as a whole."
                     )
+                # Geant4 only checks what it places in a volume
+                # (G4ReflectionFactory::CheckScale).
+                if tag_name(owner) == "volume":
+                    handedness = scale_handedness(scale)
+                    if ref not in self.assemblies:
+                        if handedness < 0:
+                            effect += " Geant4 cannot load this file."
+                    elif self._reflects_a_part(ref, handedness):
+                        effect += " Geant4 may not be able to load this file."
                 if 0 in scale:
                     effect += (
                         " 0 is taken as 1; in Geant4 it gives an invalid rotation."
