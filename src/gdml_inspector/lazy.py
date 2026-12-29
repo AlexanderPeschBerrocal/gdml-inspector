@@ -50,9 +50,9 @@ from .hierarchy import (
     HierarchyMixin,
     HierarchyNodeDict,
 )
-from .pyg4ometry_backend import Pyg4ometrySceneBuilder
+from .pyg4ometry_backend import Pyg4ometrySceneBuilder, without_reason
 from .server import default_output, serve_file
-from .viewstate import load_view_state, stale_warning
+from .viewstate import known_entries, load_view_state, stale_warning
 
 MAGIC = b"GDMLCHN1"
 # 1: positions + colours; 2 adds one uint32 per vertex (objectId + 1).
@@ -1051,6 +1051,20 @@ def redact_manifest(manifest: dict) -> None:
     """Apply the --redact-paths policy to an already-written manifest."""
     manifest["source"] = manifest.get("sourceFile", "")
     manifest.get("provenance", {}).get("input", {}).pop("path", None)
+    # Earlier versions kept the whole text of a pyg4ometry error, which can
+    # contain paths and text of other files.
+    messages: dict[str, str] = {}
+    for item in manifest.get("diagnostics", []):
+        if item.get("code") == "pyg4ometry-fallback":
+            old = item["message"]
+            item["message"] = messages[old] = without_reason(old, item["identifier"])
+    manifest["warnings"] = [
+        next(
+            (new + w[len(old) :] for old, new in messages.items() if w.startswith(old)),
+            w,
+        )
+        for w in manifest.get("warnings", [])
+    ]
 
 
 def write_bundle(manifest: dict, output: Path, archive: Path) -> None:
@@ -1331,6 +1345,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             redact_manifest(manifest)
         if view_state is not None:
             manifest["viewState"] = view_state
+        elif "viewState" in manifest:
+            # Earlier versions embedded the whole file.
+            try:
+                manifest["viewState"], _ = known_entries(manifest["viewState"])
+            except ValueError as exc:
+                warn(f"removed the embedded saved view, which cannot be used: {exc}")
+                del manifest["viewState"]
         write_html(manifest, output)
         print(
             f"Rewrote {output} using {len(manifest['chunks']):,} existing binary chunks."
