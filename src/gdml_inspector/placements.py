@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import math
+import os
 import xml.etree.ElementTree as ET
+from collections.abc import Iterator
 from pathlib import Path
 
 from . import geometry as g
+from . import xmlfile
 
 
 def _required(el: ET.Element, tag: str) -> ET.Element:
@@ -179,6 +182,12 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                 ref = _required(el, "volumeref").attrib["ref"]
                 daughter = builder.volumes[ref]
                 shape = builder.solids[daughter.solid]
+                needed = [daughter.solid]
+                if tag != "paramvol":  # the others divide the mother's solid
+                    needed.append(volume.solid)
+                for name in needed:
+                    if name in builder.rejected_solids:
+                        raise ValueError(f"solid {name!r} is invalid")
                 if tag == "paramvol":
                     copies = _parameters(el, shape)
                 else:
@@ -192,6 +201,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                     if isinstance(exc, KeyError)
                     else str(exc)
                 )
+                reason = g.shorten(reason, 160)
                 builder.scene.diagnose(
                     "unsupported-daughter",
                     "warning",
@@ -206,6 +216,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
             volume.element.remove(el)
             for i, (pv, solid) in enumerate(copies):
                 pv.set("name", f"{el.get('name', ref)}[{i}]")
+                pv.set("copynumber", str(i))
                 target = ref
                 if solid is not shape:
                     key = tuple(sorted(solid.attrib.items()))
@@ -227,6 +238,21 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                     target = variants[key]
                 ET.SubElement(pv, "volumeref", ref=target)
                 volume.element.append(pv)
+
+
+def _solid_references(solid: ET.Element) -> Iterator[tuple[ET.Element, str]]:
+    """The elements and attributes with which a solid names the solids it is made of."""
+    kind = g.tag_name(solid)
+    if kind in g.BOOLEAN_SOLIDS or kind == "scaledSolid":
+        for part in solid:
+            if g.tag_name(part) in {"first", "second", "solidref"}:
+                yield part, "ref"
+    elif kind == "multiUnion":
+        for node in g.children(solid, "multiUnionNode"):
+            for part in g.children(node, "solid"):
+                yield part, "ref"
+    elif kind == "reflectedSolid":
+        yield solid, "solid"
 
 
 def _same_shape(a: ET.Element, b: ET.Element) -> bool:
@@ -258,9 +284,8 @@ class _SharedNames:
 
     def read_solids(self, document: g.GDMLSceneBuilder, prefix: str) -> None:
         for name, solid in document.solids.items():
-            if g.tag_name(solid) in g.BOOLEAN_SOLIDS:
-                for role in ("first", "second"):
-                    self.redirect_solid(document, prefix, g.child(solid, role))
+            for part, key in _solid_references(solid):
+                self.redirect_solid(document, prefix, part, key)
             self.solids.setdefault(
                 name.removeprefix(prefix), (name, document.gdml.name)
             )
@@ -280,18 +305,22 @@ class _SharedNames:
         self.open.append(name)
 
     def redirect_solid(
-        self, document: g.GDMLSceneBuilder, prefix: str, ref: ET.Element | None
+        self,
+        document: g.GDMLSceneBuilder,
+        prefix: str,
+        ref: ET.Element | None,
+        key: str = "ref",
     ) -> None:
-        if ref is None or "ref" not in ref.attrib:
+        if ref is None or key not in ref.attrib:
             return
-        own = ref.attrib["ref"]
+        own = ref.attrib[key]
         first, file = self.solids.get(own.removeprefix(prefix), (own, ""))
         if first != own:
             if own in document.solids and not _same_shape(
                 document.solids[own], self.builder.solids[first]
             ):
                 self._report("solid", document, prefix, own, file)
-            ref.set("ref", first)
+            ref.set(key, first)
 
     def volume(self, document: g.GDMLSceneBuilder, prefix: str, own: str) -> str:
         """The volume or assembly a reference in ``document`` places."""
@@ -343,8 +372,12 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
     materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        for volume in g.children(_required(builder.root, "structure"), "volume"):
+        structure = _required(builder.root, "structure")
+        builder.reading_order.append(("", None))
+        for volume in g.children(structure, "volume"):
+            builder.reading_order.append(("", volume))
             builder.check_material(volume, materials)
+        builder.check_scales(structure)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -353,11 +386,13 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     def visit(
         document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
     ) -> None:
+        builder.reading_order.append((prefix, None))
         names.read_solids(document, prefix)
         structure = _required(document.root, "structure")
         for parent in structure:
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
+                builder.reading_order.append((prefix, parent))
                 names.read_volume(document, prefix, parent)
                 builder.check_material(parent, materials)
             for pv in parent:
@@ -373,6 +408,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 name = file.get("name", "")
                 try:
                     path = (stack[-1].parent / name).resolve()
+                    if name and not os.path.isdir(path):
+                        builder.referenced.add(path)
                     if (
                         not name
                         or Path(name).is_absolute()
@@ -394,6 +431,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             0,
                             0,
                             input_directory=root.parent,
+                            referenced=builder.referenced,
                         )
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
@@ -438,14 +476,15 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         "error",
                         "reference",
                         "file",
-                        f"Cannot expand file {Path(name).name!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
-                        identifier=f"{owner}/{pv.get('name', Path(name).name)}",
+                        f"Cannot expand file {xmlfile.file_name(name)!r} in {owner!r} at {pv.get('name', 'physvol')!r}: {reason}",
+                        identifier=f"{owner}/{pv.get('name', xmlfile.file_name(name))}",
                     )
                     continue
                 pv.remove(file)
                 ET.SubElement(pv, "volumeref", ref=target)
             if is_volume:
                 names.open.pop()
+        builder.check_scales(structure)
 
     visit(builder, "", (root,))
     builder.world = names.volume(builder, "", builder.world)
@@ -483,6 +522,7 @@ def _merge_document(
                 "firstrotationref",
                 "first",
                 "second",
+                "solid",
                 "world",
             }
             and "ref" in node.attrib
@@ -500,6 +540,8 @@ def _merge_document(
             and "name" in node.attrib
         ):
             node.set("name", prefix + node.attrib["name"])
+        if tag == "reflectedSolid" and "solid" in node.attrib:
+            node.set("solid", prefix + node.attrib["solid"])
         # Tet and tessellated facet vertices name positions without a reference.
         for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
             if key in node.attrib:
@@ -511,7 +553,11 @@ def _merge_document(
         elif "name" in solid.attrib:
             solid.set("name", prefix + solid.attrib["name"])
     nested._parse_local()
+    builder.scopes[prefix] = g.FileScope(
+        nested.constants, nested.matrices, g.child(nested.root, "materials")
+    )
     builder.solids.update(nested.solids)
+    builder.rejected_solids.update(nested.rejected_solids)
     builder.volumes.update(nested.volumes)
     builder.assemblies.update(nested.assemblies)
     builder.positions.update(nested.positions)

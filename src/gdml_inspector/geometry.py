@@ -17,9 +17,9 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _distribution_version
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NamedTuple, TypedDict, cast
 
-from . import __version__, csg, loops, placements, xmlfile
+from . import __version__, csg, loops, placements, solid_checks, xmlfile
 from .feature_edges import feature_edge_masks
 from .units import ANGLE_UNITS, LEN_UNITS, PREDEFINED, QUANTITY_UNITS
 
@@ -36,6 +36,8 @@ QUALITY_SEGMENTS = {"fast": 12, "medium": 24, "high": 48}
 # Matches ROOT Explorer's limit: deep enough for real detectors, shallow
 # enough to fail with an actionable error well before the Python call stack.
 MAX_NESTING_DEPTH = 256
+# Largest sum of deviations from 1 or -1 that Geant4 accepts in a reflection.
+SCALE_TOLERANCE = 1e-8
 BOOLEAN_SOLIDS = frozenset({"union", "subtraction", "intersection"})
 # Solids the Python backend meshes itself (mesh_solid_primitive).
 PRIMITIVE_SOLIDS = frozenset(
@@ -120,6 +122,7 @@ _EXTRA_KEYS = {
     "divisionvol": {"number", "width", "offset"},
     "paramvol": {"ncopies"},
     "parameters": {"number"},
+    "physvol": {"copynumber"},
 }
 _EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: operator.add,
@@ -156,6 +159,14 @@ _EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
 
 
 MatrixValues = dict[str, tuple[int, list[float]]]
+
+
+class FileScope(NamedTuple):
+    """The names that expressions and materials of one file can use."""
+
+    constants: dict[str, float]
+    matrices: MatrixValues
+    materials: ET.Element | None
 
 
 def evaluate_expression(
@@ -226,6 +237,21 @@ def evaluate_expression(
         return result if math.isfinite(result) else None
     except (SyntaxError, ValueError, TypeError, ArithmeticError, RecursionError):
         return None
+
+
+def shorten(text: str, limit: int = 80) -> str:
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit]}... ({len(text):,} characters)"
+
+
+def quoted(value: str | None, limit: int = 80) -> str:
+    """A value from the GDML file for use in a message. Only the start of a long
+    one: it can be the text of a whole included file, and exported pages and
+    reports hold the messages."""
+    if value is None or len(value) <= limit:
+        return repr(value)
+    return f"{value[:limit]!r}... ({len(value):,} characters)"
 
 
 MATERIAL_COLORS = {
@@ -319,6 +345,22 @@ def euler_xyz(rx: float, ry: float, rz: float) -> Mat4:
     return matmul(rot_z(rz), matmul(rot_y(ry), rot_x(rx)))
 
 
+# The stretch of an assembly whose daughters keep their positions.
+UNSTRETCHED = identity()
+
+
+def stretched(stretch: Mat4, local: Mat4) -> tuple[Mat4, Mat4]:
+    """Move a daughter of a stretched assembly without resizing it. Returns its
+    transform and, for a nested assembly, the stretch in its own frame."""
+    if stretch is UNSTRETCHED:
+        return local, UNSTRETCHED
+    x, y, z = (row[3] for row in local[:3])
+    turn = [[*row[:3], 0.0] for row in local[:3]] + [[0.0, 0.0, 0.0, 1.0]]
+    inverse = [list(column) for column in zip(*turn, strict=True)]
+    moved = translate(*transform_point(stretch, (x, y, z)))
+    return matmul(moved, turn), matmul(inverse, matmul(stretch, turn))
+
+
 def transform_point(m: Mat4, p: Vec3) -> Vec3:
     x, y, z = p
     return (
@@ -350,6 +392,36 @@ def parse_scale(el: ET.Element | None) -> Vec3:
     if el is None:
         return (1.0, 1.0, 1.0)
     return (f(el.attrib, "x", 1.0), f(el.attrib, "y", 1.0), f(el.attrib, "z", 1.0))
+
+
+def scale_signs(scale: Vec3) -> Vec3:
+    """The part of a placement's scale that Geant4 uses for the volume."""
+    x, y, z = (-1.0 if v < 0 else 1.0 for v in scale)
+    return (x, y, z)
+
+
+def is_reflection_scale(scale: Vec3) -> bool:
+    """Whether every component is 1 or -1, with Geant4's tolerance for
+    reflections (G4ReflectionFactory::CheckScale)."""
+    return sum(abs(abs(v) - 1) for v in scale) <= SCALE_TOLERANCE
+
+
+def scale_handedness(scale: Vec3) -> int:
+    """-1 for a reflection, otherwise 1; 0 if a component is 0 or not a number."""
+    product = scale[0] * scale[1] * scale[2]
+    return (product > 0) - (product < 0)
+
+
+def _components(vector: Vec3) -> str:
+    return ", ".join(f"{v:.12g}" for v in vector)
+
+
+def assembly_stretch(scale: Vec3) -> Mat4:
+    """How far a scaled assembly moves its daughters apart, if at all."""
+    if is_reflection_scale(scale):
+        return UNSTRETCHED
+    x, y, z = (abs(v) if v and math.isfinite(v) else 1.0 for v in scale)
+    return scale_matrix(x, y, z)
 
 
 def scale_matrix(sx: float, sy: float, sz: float) -> Mat4:
@@ -387,14 +459,15 @@ def placement_matrix(
     physvol rotation describes the rotation of the daughter's frame, so the
     volume itself is turned the opposite way. Boolean operands are different
     and use the rotation as given (see GDMLSceneBuilder.solid_mesh). An
-    optional scale, typically a reflection such as x = -1, is applied before
-    the rotation.
+    optional reflection, a scale such as x = -1, is applied before the
+    rotation. Geant4 never resizes a volume, so only the signs of the scale
+    count; GDMLSceneBuilder.check_scales() reports other values.
     """
     pos = parse_vec(transform_element(physvol, "position", positions), LEN_UNITS)
     rx, ry, rz = parse_vec(
         transform_element(physvol, "rotation", rotations), ANGLE_UNITS
     )
-    sx, sy, sz = parse_scale(transform_element(physvol, "scale", scales))
+    sx, sy, sz = scale_signs(parse_scale(transform_element(physvol, "scale", scales)))
     # (Rz Ry Rx)^-1 = Rx(-x) Ry(-y) Rz(-z)
     inverse_rotation = matmul(rot_x(-rx), matmul(rot_y(-ry), rot_z(-rz)))
     scale = scale_matrix(sx, sy, sz)
@@ -429,6 +502,75 @@ def signed_volume(tris: Sequence[Triangle]) -> float:
             + a[2] * (b[0] * c[1] - b[1] * c[0])
         )
     return total / 6.0
+
+
+def has_volume(tris: Sequence[Triangle], solid: ET.Element | None = None) -> bool:
+    """Whether the mesh of a solid is more than a flat sheet or, for a solid with
+    radii, a shell without thickness.
+
+    The enclosed volume does not tell: Geant4 loads cones whose surfaces cross, so
+    that parts of it cancel, and tessellated solids with badly wound facets.
+    """
+    return bool(tris) and not (solid is not None and _is_shell(solid) or _is_flat(tris))
+
+
+def _is_flat(tris: Sequence[Triangle]) -> bool:
+    """Whether all corners are in the plane of the largest triangle, except for the
+    rounding of the coordinates."""
+
+    def minus(p: Vec3, q: Vec3) -> Vec3:
+        return p[0] - q[0], p[1] - q[1], p[2] - q[2]
+
+    def cross(p: Vec3, q: Vec3) -> Vec3:
+        return (
+            p[1] * q[2] - p[2] * q[1],
+            p[2] * q[0] - p[0] * q[2],
+            p[0] * q[1] - p[1] * q[0],
+        )
+
+    def dot(p: Vec3, q: Vec3) -> float:
+        return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+
+    def area(tri: Triangle) -> float:
+        n = cross(minus(tri[1], tri[0]), minus(tri[2], tri[0]))
+        return dot(n, n)
+
+    a, b, c = max(tris, key=area)
+    # Start at the corner opposite the longest side, which cancels the least.
+    a, b, c = max(
+        ((a, b, c), (b, c, a), (c, a, b)), key=lambda t: math.dist(t[1], t[2])
+    )
+    u, v = minus(b, a), minus(c, a)
+    n = cross(u, v)
+    n2 = dot(n, n)
+    corners = {p for tri in tris for p in tri}
+    rounding = 8 * 2.0**-52 * max(abs(x) for p in corners for x in p)
+    if math.sqrt(n2) <= 2 * rounding * math.dist(b, c):
+        return True  # even the largest triangle is only a line
+    for p in corners:
+        d = minus(p, a)
+        # In the plane, p is a + s*u + t*v. Far from the triangle, the rounding of
+        # its corners tilts the plane more.
+        s, t = dot(cross(d, v), n) / n2, dot(cross(u, d), n) / n2
+        reach = 1 + abs(1 - s - t) + abs(s) + abs(t)
+        if abs(dot(d, n)) > rounding * reach * math.sqrt(n2):
+            return False
+    return True
+
+
+def _is_shell(solid: ET.Element) -> bool:
+    """Whether the inner and outer radii of a solid are the same everywhere."""
+    if tag_name(solid) == "cone":
+        pairs = [("rmin1", "rmax1"), ("rmin2", "rmax2")]
+        parts = [solid.attrib]
+    else:
+        pairs = [("rmin", "rmax")]
+        parts = [plane.attrib for plane in children(solid, "zplane")]
+        if tag_name(solid) in {"tube", "cutTube", "torus"}:
+            parts = [solid.attrib]
+    return bool(parts) and all(
+        f(attrs, inner) == f(attrs, outer) for attrs in parts for inner, outer in pairs
+    )
 
 
 def orient_outward(tris: list[Triangle]) -> list[Triangle]:
@@ -471,19 +613,17 @@ def _phi_sweep(attrs: dict[str, str], kind: str) -> tuple[float, float]:
 
 def angle_problem(el: ET.Element) -> str | None:
     """What is unusual about a swept solid's angles and how it is drawn. Angles
-    that are only rounded, such as 6.2832 rad, are fine."""
+    that are only rounded, such as 6.2832 rad, are fine. Angles that Geant4
+    rejects are found by solid_checks."""
     kind, attrs = tag_name(el), el.attrib
     if kind not in PHI_SWEPT_SOLIDS:
         return None
-    rejected = "Geant4 cannot load this solid"
     delta = angle(attrs, "deltaphi", 360)
     written = f"deltaphi is {math.degrees(delta):g} degrees"
     if delta > FULL_TURN * 1.001:
         return f"{written}; drawn as a full turn, as in Geant4"
     if delta <= 0 and kind in {"polycone", "polyhedra"}:
         return f"{written}; drawn as a full turn, as in Geant4"
-    if delta < 0:
-        return f"{written}; drawn backwards from startphi, but {rejected}"
     if kind != "sphere":
         return None
     start, delta = angle(attrs, "starttheta"), angle(attrs, "deltatheta", 180)
@@ -491,8 +631,6 @@ def angle_problem(el: ET.Element) -> str | None:
         f"theta goes from {math.degrees(start):g} to "
         f"{math.degrees(start + delta):g} degrees"
     )
-    if delta < 0 or not 0 <= start <= math.pi * 1.001:
-        return f"{written}; the part between 0 and 180 is drawn, but {rejected}"
     if start + delta > math.pi * 1.001:
         return f"{written}; drawn up to 180, as in Geant4"
     return None
@@ -1047,44 +1185,44 @@ def _mesh_primitive(
             ]
         )
     if kind == "trap":
-        # Like G4GDMLReadSolids::TrapRead: z, y1, y2 and x1..x4 are full
-        # lengths. x1/x2 (x3/x4) are the widths at -y1/+y1 (-y2/+y2) of the
-        # face at -z (+z); theta/phi tilt the line joining the face centres
-        # and alpha1/alpha2 shear each face along x.
-        dz = length(attrs, "z") / 2
-        if dz <= 0:
-            return []
-        theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
-        cx, cy = (
-            dz * math.tan(theta) * math.cos(phi),
-            dz * math.tan(theta) * math.sin(phi),
-        )
-        vertices: list[Vec3] = []
-        for z, xa, xb, yy, alpha in (
-            (
-                -dz,
-                length(attrs, "x1"),
-                length(attrs, "x2"),
-                length(attrs, "y1") / 2,
-                angle(attrs, "alpha1"),
-            ),
-            (
-                dz,
-                length(attrs, "x3"),
-                length(attrs, "x4"),
-                length(attrs, "y2") / 2,
-                angle(attrs, "alpha2"),
-            ),
-        ):
-            shiftx = (z / dz) * cx
-            shifty = (z / dz) * cy
-            for y, halfx in ((-yy, xa / 2), (yy, xb / 2)):
-                sx = shiftx + y * math.tan(alpha)
-                vertices.extend(
-                    ((sx - halfx, y + shifty, z), (sx + halfx, y + shifty, z))
-                )
-        return _mesh_hexahedron(vertices)
+        return _mesh_hexahedron(_trap_corners(attrs)) if length(attrs, "z") > 0 else []
     return []
+
+
+def _trap_corners(attrs: dict[str, str]) -> list[Vec3]:
+    # Like G4GDMLReadSolids::TrapRead: z, y1, y2 and x1..x4 are full
+    # lengths. x1/x2 (x3/x4) are the widths at -y1/+y1 (-y2/+y2) of the
+    # face at -z (+z); theta/phi tilt the line joining the face centres
+    # and alpha1/alpha2 shear each face along x.
+    dz = length(attrs, "z") / 2
+    theta, phi = angle(attrs, "theta"), angle(attrs, "phi")
+    cx, cy = (
+        dz * math.tan(theta) * math.cos(phi),
+        dz * math.tan(theta) * math.sin(phi),
+    )
+    vertices: list[Vec3] = []
+    for z, xa, xb, yy, alpha in (
+        (
+            -dz,
+            length(attrs, "x1"),
+            length(attrs, "x2"),
+            length(attrs, "y1") / 2,
+            angle(attrs, "alpha1"),
+        ),
+        (
+            dz,
+            length(attrs, "x3"),
+            length(attrs, "x4"),
+            length(attrs, "y2") / 2,
+            angle(attrs, "alpha2"),
+        ),
+    ):
+        shiftx = (z / dz) * cx
+        shifty = (z / dz) * cy
+        for y, halfx in ((-yy, xa / 2), (yy, xb / 2)):
+            sx = shiftx + y * math.tan(alpha)
+            vertices.extend(((sx - halfx, y + shifty, z), (sx + halfx, y + shifty, z)))
+    return vertices
 
 
 def _mesh_hexahedron(v: Sequence[Vec3]) -> list[Triangle]:
@@ -1514,6 +1652,7 @@ class GDMLSceneBuilder:
         max_objects: int,
         max_vertices: int,
         input_directory: Path | None = None,
+        referenced: set[Path] | None = None,
     ) -> None:
         self.gdml = gdml
         self.quality = quality
@@ -1522,8 +1661,14 @@ class GDMLSceneBuilder:
         self.include_world = include_world
         self.max_objects = max_objects
         self.max_vertices = max_vertices
+        # Every other file named so far, also those that could not be read.
+        self.referenced: set[Path] = set() if referenced is None else referenced
+        # Called once all files are read, before anything is meshed.
+        self.on_parsed: Callable[[], None] | None = None
         # Files named inside the GDML must be in this directory, by default its own.
-        document = xmlfile.Document(gdml, input_directory or gdml.resolve().parent)
+        document = xmlfile.Document(
+            gdml, input_directory or gdml.resolve().parent, self.referenced
+        )
         self.root = document.root
         self.entity_problems = document.problems
         self.solids: dict[str, ET.Element] = {}
@@ -1534,10 +1679,18 @@ class GDMLSceneBuilder:
         self.scales: dict[str, ET.Element] = {}
         self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
+        # External files by the prefix of their names.
+        self.scopes: dict[str, FileScope] = {}
+        # The order in which Geant4 reads the files (with None) and their volumes.
+        self.reading_order: list[tuple[str, ET.Element | None]] = []
+        # Identifiers of the invalid scales whose effect in Geant4 is not certain.
+        self.uncertain_scales: set[str] = set()
         self.variables: set[str] = set()  # names a <loop> may count with
         self.dependencies: dict[Path, str] = dict(document.files)
         self.has_files = bool(document.files or document.problems)
         self.generated_solids: set[str] = set()
+        # Why Geant4 rejects a solid, for each one that it rejects.
+        self.rejected_solids: dict[str, str] = {}
         self._inventory_cache: tuple[int, Counter[str]] | None = None
         self.world = ""
         self.has_setup = False  # whether <setup> names the world
@@ -1549,6 +1702,9 @@ class GDMLSceneBuilder:
         self.placement_counts = dict.fromkeys(PLACEMENT_STATUSES, 0)
         self.feature_edge_cache: dict[str, bytes] = {}
         self._local_matrices: dict[int, Mat4] = {}
+        # The physvol whose volume is being traversed; None for the world and in an
+        # assembly.
+        self.current_physvol: ET.Element | None = None
         # Each volume's daughter lists, found once however often the volume
         # is placed.
         self._daughters: dict[
@@ -1607,13 +1763,15 @@ class GDMLSceneBuilder:
                 pass
             resolved = evaluate_expression(value, self.constants, self.matrices)
             if resolved is None:
+                if key == "copynumber":
+                    continue  # not geometry; the comparison reports it
                 construct = tag_name(element)
                 self.scene.diagnose(
                     "unevaluable-expression",
                     "warning",
                     "numeric",
                     construct,
-                    f"Could not evaluate GDML expression {key}={value!r} on "
+                    f"Could not evaluate GDML expression {key}={quoted(value)} on "
                     f"<{construct}>; using its default value.",
                     identifier=key,
                 )
@@ -1655,10 +1813,11 @@ class GDMLSceneBuilder:
                     "error",
                     "numeric",
                     construct,
-                    f"Unknown GDML unit {attribute}={unit!r} on "
+                    f"Unknown GDML unit {attribute}={quoted(unit)} on "
                     f"<{construct}>{context}; assuming {fallback}. "
                     "Use a supported unit before trusting dimensions or transforms.",
-                    identifier=f"{identifier}:{attribute}:{unit}:{fallback}",
+                    identifier=f"{identifier}:{attribute}:"
+                    f"{unit and shorten(unit)}:{fallback}",
                 )
 
     def parse(self) -> None:
@@ -1668,6 +1827,8 @@ class GDMLSceneBuilder:
         placements.resolve_files(self)
         placements.expand(self)
         self._inventory_cache = None
+        if self.on_parsed is not None:
+            self.on_parsed()
 
     def diagnose_missing_setup(self, name: str, world: str) -> None:
         self.scene.diagnose(
@@ -1696,6 +1857,93 @@ class GDMLSceneBuilder:
             f"Material {name!r} is not defined; Geant4 cannot load this file.",
             identifier=name,
         )
+
+    def _reflects_a_part(self, assembly: str, handedness: int) -> bool:
+        """Whether an assembly placed with this handedness has a reflected volume.
+        The scales in it, also of nested assemblies, count too."""
+        todo = [(assembly, handedness)]
+        seen = set(todo)
+        while todo:
+            name, outer = todo.pop()
+            for pv in children(self.assemblies[name], "physvol"):
+                try:
+                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                except ValueError:
+                    continue  # a missing definition, raised if this is placed
+                total = outer * scale_handedness(scale)
+                target = child(pv, "volumeref")
+                part = (target.get("ref", "") if target is not None else "", total)
+                if part[0] not in self.assemblies:
+                    if total < 0:
+                        return True
+                elif part not in seen:
+                    seen.add(part)
+                    todo.append(part)
+        return False
+
+    def check_scales(self, structure: ET.Element) -> None:
+        """Report scales that are not reflections, also in unplaced volumes,
+        which Geant4 reads too. External files must be resolved before."""
+        for owner in structure:
+            if tag_name(owner) not in {"volume", "assembly"}:
+                continue
+            for pv in children(owner, "physvol"):
+                try:
+                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                except ValueError:
+                    continue  # a missing definition, raised if this is placed
+                if is_reflection_scale(scale):
+                    continue
+                target = child(pv, "volumeref")
+                ref = target.get("ref", "") if target is not None else "physvol"
+                name = pv.get("name") or ref
+                parent = owner.get("name", "")
+                given, used = _components(scale), _components(scale_signs(scale))
+                stretch = UNSTRETCHED
+                if tag_name(owner) == "volume":
+                    stretch = assembly_stretch(scale)
+                factors = (stretch[0][0], stretch[1][1], stretch[2][2])
+                if ref not in self.assemblies:
+                    effect = (
+                        f"Geant4 never resizes a volume; using ({used}). "
+                        "To resize it, change its solid."
+                    )
+                elif factors == (1, 1, 1):
+                    effect = (
+                        "The parts of this assembly are neither resized nor moved "
+                        f"apart; using ({used}) for the assembly as a whole."
+                    )
+                else:
+                    effect = (
+                        "The parts of this assembly are not resized, but their "
+                        f"positions are multiplied by ({_components(factors)}); "
+                        f"using ({used}) for the assembly as a whole."
+                    )
+                # Geant4 only checks what it places in a volume
+                # (G4ReflectionFactory::CheckScale).
+                if tag_name(owner) == "volume":
+                    handedness = scale_handedness(scale)
+                    if ref not in self.assemblies:
+                        if handedness < 0:
+                            effect += " Geant4 cannot load this file."
+                    elif self._reflects_a_part(ref, handedness):
+                        effect += " Geant4 may not be able to load this file."
+                if 0 in scale:
+                    effect += (
+                        " 0 is taken as 1; in Geant4 it gives an invalid rotation."
+                    )
+                identifier = f"{parent}/{name}:{given}"
+                if ref in self.assemblies or min(scale) <= 0:
+                    self.uncertain_scales.add(identifier)
+                self.scene.diagnose(
+                    "invalid-scale",
+                    "error",
+                    "numeric",
+                    "scale",
+                    f"Placement {name!r} in {parent!r} has the scale ({given}), but "
+                    f"Geant4 only supports 1 and -1. {effect}",
+                    identifier=identifier,
+                )
 
     def _parse_local(self) -> None:
         problems = [
@@ -1781,7 +2029,7 @@ class GDMLSceneBuilder:
                             "error",
                             "numeric",
                             tag,
-                            f"Unsupported unit {unit!r} for quantity {name!r}.",
+                            f"Unsupported unit {quoted(unit)} for quantity {name!r}.",
                             identifier=name,
                         )
                         continue
@@ -1793,7 +2041,7 @@ class GDMLSceneBuilder:
                         "numeric",
                         tag,
                         f"Could not evaluate GDML {tag} {name!r} value "
-                        f"{value_text!r}; it is unavailable to other expressions.",
+                        f"{quoted(value_text)}; it is unavailable to other expressions.",
                         identifier=name,
                     )
                     continue
@@ -1825,6 +2073,7 @@ class GDMLSceneBuilder:
         for el in list(solids_el):
             self._register(self.solids, "solid", el)
         self._check_boolean_references()
+        self._check_dimensions(solids_el)
         for el in children(structure, "assembly"):
             self._register(self.assemblies, "assembly", el)
         counts: dict[str, int] = {}
@@ -1879,18 +2128,27 @@ class GDMLSceneBuilder:
             )
         kind = tag_name(el)
         if kind in PRIMITIVE_SOLIDS:
-            tris = mesh_solid_primitive(el, self.segments, self.positions)
+            rejected = ref in self.rejected_solids
+            tris = (
+                []
+                if rejected
+                else mesh_solid_primitive(el, self.segments, self.positions)
+            )
+            if not has_volume(tris, el):
+                tris = []
             self.solid_fidelity[ref] = "exact" if tris else "none"
-            if not tris:
+            if not tris and not rejected:  # _check_dimensions reports the others
                 self.scene.diagnose(
                     "invalid-solid",
                     "error",
                     "geometry",
                     kind,
-                    f"Cannot mesh {kind} solid {ref!r}. Check dimensions and vertices.",
+                    f"Cannot mesh {kind} solid {ref!r}: it has no volume, an "
+                    "invalid shape or facets that are too small. Check dimensions and "
+                    "vertices.",
                     identifier=ref,
                 )
-            elif problem := angle_problem(el):
+            elif tris and (problem := angle_problem(el)):
                 self.scene.diagnose(
                     "invalid-solid",
                     "warning",
@@ -2046,6 +2304,31 @@ class GDMLSceneBuilder:
                     identifier=operand_ref,
                 )
 
+    def _check_dimensions(self, solids: ET.Element) -> None:
+        """Report the solids Geant4 rejects. It creates every solid of a file,
+        so this includes those of undrawn volumes, those nothing uses and further
+        definitions of a name."""
+        for el in solids:
+            reason = solid_checks.rejection(el, self.positions)
+            if reason is None:
+                continue
+            name = el.get("name", "")
+            kind = tag_name(el)
+            if self.solids.get(name) is el:
+                self.rejected_solids[name] = reason
+                effect = "is not drawn, and"
+            else:
+                effect = "has a definition that is not used, but"
+            self.scene.diagnose(
+                "invalid-solid",
+                "error",
+                "geometry",
+                kind,
+                f"{kind} solid {name!r} {effect} Geant4 cannot load this file: "
+                f"{reason}.",
+                identifier=name,
+            )
+
     def add_volume(self, volume: VolumeDef, matrix: Mat4, path: str) -> None:
         tris, solid_type = self.solid_mesh(volume.solid)
         if not tris:
@@ -2170,8 +2453,13 @@ class GDMLSceneBuilder:
         path: str,
         depth: int = 0,
         ancestors: frozenset[tuple[str, str]] = frozenset(),
+        stretch: Mat4 | None = None,
     ) -> None:
-        """Traverse the daughters placed by ``physvols`` in a mother at ``matrix``."""
+        """Traverse the daughters placed by ``physvols`` in a mother at ``matrix``.
+
+        ``stretch`` is None in a volume. Placed in a volume, a scaled assembly
+        moves its daughters apart (G4AssemblyVolume::MakeImprint); placed in
+        an assembly, it only uses the signs of its scale."""
         for pv in physvols:
             ref_el = child(pv, "volumeref")
             if ref_el is None:
@@ -2204,6 +2492,9 @@ class GDMLSceneBuilder:
                 )
                 if self.cache_local_matrices:
                     self._local_matrices[id(pv)] = local_matrix
+            inner = UNSTRETCHED
+            if stretch is not None:
+                local_matrix, inner = stretched(stretch, local_matrix)
             child_matrix = matmul(matrix, local_matrix)
             child_path = f"{path}/{pv_name}"
             # Like Geant4, a reference names an assembly before a logical volume.
@@ -2218,12 +2509,17 @@ class GDMLSceneBuilder:
                     raise ValueError(
                         f"GDML volume nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
                     )
+                if stretch is None:
+                    inner = assembly_stretch(
+                        parse_scale(transform_element(pv, "scale", self.scales))
+                    )
                 self.place_physvols(
                     children(assembly, "physvol"),
                     child_matrix,
                     child_path,
                     depth + 1,
                     ancestors | {key},
+                    inner,
                 )
             else:
                 child_vol = self.volumes.get(ref)
@@ -2237,6 +2533,7 @@ class GDMLSceneBuilder:
                         identifier=ref,
                     )
                     continue
+                self.current_physvol = pv if stretch is None else None
                 self.traverse(child_vol, child_matrix, child_path, depth + 1, ancestors)
             if self._budget_exceeded():
                 self._record_budget_exceeded()

@@ -17,21 +17,26 @@ import json
 import math
 import struct
 import sys
-import tempfile
 from array import array
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from . import __version__
 from . import geometry as base
 from ._options import HelpFormatter, add_geometry_options
+from ._outputs import OutputConflict, check_outputs
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
+from .server import default_output
 
 _COMPONENT_TYPE_FLOAT = 5126
 _TARGET_ARRAY_BUFFER = 34962
 _MODE_TRIANGLES = 4
+
+# In asset.extras of a .gltf file without meshes: the .bin file that the export
+# before it left behind, so that the next one may replace it.
+_UNUSED_BUFFER = "unusedBuffer"
 
 _GLB_VERSION = 2
 _GLB_CHUNK_TYPE_JSON = b"JSON"
@@ -332,6 +337,45 @@ def write_gltf_external(gltf_json: dict, binary_data: bytes, path: Path) -> None
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
 
 
+def _bin_files(path: Path) -> list[object]:
+    """What the .gltf file at ``path``, if there is one, says about the files with
+    its binary data: its buffers, and a file that it no longer uses."""
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(document, dict):
+        return []
+    buffers = document.get("buffers")
+    entries = list(buffers) if isinstance(buffers, list) else []
+    asset = document.get("asset")
+    extras = asset.get("extras") if isinstance(asset, dict) else None
+    if isinstance(extras, dict):
+        entries.append(extras.get(_UNUSED_BUFFER))
+    return entries
+
+
+def previous_bin_file(path: Path) -> dict[str, object] | None:
+    """The .bin file beside ``path`` as its name and size, or None if there is none.
+    Raise OutputConflict if it is not the one that a previous export to ``path``
+    recorded in the .gltf file."""
+    bin_path = path.with_suffix(".bin")
+    if not bin_path.exists():
+        return None
+    size = bin_path.stat().st_size
+    for entry in _bin_files(path):
+        if isinstance(entry, dict) and entry.get("byteLength") == size:
+            uri = entry.get("uri")
+            if isinstance(uri, str) and unquote(uri) == bin_path.name:
+                return {"byteLength": size, "uri": quote(bin_path.name)}
+    raise OutputConflict(
+        f"{path.name} needs a second file, {bin_path}, but that exists and is not "
+        "from a previous export to the same place, or has been changed since. Choose "
+        "another --out name, or remove the file if you do not need it; nothing was "
+        "written."
+    )
+
+
 def output_path(text: str) -> Path:
     path = Path(text)
     if path.suffix.lower() not in (".glb", ".gltf"):
@@ -353,9 +397,16 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--out",
         type=output_path,
         default=None,
-        help="Output path; .glb is one file, .gltf writes a .bin file beside it",
+        help="Output path; .glb is one file, .gltf writes a .bin file beside it "
+        "(default: a new private folder in the temporary directory)",
     )
     add_geometry_options(parser)
+    parser.add_argument(
+        "--redact-paths",
+        action="store_true",
+        help="Accepted as in the other exports; the glTF files and the report "
+        "never contain the path of the GDML file",
+    )
     parser.add_argument(
         "--report",
         type=Path,
@@ -371,11 +422,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"GDML file not found: {args.gdml}", file=sys.stderr)
         return 2
 
-    output = args.out or (
-        Path(tempfile.gettempdir()) / f"{args.gdml.stem}.gdml_model.glb"
-    )
+    output = args.out or default_output(f"{args.gdml.stem}.gdml_model.glb")
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+
+    def prepare_output() -> None:
+        external = output.suffix.lower() == ".gltf"
+        check_outputs(
+            [
+                ("--out", output),
+                (
+                    "the .bin file of --out",
+                    output.with_suffix(".bin") if external else None,
+                ),
+                ("--report", args.report),
+            ],
+            [("the input file", args.gdml)],
+            builder.referenced,
+        )
+        if external:
+            previous_bin_file(output)
+        output.parent.mkdir(parents=True, exist_ok=True)
 
     builder_cls: type[GltfGDMLSceneBuilder] | type[GltfPyg4ometrySceneBuilder] = (
         GltfGDMLSceneBuilder
@@ -401,9 +467,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_objects=args.max_objects,
         max_vertices=args.max_vertices,
     )
+    builder.on_parsed = prepare_output
     gltf_json, binary_data = build_gltf(builder)
 
     if output.suffix.lower() == ".gltf":
+        # Checked again, because building can take long.
+        unused = previous_bin_file(output)
+        if unused is not None and not binary_data:
+            gltf_json["asset"]["extras"] = {_UNUSED_BUFFER: unused}
+            print(f"{output.with_suffix('.bin')} is no longer used")
         write_gltf_external(gltf_json, binary_data, output)
     else:
         write_glb(gltf_json, binary_data, output)

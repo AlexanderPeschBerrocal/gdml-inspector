@@ -18,7 +18,12 @@ from . import geometry as g
 LOOP_PARENTS = {"solids", "structure", "volume"}
 # Copies of loop bodies made for one document, nested loops included.
 MAX_LOOP_COPIES = 1_000_000
-_NAME_KEYS = ("name", "ref", "vertex1", "vertex2", "vertex3", "vertex4")
+_NAME_KEYS = ("name", "ref", "solid", "vertex1", "vertex2", "vertex3", "vertex4")
+# Sections with values that only a comparison reads, and their attributes that are
+# texts, not expressions.
+_COMPARED_SECTIONS = {"materials", "solids"}
+_TEXT_KEYS = {*_NAME_KEYS, "lunit", "aunit", "unit", "type", "model", "finish"}
+_TEXT_KEYS |= {"formula", "state"}
 _BRACKETS = re.compile(r"\[([^\[\]]*)\]")
 
 
@@ -36,10 +41,21 @@ class _Expander:
         self.builder = builder
         self.copies = 0
         self.running = 0  # nested loops around the current element
+        self.compared = False  # whether it is in one of _COMPARED_SECTIONS
 
     def walk(self, el: ET.Element) -> None:
+        if g.tag_name(el) in _COMPARED_SECTIONS:
+            self.compared = True
+            self._walk(el)
+            self.compared = False
+        else:
+            self._walk(el)
+
+    def _walk(self, el: ET.Element) -> None:
         if self.running:
             self._solve_names(el)
+        if self.compared:
+            self._solve_numbers(el)
         self.builder._resolve_expression_attributes(el)
         if all(g.tag_name(daughter) != "loop" for daughter in el):
             for daughter in el:
@@ -89,7 +105,7 @@ class _Expander:
                 "error",
                 "unsupported",
                 "loop",
-                f"GDML <loop for={loop.get('for', '')!r}> in {owner!r} not "
+                f"GDML <loop for={g.quoted(loop.get('for', ''))}> in {owner!r} not "
                 f"expanded, its contents are missing: {exc}",
                 identifier=owner,
             )
@@ -101,7 +117,7 @@ class _Expander:
         builder = self.builder
         variable = loop.get("for", "")
         if variable not in builder.variables:
-            raise ValueError(f"{variable!r} is not a <variable>")
+            raise ValueError(f"{g.quoted(variable)} is not a <variable>")
         first = self._integer(loop.get("from") or "0")
         last = self._integer(loop.get("to") or "0")
         step = self._integer(loop.get("step") or "0")
@@ -141,7 +157,7 @@ class _Expander:
             text, self.builder.constants, self.builder.matrices
         )
         if value is None or not value.is_integer():
-            raise ValueError(f"{text!r} is not an integer")
+            raise ValueError(f"{g.quoted(text)} is not an integer")
         return int(value)
 
     def _solve_names(self, el: ET.Element) -> None:
@@ -153,6 +169,22 @@ class _Expander:
         for key in _NAME_KEYS:
             if "[" in el.get(key, ""):
                 el.set(key, _BRACKETS.sub(solve, el.attrib[key]))
+
+    def _solve_numbers(self, el: ET.Element) -> None:
+        """Evaluate the attributes that only a comparison reads, such as PhiTwist or
+        a density, while the variables have the values that Geant4 uses here: those of
+        this copy, or those from before a later loop."""
+        for key, text in el.attrib.items():
+            if key in _TEXT_KEYS:
+                continue
+            try:
+                float(text)
+            except ValueError:
+                value = g.evaluate_expression(
+                    text, self.builder.constants, self.builder.matrices
+                )
+                if value is not None:
+                    el.set(key, repr(value))
 
 
 def _number_repeated_names(

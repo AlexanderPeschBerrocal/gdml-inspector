@@ -16,8 +16,16 @@ to change it. On a remote/headless machine, use `--serve --no-browser` and forwa
 that port, then open it as `localhost`; requests for any other host name are refused.
 The server only offers the exported page and its assets, but every user logged in to
 the same machine can open those while it runs.
-Without `--out`, the destination is in the system temporary directory, with `--serve`
-in a new private folder there, and is printed on completion. `python -m gdml_inspector` provides the same CLI.
+Without `--out`, every export goes to a new folder in the system temporary directory
+that only you can open. The full path is printed on completion. The folder stays
+until you or the system delete it. `python -m gdml_inspector` provides the same CLI.
+
+Exporting to the same path again replaces the previous export. No mode writes over
+a file that it reads, including files that the GDML file refers to, or uses one path
+for two outputs, such as `--out` and `--report`, or for a file and a folder. It stops
+with exit code 2 before anything is written. An existing `.gdml` file is never replaced,
+even if the input does not refer to it. Files of other types are not recognised if only
+an external file that cannot be read refers to them.
 
 For larger geometries, export independently loadable layers:
 
@@ -295,7 +303,7 @@ gdml-inspector examples/detector.gdml --backend python \
 5 for error-severity diagnostics; repeatable `--fail-on` adds severities or
 categories to fail on, and errors always count. A strict export without `--validate-only` still writes
 its viewer for inspection. These controls belong to standalone/lazy exports;
-`--diff` has separate exit semantics and `--gltf` exposes `--report` only.
+`--diff` has separate exit semantics and, of these, `--gltf` exposes `--report` only.
 
 With `--report-format full`, the JSON object contains `completeness`,
 `provenance` and `diagnostics`. By default the file contains only the diagnostics
@@ -320,6 +328,8 @@ if the file stays [small enough for a browser](#control-large-exports). See
 projection, appearance, clipping, filters, selected/hidden/isolated placements,
 hierarchy expansion/search, and lazy layer selections. Diagnostics filters and
 hierarchy scroll position are not saved. Use `--view-state FILE` to embed a view.
+Entries that the viewer does not know, such as your own notes, are left out of the
+export with a warning. The names in the view stay, also with `--redact-paths`.
 
 Unknown placements/materials/layers are skipped and reported. A different input
 digest produces a stale-view warning. Invalid or newer-version files are rejected
@@ -344,7 +354,7 @@ changed input digests, changed explicit build options, incompatible schemas or
 missing/corrupt assets with exit code 4. Options not explicitly supplied retain
 the recorded build settings. It does not rerun parsing or strict diagnostics,
 so `--strict`, `--report` and `--validate-only` have no effect with it.
-Pass `--out` with the printed path to reuse an export made by `--serve` without `--out`.
+It needs `--out`; for an export made without `--out`, pass the printed path.
 [Export formats](export-formats.md) describes provenance and compatibility.
 
 ## Compare two geometries
@@ -358,36 +368,60 @@ whatever its solid, and nothing depends on a backend, mesh quality or budget. It
 prints and writes a summary of additions and removals and of changes to:
 
 - the solid: its type and every parameter, including nested sections such as
-  `zplane[1].rmax` and Boolean operands and their transforms such as
+  `zplane[1].rmax`, and the solids and transforms that it is made of, such as
   `second.x` or `position.x`;
-- the material: density, state, Z/atom and composition through elements and
-  isotopes (`properties`), and its name when the content also differs;
-- translation, scale magnitude and orientation;
+- the material: density, state, Z/atom, composition through elements and
+  isotopes, and the numbers in its property tables (`properties`), and its name when
+  the content also differs. Of a changed table, the report has the size, the number of
+  changed values and the first three of them;
+- translation and orientation;
+- the copy number (`copynumber`, 0 if the file gives none) and the auxiliary entries
+  of the volume, such as `SensDet` (`auxiliary`);
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
-Named definitions are inlined and compared by content: renaming a solid, material
-or position, reordering definitions or composition entries, or writing lengths in
-other units does not create a difference. Matching ignores regenerated Geant4
-address suffixes. Repeated same-named placements pair when their volume, content
-and transform are identical on both sides, and otherwise when exactly one
+Named definitions are inlined and compared by content: renaming a solid, material,
+matrix or position, reordering definitions, composition or auxiliary entries, or
+writing lengths and angles in other units does not create a difference. The vertices
+of a `tet` or `tessellated` solid are compared where Geant4 places them, so the
+`lunit` and `type="RELATIVE"` of a facet are part of its vertices. The text of
+auxiliary entries is compared exactly, so `1` and `1.0` differ. Matching ignores
+regenerated Geant4 address suffixes. Repeated same-named placements pair when
+their volume, content and transform are identical on both sides, and otherwise when exactly one
 remaining copy of the volume has the same transform on each side, so a changed
 solid or material is reported as a change. Others that cannot be told apart, such
 as several copies that moved, are reported as ambiguous rather than guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
-described, such as a dangling Boolean operand, a material component defined
-outside the file or an unexpanded daughter. The report's `complete` flag is false
-then, and also when a group is ambiguous; the text summary says why. Materials not
-defined in the file (Geant4 NIST materials such as `G4_Si`) are compared by name
-and listed under `coverage`.
+described, such as a dangling Boolean operand, a material component that is not
+defined or an unexpanded daughter. Geant4's own materials, such as `G4_Si`,
+are compared by name and listed under `coverage`.
+
+**Check `complete` before you take two files for equal.** It is false, with the
+reasons in `incompleteReasons` and at the end of the text summary, when
+
+- a group is ambiguous or a placement is uncomparable;
+- something had to be guessed or left out in either file, even if it is the same in
+  both: an external file that cannot be read, an unknown unit, an expression that
+  cannot be evaluated, a loop that cannot run, a missing volume, an undefined
+  material, no world in `<setup>`, or a scale whose effect in
+  Geant4 is [not certain](limitations.md#geometry-comparison). Most of these also
+  count in definitions that no placed volume uses. Of an unused material, solid or
+  volume, the comparison does not check the values that only it reads: densities and
+  other quantities, components and property tables, twist angles, the names of placed
+  volumes, and copy numbers;
+- the auxiliary entries in `<userinfo>`, such as regions, differ. They belong to the
+  file and not to a placement, so they are not counted as a change.
+
+A solid that Geant4 cannot load, a name defined twice and a loop that never runs do
+not matter here, because their content is compared as Geant4 reads it.
 
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
-(rad, default: the length tolerance) for angles and normalized orientation
-entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities and scale. `--backend`, `--max-objects` and `--max-vertices` are
+(rad, default: the length tolerance) for angles, normalized orientation entries
+and the components of `cutTube` normals; `--relative-tolerance` (default `1e-9`)
+for dimensionless and material quantities, including property tables. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
-or unreadable file or a wrong option.
+or unreadable file, a wrong option or a `--report` path that is one of the inputs.
 
 ### View two geometries side by side
 
@@ -421,9 +455,9 @@ The page also runs the `--diff` comparison of the two files (it accepts the same
 `--tolerance`, `--angle-tolerance` and `--relative-tolerance`) and shows:
 
 - **Sources and result:** both file names and sha256 digests, the counts by status,
-  the tolerances, and a warning listing the limitations whenever the comparison is
-  incomplete or limited. "No differences in the compared fields" never stands
-  alone when something could not be compared.
+  the tolerances, and a warning listing the reasons and limitations whenever the
+  comparison is incomplete or limited. "No differences in the compared fields" is
+  only shown for a complete comparison.
 - **Changes:** every added, removed, changed, ambiguous and uncomparable placement,
   with a path search and status filters (the first 500 matches are listed).
 - **Status colours** in both views (legend in the header): added green (B only),
@@ -468,9 +502,13 @@ gdml-inspector --gltf examples/detector.gdml --backend python --out exports/dete
 ```
 
 GLB is self-contained; a `.gltf` extension writes JSON plus a sibling `.bin`. Other
-extensions are refused.
+extensions are refused. An existing `.bin` file of that name is replaced only if the
+existing `.gltf` file gives its name and size, as after a previous export; otherwise the
+export stops with exit code 2. If nothing is drawn, no `.bin` is written, and that of
+the previous export stays without being used.
 Placements retain hierarchy and repeated volumes share meshes. Standard backend,
 quality, container/world and object/vertex options apply; `--report FILE` exports
-diagnostics. Coordinates convert from mm to metres without an axis remap.
+diagnostics. The files and the report never contain the path of the GDML file, so
+`--redact-paths` is accepted but changes nothing. Coordinates convert from mm to metres without an axis remap.
 See [glTF limitations](limitations.md#geometry-export-gltfglb) before using the
 result in another application.

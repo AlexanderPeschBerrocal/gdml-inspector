@@ -226,7 +226,9 @@ def test_report_writes_the_structured_diagnostics_json(
 def test_fail_on_extends_strict_beyond_error_severity(mode, single_volume, tmp_path):
     # An unresolvable expression is only a warning/numeric diagnostic, so
     # --strict alone should pass; --fail-on numeric should also catch it.
-    path = single_volume('<box name="shape" x="unknown_name" y="4" z="6" lunit="mm"/>')
+    path = single_volume(
+        '<ellipsoid name="shape" ax="2" by="4" cz="6" zcut1="unknown_name"/>'
+    )
     base_args = [
         *mode,
         str(path),

@@ -10,7 +10,7 @@ import pytest
 
 from gdml_inspector import geometry
 
-from .helpers import assert_closed_edges, bounds, scene_builder, vertices
+from .helpers import assert_closed_edges, scene_builder
 
 PLANES = '<zplane rmin="2" rmax="10" z="-10"/><zplane rmin="2" rmax="10" z="10"/>'
 SOLIDS = {
@@ -47,7 +47,8 @@ def build(write_gdml):
 
 
 def phi(start, delta, unit="deg"):
-    return f'startphi="{start}" deltaphi="{delta}" aunit="{unit}"'
+    theta = {"deg": 180, "rad": math.pi}[unit]  # only read for the sphere
+    return f'startphi="{start}" deltaphi="{delta}" deltatheta="{theta}" aunit="{unit}"'
 
 
 def assert_closed(triangles):
@@ -80,16 +81,12 @@ def test_polycones_without_a_positive_sweep_are_full(build, kind, delta):
 
 
 @pytest.mark.parametrize("kind", REJECTED_IF_NEGATIVE)
-def test_a_negative_sweep_is_drawn_with_a_warning(build, kind):
+def test_a_negative_sweep_is_an_error(build, kind):
     triangles, problems = build(SOLIDS[kind].format(phi(30, -90)))
-    assert_closed(triangles)
-    same, _ = build(SOLIDS[kind].format(phi(-60, 90)))
-    assert volume(triangles) == pytest.approx(volume(same))
-    # Also in the same place: from -60 to 30 degrees.
-    assert bounds(vertices(triangles)) == pytest.approx(bounds(vertices(same)))
+    assert triangles == []
     ((code, severity, message),) = problems
-    assert (code, severity) == ("invalid-solid", "warning")
-    assert "Geant4 cannot load this solid" in message
+    assert (code, severity) == ("invalid-solid", "error")
+    assert "deltaphi is -90 degrees" in message
 
 
 @pytest.mark.parametrize("kind", REJECTED_IF_NEGATIVE)
@@ -121,8 +118,6 @@ def test_almost_a_full_turn_has_end_faces(build, kind):
     [
         (0, 200, (0, 180), "drawn up to 180, as in Geant4"),
         (30, 180, (30, 150), "drawn up to 180, as in Geant4"),
-        (-10, 50, (0, 40), "Geant4 cannot load this solid"),
-        (90, -30, (60, 30), "Geant4 cannot load this solid"),
         (30, 150, (30, 150), None),
     ],
 )

@@ -23,6 +23,7 @@ from ._options import (
     warn_ignored_with,
     warn_without_partner,
 )
+from ._outputs import check_outputs
 from .geometry import (
     DIAGNOSTIC_CATEGORIES,
     DIAGNOSTIC_SEVERITIES,
@@ -155,7 +156,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "for its options",
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
-    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: a new private folder in the temporary "
+        "directory)",
+    )
     add_geometry_options(parser)
     parser.add_argument(
         "--view-state",
@@ -250,12 +257,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     builder_cls = builder_class(args.backend)
     if builder_cls is None:
         return 3
-    output = args.out or default_output(
-        f"{args.gdml.stem}.gdml_viewer.html",
-        private=args.serve and not args.validate_only,
+    default_name = f"{args.gdml.stem}.gdml_viewer.html"
+    # --validate-only writes no page, so it needs no folder: the path is unused.
+    output = args.out or (
+        args.gdml.with_name(default_name)
+        if args.validate_only
+        else default_output(default_name)
     )
     output = output.resolve()
-    output.parent.mkdir(parents=True, exist_ok=True)
+
+    def prepare_output() -> None:
+        check_outputs(
+            [
+                ("--out", None if args.validate_only else output),
+                ("--report", args.report),
+            ],
+            [("the input file", args.gdml), ("the --view-state file", args.view_state)],
+            builder.referenced,
+        )
+        output.parent.mkdir(parents=True, exist_ok=True)
 
     builder = builder_cls(
         args.gdml,
@@ -266,6 +286,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         max_vertices=args.max_vertices,
     )
     builder.redact_paths = args.redact_paths
+    builder.on_parsed = prepare_output
     scene = builder.build()
     meta = scene["meta"]
     if args.validate_only:
