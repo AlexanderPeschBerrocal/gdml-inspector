@@ -10,6 +10,11 @@ import pytest
 from .browser_helpers import VIEWPORT, next_frames
 from .lazy_scene import _PIXEL, LAYER, object_center
 
+NOT_LOADED = (
+    "The placement metadata could not be loaded, so not applied: {}. "
+    "Load the view again to retry."
+)
+CHANGED = "Changed again before the placement metadata was there, so not applied: {}."
 OTHER = "Other"  # the one subsystem with two layers
 FRONT, BACK = LAYER["world/front"], LAYER["world/back"]
 _BACKGROUND = """() => {
@@ -452,8 +457,11 @@ def test_the_file_chosen_last_is_loaded_although_it_is_read_first(
     page.set_input_files("#viewFile", tmp_path / "slow.json")
     page.wait_for_function("Boolean(window.__go)")
     page.set_input_files("#viewFile", tmp_path / "fast.json")
-    page.wait_for_function("window.lastViewReport")
+    next_frames(page)
     page.evaluate("window.__go()")
+    page.wait_for_function(
+        "window.lastViewReport && window.lastViewReport.source === 'fast.json'"
+    )
     settle(page)
     assert drawn(page) == shown_by_controls(page) == {"world/front"}
     assert "Applied fast.json" in page.inner_text("#viewMessage")
@@ -489,9 +497,129 @@ def test_a_view_says_when_the_placement_metadata_is_missing(
     page = open_page(watched_page, served, lazy_scene_dir)
     page.route("**/placements.json", lambda route: route.fulfill(status=500, body=""))
     report = page.evaluate("v => loadViewState(v, 'view')", saved)
-    assert "hierarchy" not in report["applied"]
+    assert report["applied"] == [
+        *("display", "camera", "projection", "clipping"),
+        *("appearance", "layers", "filters"),  # these need no metadata here
+    ]
     assert report["unknown"] == []  # nothing is known to be gone
-    assert "placement metadata" in " ".join(report["warnings"])
+    assert report["warnings"] == [NOT_LOADED.format("hierarchy, selection")]
+    # The same view with a filter and changed colours, but nothing in the tree.
+    saved["filters"]["search"] = "ecal"
+    saved["appearance"]["palette"] = "accessible"
+    del saved["hierarchy"]
+    report = page.evaluate("v => loadViewState(v, 'view')", saved)
+    assert not {"filters", "appearance"} & set(report["applied"])
+    assert report["warnings"] == [NOT_LOADED.format("filters, appearance")]
+
+
+@pytest.mark.parametrize("in_flight", [False, True])
+@pytest.mark.parametrize("status", [None, 500])
+def test_a_view_in_original_colours_does_not_wait_for_the_metadata(
+    watched_page, served, lazy_scene_dir, in_flight, status
+):
+    page = open_everything(watched_page, served, lazy_scene_dir)
+    page.evaluate("selectPath('world/hcal_b')")
+    saved = page.evaluate("saveViewState()")
+    page = open_page(watched_page, served, lazy_scene_dir)
+    index = Requests(page, "**/placements.json")
+    page.select_option("#materialPalette", "accessible")
+    index.wait(page, 1)
+    if in_flight:  # the layers are waiting already
+        page.click("#loadAll")
+        page.wait_for_function("appearanceWaiters.length === MANIFEST.chunks.length")
+    page.evaluate("v => { loadViewState(v, 'view'); }", saved)
+    page.wait_for_function("Object.values(states).every(s => s.loaded)")
+    index.finish(status=status)
+    page.wait_for_function("window.lastViewReport")
+    assert page.input_value("#materialPalette") == "backend"
+    assert page.locator(".layer-status.error").count() == 0
+    index.open()
+    assert drawn(page) == shown_by_controls(page) == set(LAYER)
+
+
+def test_a_palette_chosen_while_a_view_waits_stays(
+    watched_page, served, lazy_scene_dir
+):
+    page = open_everything(watched_page, served, lazy_scene_dir)
+    isolate_and_hide(page)
+    saved = page.evaluate("saveViewState()")
+    saved["appearance"]["materials"] = [{"name": "G4_Fe", "color": "#ff0000"}]
+    page = open_page(watched_page, served, lazy_scene_dir)
+    index = Requests(page, "**/placements.json")
+    page.evaluate("v => { loadViewState(v, 'view'); }", saved)
+    index.wait(page, 1)
+    page.select_option("#materialPalette", "accessible")
+    index.open()
+    page.wait_for_function("window.lastViewReport")
+    settle(page)
+    look = page.evaluate("saveViewState().appearance")
+    assert (look["palette"], look["materials"]) == ("accessible", [])
+    # The rest of the view is applied.
+    assert drawn(page) == shown_by_controls(page) == {"world/hcal_b"}
+    report = page.evaluate("window.lastViewReport")
+    assert "appearance" not in report["applied"] and "hierarchy" in report["applied"]
+    assert report["warnings"] == [CHANGED.format("appearance")]
+
+
+def test_a_partial_view_leaves_the_rest_of_a_waiting_one_alone(
+    watched_page, served, lazy_scene_dir
+):
+    page = open_everything(watched_page, served, lazy_scene_dir)
+    isolate_and_hide(page)
+    page.evaluate("selectPath('world/hcal_b')")
+    first = page.evaluate("saveViewState()")
+    first["appearance"]["palette"] = "accessible"
+    keep = ("format", "version", "viewer", "savedFor")
+    camera = {k: first[k] for k in (*keep, "camera")}
+    colours = {k: first[k] for k in keep}
+    colours["appearance"] = {"palette": "backend", "materials": [], "placements": []}
+
+    page = open_page(watched_page, served, lazy_scene_dir)
+    index = Requests(page, "**/placements.json")
+    page.evaluate(
+        "views => { views.forEach((v, i) => loadViewState(v, `view ${i}`)); }",
+        [first, camera, colours],
+    )
+    index.wait(page, 1)
+    index.open()
+    page.wait_for_function(
+        "document.getElementById('viewMessage').innerText.includes('view 0')"
+    )
+    settle(page)
+    assert page.evaluate("selectedPath") == "world/hcal_b"
+    assert page.input_value("#materialPalette") == "backend"
+    message = page.inner_text("#viewMessage").splitlines()
+    assert message[0] == "Applied view 2: appearance."
+    assert message[1] == "Earlier view: Applied view 1: camera."
+    assert message[2].startswith("Earlier view: Applied view 0: display, camera")
+    assert message[2].endswith("layers, filters, hierarchy, selection.")
+    assert message[3] == CHANGED.format("appearance")
+    assert drawn(page) == shown_by_controls(page) == {"world/hcal_b"}
+
+
+def test_every_view_says_what_failed(watched_page, served, lazy_scene_dir):
+    page = open_everything(watched_page, served, lazy_scene_dir)
+    isolate_and_hide(page)
+    first = page.evaluate("saveViewState()")
+    second = {k: v for k, v in first.items() if k != "hierarchy"}
+    second["filters"] = {**first["filters"], "search": "ecal"}
+    page = open_page(watched_page, served, lazy_scene_dir)
+    index = Requests(page, "**/placements.json")
+    page.evaluate(
+        "([a, b]) => { loadViewState(a, 'first'); loadViewState(b, 'second'); }",
+        [first, second],
+    )
+    index.wait(page, 1)
+    index.finish(status=500)
+    page.wait_for_function(
+        "document.getElementById('viewMessage').innerText.includes('Applied first')"
+    )
+    page.wait_for_function("window.lastViewReport")
+    message = page.inner_text("#viewMessage").splitlines()
+    assert message[0].startswith("Applied second:")
+    assert message[1] == NOT_LOADED.format("filters")
+    assert message[2].startswith("Earlier view: Applied first:")
+    assert message[3] == NOT_LOADED.format("hierarchy")
 
 
 def test_a_filter_whose_metadata_failed_applies_once_the_metadata_is_there(
@@ -523,6 +651,12 @@ def test_any_order_of_clicks_and_responses_ends_as_the_controls_say(
     isolate_and_hide(page)
     views.append(page.evaluate("saveViewState()"))
 
+    # Also without some of their sections.
+    sections = ("filters", "hierarchy", "layers", "appearance")
+    for _ in range(4):
+        left_out = rng.sample(sections, rng.randint(1, 3))
+        views.append({k: v for k, v in rng.choice(views).items() if k not in left_out})
+
     page = open_page(watched_page, served, lazy_scene_dir)
     chunks = Requests(page, "**/*.bin")
     index = Requests(page, "**/placements.json")
@@ -546,7 +680,7 @@ def test_any_order_of_clicks_and_responses_ends_as_the_controls_say(
             status = 500 if rng.random() < 0.25 else None
             chunks.finish(rng.randrange(len(chunks.pending)), status)
         elif index.pending:
-            index.finish()
+            index.finish(status=500 if rng.random() < 0.25 else None)
 
     actions = [
         lambda: click_soon(page, "#loadAll"),
@@ -559,6 +693,10 @@ def test_any_order_of_clicks_and_responses_ends_as_the_controls_say(
         ),
         lambda: page.fill("#search", rng.choice(["", "cal", "o"])),
         lambda: click_soon(page, "#loadHierarchy"),
+        lambda: page.select_option(
+            "#materialPalette", rng.choice(["backend", "accessible"])
+        ),
+        load_view,
         load_view,
         toggle_tree_row,
         isolate,
@@ -573,6 +711,8 @@ def test_any_order_of_clicks_and_responses_ends_as_the_controls_say(
     chunks.open()
     index.open()
     settle(page)
+    page.evaluate("ensurePlacements()")  # its last request may have failed
+    page.wait_for_function("placements !== null")
     click_soon(page, "#retryFailed")
     settle(page)
     assert drawn(page) == shown_by_controls(page)

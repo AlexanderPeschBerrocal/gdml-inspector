@@ -345,6 +345,10 @@ const states = Object.fromEntries(MANIFEST.chunks.map(c => [c.key, {
   token:0, promise:null, controller:null, entry:null, retry:false, lastUsed:0,
 }]));
 let selectedObjectId = null, selectedPath = null;
+// Counts the changes of what a saved view may have to set later, so that a view
+// waiting for the placement metadata does not undo a newer change. Hide and
+// isolate need that metadata themselves: only another view can come in between.
+const viewVersions = {filters:0, appearance:0, hierarchy:0, selection:0};
 const selectedLayers = new Set();
 const layerChecks = new Map();
 const layerStatus = new Map();
@@ -559,9 +563,10 @@ async function fetchChunk(chunk, token, forceReload) {
         throw mismatch;
       }
     }
-    if (appearance.active()) {
-      if (!await ensurePlacements()) throw new Error('Appearance needs the placement metadata; retry after it is available.');
+    while (appearance.active() && !placements) {
+      const loaded = await Promise.race([ensurePlacements(), new Promise(resolve => appearanceWaiters.push(resolve))]);
       if (token !== state.token) return;
+      if (loaded === null && appearance.active()) throw new Error('Appearance needs the placement metadata; retry after it is available.');
     }
     const view=new DataView(data);
     const magic=String.fromCharCode(...new Uint8Array(data,0,8));
@@ -1109,7 +1114,7 @@ document.getElementById('hideAll').onclick=()=>setLayers([...selectedLayers],fal
 const appearance = buildAppearancePanel(document.getElementById('appearancePanel'), {
   materials: MANIFEST.materialColors,
   supported: pickingSupported,
-  onChange: () => { presentation.customize(); return applyAppearance(); },
+  onChange: () => { viewVersions.appearance++; presentation.customize(); return applyAppearance(); },
 });
 function uploadAppearance(buffers) {
   if (!placements || !buffers.ids) return;
@@ -1138,9 +1143,10 @@ function uploadAppearance(buffers) {
   gl.bufferData(gl.ARRAY_BUFFER, colors, gl.DYNAMIC_DRAW);
   buffers.translucent = hasTranslucentColors(colors);
 }
+const appearanceWaiters = []; // chunks waiting for metadata, which original colours do not need
 async function applyAppearance() {
   filterPanel.setMaterialColors(name => appearance.css(name));
-  if (!placements && !appearance.active()) return;
+  if (!placements && !appearance.active()) { for (const wake of appearanceWaiters.splice(0)) wake(); return; }
   if (!await ensurePlacements()) return;
   for (const state of Object.values(states)) if (state.loaded) uploadAppearance(state.buffers);
   enforceBudget(); updateStats(); requestRender();
@@ -1153,6 +1159,7 @@ const filterPanel = buildFilterPanel(document.getElementById('filterPanel'), {
   onChange: () => filtersChanged(),
 });
 async function filtersChanged() {
+  viewVersions.filters++;
   if (!pickingSupported) {
     updateStatus('Filters need the placement metadata: this export predates it. Re-export with this version of gdml-inspector.', 'error');
     return;
@@ -1333,11 +1340,13 @@ function refreshInspector() {
   }
 }
 function clearSelection() {
+  viewVersions.selection++;
   selectedObjectId = null; selectedPath = null;
   appearance.select(null); inspector.clear(); requestRender();
   if (hierarchyTree) hierarchyTree.refreshStates();
 }
 async function selectObjectId(id) {
+  viewVersions.selection++;
   selectedObjectId = id; selectedPath = null; requestRender();
   const loaded = await ensurePlacements();
   if (selectedObjectId !== id) return; // a newer click superseded this one
@@ -1603,9 +1612,10 @@ function captureViewSections() {
   };
 }
 // Applies everything at once where possible. What needs the placement metadata
-// follows when that has arrived, unless `current()` says that another view has
-// been loaded since. Only the report waits for the layers.
-async function applyViewSections(state, report, current = () => true) {
+// follows when that has arrived, section by section, unless the user or a newer
+// view has changed that section since. Only the report waits for the layers.
+async function applyViewSections(state, report) {
+  for (const section of ['filters', 'appearance', 'hierarchy']) if (state[section]) viewVersions[section]++;
   const input = document.getElementById.bind(document);
   const fire = (id, type) => input(id).dispatchEvent(new Event(type, {bubbles: true}));
   if (state.display) {
@@ -1647,10 +1657,17 @@ async function applyViewSections(state, report, current = () => true) {
   if (state.clipping) { setClipState(state.clipping); report.applied.push('clipping'); }
   if (state.filters) {
     report.unknown.push(...filterPanel.set(state.filters));
-    if (pickingSupported) report.applied.push('filters');
-    else if (filterIsActive(state.filters)) report.ignored.push('filters');
+    if (!pickingSupported && filterIsActive(state.filters)) report.ignored.push('filters');
   }
-  let layersLoaded = null;
+  const h = state.hierarchy, a = state.appearance;
+  let layersLoaded = null, painted = null;
+  // Before the layers: they would wait for the metadata if an old palette stayed.
+  const appearanceNeedsMetadata = a && (a.palette !== 'backend' || a.materials.length || a.placements.length);
+  if (a && pickingSupported && !appearanceNeedsMetadata) {
+    appearance.set(a, new Set());
+    painted = applyAppearance();
+    report.applied.push('appearance');
+  }
   if (state.layers) {
     const wanted = new Set();
     for (const {subsystem, layer} of state.layers.selected) {
@@ -1667,7 +1684,6 @@ async function applyViewSections(state, report, current = () => true) {
   else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
   requestRender();
 
-  const h = state.hierarchy, a = state.appearance;
   if (!pickingSupported) {
     if (a) report.ignored.push('appearance');
     if (h && (h.hiddenPaths.length || h.isolatedPath !== null || h.expandedPaths.length)) report.ignored.push('hierarchy');
@@ -1675,21 +1691,28 @@ async function applyViewSections(state, report, current = () => true) {
     await layersLoaded;
     return;
   }
-  const appearanceNeedsMetadata = a && (a.palette !== 'backend' || a.materials.length || a.placements.length);
   // A view saved before the tree was opened has nothing for it: a closed tree stays closed.
   const usesTree = h && (h.hiddenPaths.length || h.expandedPaths.length || h.isolatedPath !== null || h.search);
-  const needsMetadata = appearanceNeedsMetadata || usesTree || (h && h.selectedPath !== null)
-    || (state.filters && filterIsActive(state.filters));
-  const loaded = placements || (needsMetadata ? await ensurePlacements() : null);
-  if (!current()) return;
-  if (needsMetadata && !loaded) report.warnings.push('The placement metadata could not be loaded, so filters, appearance, selection and hidden or isolated placements of this view are not shown. Load it again to retry.');
-  let painted = null;
-  if (a && (loaded || !appearanceNeedsMetadata)) {
-    report.unknown.push(...appearance.set(a, new Set(loaded ? loaded.objects.map(o => o.path) : [])));
+  const waiting = []; // the sections that need the metadata
+  if (state.filters && filterIsActive(state.filters)) waiting.push('filters');
+  if (a && appearanceNeedsMetadata) waiting.push('appearance');
+  if (usesTree) waiting.push('hierarchy');
+  if (h && h.selectedPath !== null) waiting.push('selection');
+  const versions = {...viewVersions};
+  const loaded = placements || (waiting.length ? await ensurePlacements() : null);
+  const current = section => versions[section] === viewVersions[section];
+  const replaced = waiting.filter(section => !current(section));
+  if (replaced.length) report.warnings.push(`Changed again before the placement metadata was there, so not applied: ${replaced.join(', ')}.`);
+  const missing = loaded ? [] : waiting.filter(current);
+  if (missing.length) report.warnings.push(`The placement metadata could not be loaded, so not applied: ${missing.join(', ')}. Load the view again to retry.`);
+  const applies = section => current(section) && (loaded || !waiting.includes(section));
+  if (state.filters && applies('filters')) report.applied.push('filters');
+  if (a && appearanceNeedsMetadata && applies('appearance')) {
+    report.unknown.push(...appearance.set(a, new Set(loaded.objects.map(o => o.path))));
     painted = applyAppearance();
     report.applied.push('appearance');
   }
-  if (h && loaded) {
+  if (h && loaded && current('hierarchy')) {
     const tree = usesTree ? ensureTree(loaded) : hierarchyTree;
     const idsByPath = new Map(loaded.objects.map(o => [o.path, o.id]));
     hierarchyHidden.clear();
@@ -1712,12 +1735,11 @@ async function applyViewSections(state, report, current = () => true) {
       tree.render();
     }
   }
-  if (h && (loaded || !usesTree)) report.applied.push('hierarchy');
+  if (h && applies('hierarchy')) report.applied.push('hierarchy');
   if (loaded && (h || state.filters)) recomputeVisibility();
   if (h && loaded) {
-    if (h.search) hierarchyTree.search(h.search);
-    // Not over a volume that was picked while the metadata was on its way.
-    if (h.selectedPath !== null && selectedObjectId === null && selectedPath === null) {
+    if (h.search && current('hierarchy')) hierarchyTree.search(h.search);
+    if (h.selectedPath !== null && current('selection')) {
       if (await selectPath(h.selectedPath)) report.applied.push('selection');
       else report.unknown.push({kind: 'selected placement', value: h.selectedPath});
     }
