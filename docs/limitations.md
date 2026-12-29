@@ -110,9 +110,14 @@ reader and mesher for external files.
 XML entities can also bring in files: after `<!ENTITY materials SYSTEM
 "materials.xml">`, `&materials;` stands for the contents of that file. The same
 rules apply: the file name is relative to the GDML file that declares it, the file
-must be inside the input directory, and it is listed as a dependency. A file that
+must be inside the input directory, and it is listed as a dependency. Because an
+export can show text of these files, only `.xml` and `.gdml` files are read, and no
+hidden files or folders (names starting with a dot) inside the input directory. For a
+symbolic link, this applies to the link and to its target. A file that
 cannot be used gives an `external-file` error and its contents are left out. URLs
-are never opened. Entities declared in an external DTD are not known.
+are never opened. Entities declared in an external DTD are not known. pyg4ometry's
+own reader does not check which files it opens, so it only gets a temporary copy of the
+GDML file without entities, comments and external files.
 
 A quantity becomes a scalar in Geant4's internal units, so lengths are in mm,
 angles in radians and energies in MeV. The same holds for units in expressions.

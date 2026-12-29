@@ -3,19 +3,24 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
+import traceback
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO, cast
 
+from . import xmlfile
 from .geometry import (
     BOOLEAN_SOLIDS,
     GDMLSceneBuilder,
     Triangle,
     Vec3,
     add_tri,
+    shorten,
     tag_name,
 )
 
@@ -309,9 +314,63 @@ def describe_object(label: str, value: object, depth: int = 0) -> list[str]:
     return lines
 
 
+_COPY_PREFIX = "gdml-inspector-"
+
+
+@contextmanager
+def _checked_copy(gdml: Path) -> Iterator[Path]:
+    """A private temporary file for pyg4ometry's reader, written from our own tree.
+
+    That reader opens every file named by something that looks like an entity
+    declaration, also in a comment, and every <file>, all without a check. So it
+    never gets the text of the GDML file: the copy has no DOCTYPE, comments or
+    namespaces, everything else is escaped, and a tree with a <file> is refused.
+    """
+    document = xmlfile.Document(gdml, gdml.resolve().parent)
+    if document.problems:
+        raise ValueError(
+            "; ".join(f"{name}: {why}" for name, why in document.problems.items())
+        )
+    for element in document.root.iter():
+        element.tag = tag_name(element)
+        if element.tag == "file":
+            raise ValueError("external files require the shared GDML reader")
+        for key in [key for key in element.attrib if "}" in key]:
+            del element.attrib[key]
+        # The reader takes the first node in some elements, and lines that start
+        # with "&" for entities, so the copy has no line breaks or indentation.
+        element.text = " ".join((element.text or "").split()) or None
+        element.tail = None
+    # A folder that cannot be removed must not hide the result or the error.
+    with tempfile.TemporaryDirectory(
+        prefix=_COPY_PREFIX, ignore_cleanup_errors=True
+    ) as folder:
+        copy = Path(folder) / gdml.name  # the reader's errors can name it
+        # ASCII, because the reader uses the encoding of the locale.
+        copy.write_bytes(ET.tostring(document.root, encoding="us-ascii"))
+        try:
+            yield copy
+        except Exception as exc:
+            # The reader leaves the copy open if it fails. This closes it: Windows
+            # and network file systems cannot remove the folder of an open file.
+            traceback.clear_frames(exc.__traceback__)
+            raise
+
+
+def _read_registry(gdml: Path) -> object:
+    from pyg4ometry import gdml as pyg4_gdml
+
+    with _checked_copy(gdml) as copy:
+        try:
+            reader = pyg4_gdml.Reader(str(copy), reduceNISTMaterialsToPredefined=True)
+        except TypeError:
+            reader = pyg4_gdml.Reader(str(copy))
+        return cast(object, reader.getRegistry())
+
+
 def debug_pyg4ometry_mesh(gdml_path: Path, solid_name: str | None = None) -> int:
     try:
-        from pyg4ometry import gdml as pyg4_gdml
+        import pyg4ometry.gdml  # noqa: F401
     except ModuleNotFoundError:
         print(
             "pyg4ometry is not installed in this Python environment.", file=sys.stderr
@@ -319,10 +378,10 @@ def debug_pyg4ometry_mesh(gdml_path: Path, solid_name: str | None = None) -> int
         return 3
 
     try:
-        reader = pyg4_gdml.Reader(str(gdml_path), reduceNISTMaterialsToPredefined=True)
-    except TypeError:
-        reader = pyg4_gdml.Reader(str(gdml_path))
-    registry = reader.getRegistry()
+        registry = _read_registry(gdml_path)
+    except (ValueError, ET.ParseError) as exc:
+        print(f"pyg4ometry could not read {gdml_path}: {exc}", file=sys.stderr)
+        return 4
     solids = getattr(registry, "solidDict", {})
     if not solids:
         print("No pyg4ometry solids found in registry.", file=sys.stderr)
@@ -444,6 +503,23 @@ def _mesh_resolution(segments: int) -> Iterator[None]:
             setattr(solid, key, default)
 
 
+def without_reason(message: str, name: str) -> str:
+    """A fallback diagnostic for this file or solid without the error's text."""
+    for start, end in (
+        (f"pyg4ometry could not read {name}", "; using the Python solid mesher"),
+        (f"pyg4ometry mesh failed for {name}", "; using the Python mesher"),
+    ):
+        if message.startswith(start) and end in message:
+            return start + message[message.rindex(end) :]
+    return message
+
+
+# The folders of an absolute path.
+_FOLDERS = re.compile(
+    r"""(?<![\w.)\]/\\])(?:[A-Za-z]:)?(?:[\\/]+[^\\/\s'"<>|:]+)+[\\/]+"""
+)
+
+
 class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
     """Scene builder that asks pyg4ometry to tessellate each GDML solid.
 
@@ -455,7 +531,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
         self.backend_name = "pyg4ometry"
         super().parse()
         try:
-            from pyg4ometry import gdml as pyg4_gdml
+            import pyg4ometry.gdml  # noqa: F401
         except ModuleNotFoundError as exc:
             raise RuntimeError(
                 "pyg4ometry is not installed. Install it in this environment or use --backend python."
@@ -467,13 +543,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 # bypassing our path, scope and cycle checks.
                 raise ValueError("external files require the shared GDML reader")
             with _mesh_resolution(self.segments):
-                try:
-                    reader = pyg4_gdml.Reader(
-                        str(self.gdml), reduceNISTMaterialsToPredefined=True
-                    )
-                except TypeError:
-                    reader = pyg4_gdml.Reader(str(self.gdml))
-            registry = reader.getRegistry()
+                registry = _read_registry(self.gdml)
             solid_dict = getattr(registry, "solidDict", None)
             if solid_dict is None:
                 raise RuntimeError(
@@ -499,7 +569,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 "backend",
                 "GDML",
                 f"pyg4ometry could not read {self.gdml.name} "
-                f"({type(exc).__name__}: {exc}); using the Python solid mesher "
+                f"({type(exc).__name__}: {self._reason(exc)}); using the Python solid mesher "
                 f"for every solid.{hint}",
                 identifier=self.gdml.name,
                 backend="pyg4ometry",
@@ -524,6 +594,19 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 if tag in {"first", "second"}:
                     pending.append(part.get("ref", ""))
         return False
+
+    def _reason(self, exc: Exception) -> str:
+        """The error's text without local folders, which exports must not hold."""
+        if isinstance(exc, OSError) and exc.strerror:
+            return exc.strerror
+        text = str(exc)
+        temporary = re.escape(os.path.join(tempfile.gettempdir(), _COPY_PREFIX))
+        text = re.sub(rf"{temporary}\w+[\\/]", "", text)
+        # First the known folders, whose names may contain spaces.
+        for folder in (self.gdml.parent, self.gdml.resolve().parent):
+            if folder.name:
+                text = text.replace(f"{folder}{os.sep}", "")
+        return shorten(_FOLDERS.sub("", text), 240)
 
     def _diagnose_fallback(self, ref: str, message: str) -> None:
         self.scene.diagnose(
@@ -560,7 +643,7 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             try:
                 tris = extract_triangles_from_pyg4ometry_mesh(solid.mesh())
             except Exception as exc:
-                reason = f"pyg4ometry mesh failed for {ref}: {exc}"
+                reason = f"pyg4ometry mesh failed for {ref}: {self._reason(exc)}"
             else:
                 if not tris:
                     reason = f"pyg4ometry returned no extractable triangles for {ref}"

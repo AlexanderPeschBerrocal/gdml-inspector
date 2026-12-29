@@ -1077,6 +1077,7 @@ attachNavigation(canvas,{
   orbit:(dx,dy)=>{ yaw+=dx*.006; pitch=Math.max(-1.45,Math.min(1.45,pitch+dy*.006)); cameraUp=[0,1,0]; requestRender(); },
   pan:(dx,dy)=>{ panX-=dx*dist/900; panY+=dy*dist/900; requestRender(); },
   zoom:factor=>{ dist=Math.max(radius*0.01,Math.min(radius*50,dist*factor)); requestRender(); },
+  click:pickAtClick,
 });
 buildPanelToggle(requestRender);
 window.addEventListener('resize',requestRender);
@@ -1546,11 +1547,7 @@ function pickAt(devX, devY) {
     },
   });
 }
-let pressedAt = null;
-canvas.addEventListener('mousedown', e => { pressedAt = [e.clientX, e.clientY]; });
-canvas.addEventListener('click', e => {
-  // A drag (rotate/pan) ends in a click too; only a stationary click picks.
-  if (pressedAt && Math.hypot(e.clientX - pressedAt[0], e.clientY - pressedAt[1]) > 4) return;
+function pickAtClick(e) {
   if (!pickingSupported) { updateStatus('Picking is unavailable: this export predates per-object ids. Re-export with this version of gdml-inspector.', 'error'); return; }
   const rect = canvas.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
@@ -1558,7 +1555,7 @@ canvas.addEventListener('click', e => {
   const devY = canvas.height - 1 - Math.floor((e.clientY - rect.top) * dpr);
   const id = pickAt(devX, devY);
   if (id < 0) clearSelection(); else selectObjectId(id);
-});
+}
 
 // Shared clipping state (see assets/clipping.js).
 let clipData=null;

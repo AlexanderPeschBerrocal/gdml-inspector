@@ -89,7 +89,7 @@ class _Expander:
                 "error",
                 "unsupported",
                 "loop",
-                f"GDML <loop for={loop.get('for', '')!r}> in {owner!r} not "
+                f"GDML <loop for={g.quoted(loop.get('for', ''))}> in {owner!r} not "
                 f"expanded, its contents are missing: {exc}",
                 identifier=owner,
             )
@@ -101,7 +101,7 @@ class _Expander:
         builder = self.builder
         variable = loop.get("for", "")
         if variable not in builder.variables:
-            raise ValueError(f"{variable!r} is not a <variable>")
+            raise ValueError(f"{g.quoted(variable)} is not a <variable>")
         first = self._integer(loop.get("from") or "0")
         last = self._integer(loop.get("to") or "0")
         step = self._integer(loop.get("step") or "0")
@@ -141,7 +141,7 @@ class _Expander:
             text, self.builder.constants, self.builder.matrices
         )
         if value is None or not value.is_integer():
-            raise ValueError(f"{text!r} is not an integer")
+            raise ValueError(f"{g.quoted(text)} is not an integer")
         return int(value)
 
     def _solve_names(self, el: ET.Element) -> None:
