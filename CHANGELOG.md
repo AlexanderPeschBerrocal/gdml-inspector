@@ -218,6 +218,19 @@ process.
 - Rotating or panning no longer changes the selection in the standalone viewer and
   in comparisons. In the lazy viewer this still happened when a drag ended where it
   began (#199).
+- The lazy viewer draws what its controls show, in whatever order the data arrives
+  (#202):
+  - **Hide all**, or unticking a layer, while a subsystem loads keeps those layers
+    off. They were loaded and drawn with their boxes unticked;
+  - unticking a layer that failed to load also removes it from **Retry failed
+    chunks**;
+  - loading a view resets hide and isolate, as in the standalone viewer, also if the
+    view was saved before the hierarchy was opened;
+  - **Focus**, **Fit all** and **Load view** end on the last one clicked, also if the
+    data for an earlier one arrives later;
+  - a memory budget no longer unloads a part of a layer that is just being shown.
+- The layers of a subsystem or a saved view load in parallel, as with **Load all**
+  (#202).
 
 ## [2026.12.0] - 2026-12-23
 

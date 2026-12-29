@@ -148,7 +148,8 @@ function formatViewReport(report) {
 }
 
 // Builds Save/Load controls. `capture()` returns the viewer's sections;
-// `apply(state, report)` applies a validated state (may be async), pushing
+// `apply(state, report, current)` applies a validated state (may be async; it
+// stops when `current()` turns false: another view has been loaded), pushing
 // section names to report.applied, section names it cannot honour to
 // report.ignored and {kind, value} to report.unknown. Installs
 // window.saveViewState()/loadViewState(raw, label) and window.lastViewReport.
@@ -164,7 +165,10 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
 
   function snapshot() { return viewStateEnvelope(viewer, capture(), saved); }
 
+  // Reading a file and applying a view take time: the last one asked for wins.
+  let requests = 0, applies = 0;
   async function load(raw, label) {
+    const request = ++requests;
     const report = {source: label, applied: [], ignored: [], unknown: [], warnings: [], errors: []};
     const checked = validateViewState(raw, bbox);
     report.warnings.push(...checked.warnings);
@@ -176,8 +180,10 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
       if (state.savedFor.inputSha256 && saved.inputSha256 && state.savedFor.inputSha256 !== saved.inputSha256) {
         report.warnings.push(`This view was saved for different geometry (input sha256 ${state.savedFor.inputSha256.slice(0, 12)}..., this file is ${saved.inputSha256.slice(0, 12)}...): some entries may be stale.`);
       }
-      await apply(state, report);
+      const ticket = ++applies;
+      await apply(state, report, () => ticket === applies);
     }
+    if (request !== requests) return report;
     window.lastViewReport = report;
     message.textContent = formatViewReport(report);
     message.style.whiteSpace = 'pre-wrap';
@@ -201,10 +207,14 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
     const file = fileInput.files[0];
     fileInput.value = '';
     if (!file) return;
+    const request = ++requests;
     let raw;
     try {
-      raw = JSON.parse(await file.text());
+      const text = await file.text();
+      if (request !== requests) return;
+      raw = JSON.parse(text);
     } catch (error) {
+      if (request !== requests) return;
       const report = {source: file.name, applied: [], ignored: [], unknown: [], warnings: [], errors: [`Not valid JSON: ${error.message}`]};
       window.lastViewReport = report;
       message.textContent = formatViewReport(report);

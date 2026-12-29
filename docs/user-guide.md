@@ -333,7 +333,8 @@ export with a warning. The names in the view stay, also with `--redact-paths`.
 
 Unknown placements/materials/layers are skipped and reported. A different input
 digest produces a stale-view warning. Invalid or newer-version files are rejected
-before applying any settings; unknown keys are ignored with a warning. Views can
+before applying any settings; unknown keys are ignored with a warning. A view
+replaces the current hide, isolate and filter settings, also when it has none. Views can
 cross between viewer modes, with unsupported sections reported as ignored.
 
 For portable lazy output:

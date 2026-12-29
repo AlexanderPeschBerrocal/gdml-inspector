@@ -378,50 +378,40 @@ function buildTree() {
       label.append(check,text,count,status); layerBox.append(label);
       check.addEventListener('change', () => setLayer(key, check.checked));
     }
-    let changeSequence=0;
-    subCheck.addEventListener('change', async () => {
-      const checks=[...layerBox.querySelectorAll('input[data-layer-key]')];
-      const enabled=subCheck.checked;
-      const sequence=++changeSequence;
-      for (const check of checks) check.checked=enabled;
-      for (const check of checks) {
-        if (sequence!==changeSequence) return;
-        await setLayer(check.dataset.layerKey,enabled);
-      }
-      if (sequence===changeSequence) syncSubsystemChecks();
-    });
+    subCheck.addEventListener('change', () => setLayers(Object.keys(layers).map(layer => `${subsystem}\x1f${layer}`), subCheck.checked));
     box.append(layerBox); root.append(box);
   }
 }
 
+// The selection, the checkbox and `visible` of every loaded chunk change here,
+// before anything is awaited, and a chunk that arrives later takes `visible`
+// from the selection at that time. So nothing is left to decide when a request
+// ends, and the responses may arrive in any order.
 async function setLayer(baseKey, enabled) {
   if (enabled) selectedLayers.add(baseKey); else selectedLayers.delete(baseKey);
-  const chunks=MANIFEST.chunks.filter(c => c.baseKey===baseKey);
-  const loads=enabled && chunks.some(c => !states[c.key].loaded);
-  if (enabled) {
-    await Promise.all(chunks.map(loadChunk));
-    // Decide from the state *now*: the layer may have been switched off (or
-    // on again) while the chunks were queued or downloading.
-    const stillEnabled=selectedLayers.has(baseKey);
-    for (const chunk of chunks) {
-      const state=states[chunk.key];
-      if (!state.loaded) continue;
-      state.visible=stillEnabled;
-      if (stillEnabled) state.lastUsed=++useClock;
-    }
-  } else {
-    for (const chunk of chunks) {
-      const state=states[chunk.key];
-      state.visible=false;
-      // Stop a queued or in-flight request: nothing it returns may be kept.
-      cancelChunk(chunk);
-      if (document.getElementById('releaseHidden').checked) unloadChunk(chunk);
-    }
+  layerChecks.get(baseKey).checked=enabled;
+  syncSubsystemChecks();
+  const chunks=layerChunks(baseKey);
+  for (const chunk of chunks) {
+    const state=states[chunk.key];
+    state.visible=enabled && state.loaded;
+    if (enabled) { if (state.loaded) state.lastUsed=++useClock; continue; }
+    // Stop a queued or in-flight request: nothing it returns may be kept.
+    cancelChunk(chunk);
+    // Nothing to retry for a layer that is off. Ticked again, it is fetched anew.
+    if (state.error) { state.error=''; state.retry=true; }
+    if (document.getElementById('releaseHidden').checked) unloadChunk(chunk);
   }
+  const missing=enabled ? chunks.filter(c => !states[c.key].loaded) : [];
+  if (missing.length) {
+    if (missing.length<chunks.length) requestRender();
+    await Promise.all(missing.map(loadChunk));
+  } else updateLayerStatus(baseKey);
   enforceBudget();
-  syncSubsystemChecks(); updateStats();
-  if (loads) requestLoadRender(); else requestRender();
+  updateStats();
+  if (missing.length) requestLoadRender(); else requestRender();
 }
+function setLayers(baseKeys, enabled) { return Promise.all(baseKeys.map(key => setLayer(key, enabled))); }
 
 // --- Request scheduling ---
 // At most maxFetches chunk requests are in flight; the rest wait in a FIFO
@@ -1082,6 +1072,7 @@ attachNavigation(canvas,{
 buildPanelToggle(requestRender);
 window.addEventListener('resize',requestRender);
 function setCamera(newYaw,newPitch,up) {
+  cameraRequest++;
   yaw=newYaw; pitch=newPitch; cameraUp=up; dist=radius*1.35; panX=panY=0; viewCenter=center.slice(); requestRender();
 }
 document.getElementById('fitAll').onclick=fitAll;
@@ -1109,8 +1100,8 @@ if (!derivativesExt) {
   }
 }
 document.getElementById('opacity').addEventListener('input',requestRender);
-document.getElementById('loadAll').onclick=async()=>{ for(const check of document.querySelectorAll('input[data-layer-key]'))check.checked=true; await Promise.all(Object.keys(grouped).flatMap(s=>Object.keys(grouped[s]).map(l=>setLayer(`${s}\x1f${l}`,true)))); };
-document.getElementById('hideAll').onclick=async()=>{ for(const check of document.querySelectorAll('input[data-layer-key]'))check.checked=false; for(const key of [...selectedLayers])await setLayer(key,false); };
+document.getElementById('loadAll').onclick=()=>setLayers([...layerChecks.keys()],true);
+document.getElementById('hideAll').onclick=()=>setLayers([...selectedLayers],false);
 
 // The shared filter panel (see assets/filters.js). Filters are evaluated from
 // placements.json, never from chunks, so they work for layers that are not
@@ -1266,6 +1257,7 @@ function ensurePlacements() {
         // Detail shards already fetched (true) or in flight (promise), by chunk index.
         shards: new Map(), containers: null,
       };
+      recomputeVisibility(); // a filter may have been set before the metadata was there
       return placements;
     })().catch(error => {
       placementsPromise = null;
@@ -1472,8 +1464,12 @@ async function focusOnPath(path) {
   focusInFlight++;
   try { await focusOnPathNow(path); } finally { focusInFlight--; }
 }
+// Focus and Fit all can wait for metadata. The camera buttons and saved
+// views take a new number too, and a request that is no longer the last one leaves the camera alone.
+let cameraRequest = 0;
 async function focusOnPathNow(path) {
   if (!placements) return;
+  const request = ++cameraRequest;
   const tree = ensureTree(placements);
   // The camera target needs the bounding boxes of the subtree's objects (or of
   // the nearest ancestor that has any), which live in their chunks' shards.
@@ -1484,6 +1480,7 @@ async function focusOnPathNow(path) {
     probe = node.parentPath; ids = tree.subtreeObjectIds(probe);
   }
   if (!await ensureDetails(ids.map(id => placements.objects[id].chunkIndex))) return;
+  if (request !== cameraRequest) return;
   const box = focusBounds(tree, id => placements.objects[id], path);
   frameBox(box);
 }
@@ -1504,6 +1501,7 @@ function frameBox(box) {
 let fitInFlight = 0;
 async function fitAll() {
   fitInFlight++;
+  const request = ++cameraRequest;
   try {
     const shown = MANIFEST.chunks.filter(c => states[c.key].loaded && states[c.key].visible);
     let box = null;
@@ -1517,7 +1515,7 @@ async function fitAll() {
     } else if (shown.length) {
       box = unionBounds(shown.map(c => ({bbox: c.bbox})));
     }
-    frameBox(box);
+    if (request === cameraRequest) frameBox(box);
   } finally { fitInFlight--; }
 }
 function fitSelection() { if (selectedPath !== null) focusOnPath(selectedPath); }
@@ -1604,7 +1602,10 @@ function captureViewSections() {
     },
   };
 }
-async function applyViewSections(state, report) {
+// Applies everything at once where possible. What needs the placement metadata
+// follows when that has arrived, unless `current()` says that another view has
+// been loaded since. Only the report waits for the layers.
+async function applyViewSections(state, report, current = () => true) {
   const input = document.getElementById.bind(document);
   const fire = (id, type) => input(id).dispatchEvent(new Event(type, {bubbles: true}));
   if (state.display) {
@@ -1630,19 +1631,9 @@ async function applyViewSections(state, report) {
     if (d.background !== undefined) { presentation.set(d.background); presentationChanged(); }
     report.applied.push('display');
   }
-  if (state.appearance) {
-    if (!pickingSupported) report.ignored.push('appearance');
-    else {
-      const needsMetadata = state.appearance.palette !== 'backend' || state.appearance.materials.length || state.appearance.placements.length;
-      const loaded = placements || (needsMetadata ? await ensurePlacements() : {objects: []});
-      if (loaded) {
-        report.unknown.push(...appearance.set(state.appearance, new Set(loaded.objects.map(o => o.path))));
-        await applyAppearance(); report.applied.push('appearance');
-      } else report.ignored.push('appearance');
-    }
-  }
   if (state.camera) {
     const c = state.camera;
+    cameraRequest++;
     yaw = c.yaw; pitch = c.pitch; dist = c.dist; panX = c.pan[0]; panY = c.pan[1];
     cameraUp = c.up.slice();
     viewCenter = c.viewCenter ? c.viewCenter.slice() : center.slice();
@@ -1656,46 +1647,61 @@ async function applyViewSections(state, report) {
   if (state.clipping) { setClipState(state.clipping); report.applied.push('clipping'); }
   if (state.filters) {
     report.unknown.push(...filterPanel.set(state.filters));
-    if (!pickingSupported) {
-      if (filterIsActive(state.filters)) report.ignored.push('filters');
-    } else {
-      report.applied.push('filters');
-      if (filterIsActive(state.filters) || placements) {
-        if (await ensurePlacements()) recomputeVisibility();
-      }
-    }
+    if (pickingSupported) report.applied.push('filters');
+    else if (filterIsActive(state.filters)) report.ignored.push('filters');
   }
+  let layersLoaded = null;
   if (state.layers) {
-    for (const check of layerChecks.values()) check.checked = false;
-    for (const key of [...selectedLayers]) await setLayer(key, false);
+    const wanted = new Set();
     for (const {subsystem, layer} of state.layers.selected) {
       const key = `${subsystem}\x1f${layer}`;
-      if (!layerChecks.has(key)) { report.unknown.push({kind: 'layer', value: `${subsystem} / ${layer}`}); continue; }
-      layerChecks.get(key).checked = true;
-      await setLayer(key, true);
+      if (layerChecks.has(key)) wanted.add(key);
+      else report.unknown.push({kind: 'layer', value: `${subsystem} / ${layer}`});
     }
+    setLayers([...selectedLayers].filter(key => !wanted.has(key)), false);
+    layersLoaded = setLayers([...wanted], true);
     report.applied.push('layers');
   }
-  if (state.hierarchy && !pickingSupported) {
-    const h = state.hierarchy;
-    if (h.hiddenPaths.length || h.isolatedPath !== null || h.expandedPaths.length) report.ignored.push('hierarchy');
-  } else if (state.hierarchy && (state.hierarchy.hiddenPaths.length || state.hierarchy.expandedPaths.length
-      || state.hierarchy.isolatedPath !== null || state.hierarchy.search)) {
-    // Nothing to apply (a view saved before the tree was opened) leaves the tree closed.
-    const h = state.hierarchy;
-    const loaded = await ensurePlacements();
-    if (loaded) {
-      const tree = ensureTree(loaded);
-      const idsByPath = new Map(loaded.objects.map(o => [o.path, o.id]));
-      hierarchyHidden.clear();
-      for (const path of h.hiddenPaths) {
-        if (idsByPath.has(path)) hierarchyHidden.add(idsByPath.get(path));
-        else report.unknown.push({kind: 'hidden placement', value: path});
-      }
-      if (h.isolatedPath !== null && !loaded.nodeByPath[h.isolatedPath]) {
-        report.unknown.push({kind: 'isolated placement', value: h.isolatedPath});
-        isolatedPath = null;
-      } else isolatedPath = h.isolatedPath;
+  if (state.hierarchy) clearSelection();
+  if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
+  else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
+  requestRender();
+
+  const h = state.hierarchy, a = state.appearance;
+  if (!pickingSupported) {
+    if (a) report.ignored.push('appearance');
+    if (h && (h.hiddenPaths.length || h.isolatedPath !== null || h.expandedPaths.length)) report.ignored.push('hierarchy');
+    if (h && h.selectedPath !== null) report.ignored.push('selection');
+    await layersLoaded;
+    return;
+  }
+  const appearanceNeedsMetadata = a && (a.palette !== 'backend' || a.materials.length || a.placements.length);
+  // A view saved before the tree was opened has nothing for it: a closed tree stays closed.
+  const usesTree = h && (h.hiddenPaths.length || h.expandedPaths.length || h.isolatedPath !== null || h.search);
+  const needsMetadata = appearanceNeedsMetadata || usesTree || (h && h.selectedPath !== null)
+    || (state.filters && filterIsActive(state.filters));
+  const loaded = placements || (needsMetadata ? await ensurePlacements() : null);
+  if (!current()) return;
+  if (needsMetadata && !loaded) report.warnings.push('The placement metadata could not be loaded, so filters, appearance, selection and hidden or isolated placements of this view are not shown. Load it again to retry.');
+  let painted = null;
+  if (a && (loaded || !appearanceNeedsMetadata)) {
+    report.unknown.push(...appearance.set(a, new Set(loaded ? loaded.objects.map(o => o.path) : [])));
+    painted = applyAppearance();
+    report.applied.push('appearance');
+  }
+  if (h && loaded) {
+    const tree = usesTree ? ensureTree(loaded) : hierarchyTree;
+    const idsByPath = new Map(loaded.objects.map(o => [o.path, o.id]));
+    hierarchyHidden.clear();
+    for (const path of h.hiddenPaths) {
+      if (idsByPath.has(path)) hierarchyHidden.add(idsByPath.get(path));
+      else report.unknown.push({kind: 'hidden placement', value: path});
+    }
+    if (h.isolatedPath !== null && !loaded.nodeByPath[h.isolatedPath]) {
+      report.unknown.push({kind: 'isolated placement', value: h.isolatedPath});
+      isolatedPath = null;
+    } else isolatedPath = h.isolatedPath;
+    if (tree) {
       tree.expandedPaths.clear();
       tree.expandedPaths.add(loaded.nodes[0].path); // the world stays open
       for (const path of h.expandedPaths) {
@@ -1704,21 +1710,20 @@ async function applyViewSections(state, report) {
       }
       document.getElementById('hierarchySearch').value = h.search;
       tree.render();
-      recomputeVisibility();
-      if (h.search) tree.search(h.search);
-      report.applied.push('hierarchy');
     }
   }
-  if (state.hierarchy) {
-    const path = state.hierarchy.selectedPath;
-    if (path === null) clearSelection();
-    else if (!pickingSupported) report.ignored.push('selection');
-    else if (await selectPath(path)) report.applied.push('selection');
-    else { clearSelection(); report.unknown.push({kind: 'selected placement', value: path}); }
+  if (h && (loaded || !usesTree)) report.applied.push('hierarchy');
+  if (loaded && (h || state.filters)) recomputeVisibility();
+  if (h && loaded) {
+    if (h.search) hierarchyTree.search(h.search);
+    // Not over a volume that was picked while the metadata was on its way.
+    if (h.selectedPath !== null && selectedObjectId === null && selectedPath === null) {
+      if (await selectPath(h.selectedPath)) report.applied.push('selection');
+      else report.unknown.push({kind: 'selected placement', value: h.selectedPath});
+    }
   }
   requestRender();
-  if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
-  else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
+  await Promise.all([painted, layersLoaded]);
 }
 // --- Screenshot export (see assets/screenshot.js) ---
 // A screenshot shows what is loaded and visible; the caption says how much that is.
