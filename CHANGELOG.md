@@ -245,6 +245,24 @@ process.
 - Panning moves the picture with the pointer in every view direction and window size.
   Before, it was reversed in some axis views, and vertical drags did nothing or moved
   the picture sideways in the XZ and YZ views (#201).
+- The lazy viewer draws what its controls show, in whatever order the data arrives
+  (#202):
+  - **Hide all**, or unticking a layer, while a subsystem loads keeps those layers
+    off. They were loaded and drawn with their boxes unticked;
+  - unticking a layer that failed to load also removes it from **Retry failed
+    chunks**;
+  - loading a view resets hide and isolate, as in the standalone viewer, also if the
+    view was saved before the hierarchy was opened;
+  - **Focus**, **Fit all** and **Load view** end on the last one clicked, also if the
+    data for an earlier one arrives later, and do not undo moving the view by hand
+    in the meantime. A view without some sections, such as one with only a camera,
+    leaves those of the view before it alone;
+  - if the placement metadata cannot be loaded, **Load view** names the parts of the
+    view that were not applied. Filters and colours chosen before are drawn as soon
+    as the metadata is there;
+  - a memory budget no longer unloads a part of a layer that is just being shown.
+- The layers of a subsystem or a saved view load in parallel, as with **Load all**
+  (#202).
 
 ## [2026.12.0] - 2026-12-23
 

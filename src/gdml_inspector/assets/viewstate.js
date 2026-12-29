@@ -164,7 +164,19 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
 
   function snapshot() { return viewStateEnvelope(viewer, capture(), saved); }
 
+  // A view can wait for data while a newer one is loaded. The newest report comes
+  // first, then those of earlier views that were not ready when it was requested.
+  let requests = 0, newest = null, earlier = [];
+  function newRequest() { newest = null; earlier = []; return ++requests; }
+  function show(request, report) {
+    if (request === requests) { window.lastViewReport = report; newest = formatViewReport(report); }
+    else earlier.push(`Earlier view: ${formatViewReport(report)}`);
+    if (newest === null) return;
+    message.textContent = [newest, ...earlier].join('\n');
+    message.style.whiteSpace = 'pre-wrap';
+  }
   async function load(raw, label) {
+    const request = newRequest();
     const report = {source: label, applied: [], ignored: [], unknown: [], warnings: [], errors: []};
     const checked = validateViewState(raw, bbox);
     report.warnings.push(...checked.warnings);
@@ -178,9 +190,7 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
       }
       await apply(state, report);
     }
-    window.lastViewReport = report;
-    message.textContent = formatViewReport(report);
-    message.style.whiteSpace = 'pre-wrap';
+    show(request, report);
     return report;
   }
 
@@ -197,21 +207,23 @@ function buildViewStatePanel(root, {viewer, saved, bbox, capture, apply}) {
   });
   const fileInput = document.getElementById('viewFile');
   document.getElementById('viewLoad').addEventListener('click', () => fileInput.click());
-  fileInput.addEventListener('change', async () => {
+  let filesRead = Promise.resolve(); // views are applied in the order they were chosen
+  fileInput.addEventListener('change', () => {
     const file = fileInput.files[0];
     fileInput.value = '';
-    if (!file) return;
+    if (file) filesRead = filesRead.then(() => loadFile(file));
+  });
+  async function loadFile(file) {
     let raw;
     try {
       raw = JSON.parse(await file.text());
     } catch (error) {
       const report = {source: file.name, applied: [], ignored: [], unknown: [], warnings: [], errors: [`Not valid JSON: ${error.message}`]};
-      window.lastViewReport = report;
-      message.textContent = formatViewReport(report);
+      show(newRequest(), report);
       return;
     }
-    await load(raw, file.name);
-  });
+    load(raw, file.name);
+  }
 
   window.saveViewState = snapshot;
   window.loadViewState = load;

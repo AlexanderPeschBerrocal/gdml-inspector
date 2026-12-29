@@ -132,7 +132,12 @@ each template supplies capture/apply adapters.
 Lazy filters and the hierarchy use the compact placement index without downloading
 meshes. Inspector transforms/bounds and focus operations fetch detail shards as
 needed. Chunk requests are queued, cancelled or discarded when stale, and failed
-layers can be retried independently. Baked and instanced geometry share identities
+layers can be retried independently. A click updates the selection, the checkboxes
+and the visibility of loaded chunks before any request is awaited. A chunk that
+arrives later takes its visibility from the current state, so the order of the
+responses does not matter. Focus, **Fit all** and saved views have to wait for
+metadata; they check afterwards that nothing newer has replaced them, saved views
+for each section on its own. Baked and instanced geometry share identities
 and control semantics, with a CPU expansion fallback for missing instancing support.
 
 ## Rendering and asset boundaries
