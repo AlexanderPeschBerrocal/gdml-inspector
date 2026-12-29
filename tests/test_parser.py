@@ -65,6 +65,39 @@ def test_missing_required_sections_raise_an_actionable_error(tmp_path, section):
         scene_builder(path).build()
 
 
+@pytest.mark.parametrize(
+    "first, second, selected, world",
+    [
+        ("Test", "Default", "Default", "W"),
+        ("Default", "Test", "Default", "W2"),
+        ("Test", "Other", "Test", "W2"),
+    ],
+)
+def test_multiple_setups_prefer_default_and_report_the_choice(
+    tmp_path, first, second, selected, world
+):
+    path = tmp_path / "setups.gdml"
+    path.write_text(
+        f"""<gdml xmlns="urn:gdml:fixture">
+<solids><box name="box" x="2" y="4" z="6"/></solids>
+<structure>
+  <volume name="W"><materialref ref="G4_Si"/><solidref ref="box"/></volume>
+  <volume name="W2"><materialref ref="G4_Si"/><solidref ref="box"/></volume>
+</structure>
+<setup name="{first}" version="1.0"><world ref="W2"/></setup>
+<setup name="{second}" version="1.0"><world ref="W"/></setup>
+</gdml>""",
+        encoding="utf-8",
+    )
+    scene = scene_builder(path).build()
+    assert [obj["volume"] for obj in scene["objects"]] == [world]
+    (warning,) = scene["meta"]["diagnostics"]
+    assert warning["code"] == "multiple-setups"
+    assert warning["severity"] == "warning"
+    assert path.name in warning["message"]
+    assert repr(selected) in warning["message"]
+
+
 def test_missing_world_reference_is_reported(single_volume):
     with pytest.raises(ValueError, match="absent"):
         scene_builder(single_volume(world="absent")).build()

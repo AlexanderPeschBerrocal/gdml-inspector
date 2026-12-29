@@ -1860,8 +1860,23 @@ class GDMLSceneBuilder:
                 element=el,
                 seq=seq,
             )
-        setup = child(self.root, "setup")
-        world = child(setup, "world") if setup is not None else None
+        setups = children(self.root, "setup")
+        world = None
+        if setups:
+            # Geant4 looks up Default by name. Keep the first as a fallback.
+            setup = next((s for s in setups if s.get("name") == "Default"), setups[0])
+            if len(setups) > 1:
+                name = setup.get("name") or "(unnamed)"
+                self.scene.diagnose(
+                    "multiple-setups",
+                    "warning",
+                    "reference",
+                    "setup",
+                    f"{self.gdml.name} has {len(setups)} <setup> elements; "
+                    f"using {name!r} for the world volume.",
+                    identifier=self.gdml.name,
+                )
+            world = child(setup, "world")
         self.has_setup = world is not None
         self.world = (
             world.attrib.get("ref", "")
