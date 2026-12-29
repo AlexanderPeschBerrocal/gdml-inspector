@@ -381,10 +381,12 @@ prints and writes a summary of additions and removals and of changes to:
 
 Named definitions are inlined and compared by content: renaming a solid, material,
 matrix or position, reordering definitions, composition or auxiliary entries, or
-writing lengths in other units does not create a difference. The text of auxiliary
-entries is compared exactly, so `1` and `1.0` differ. Matching ignores regenerated Geant4
-address suffixes. Repeated same-named placements pair when their volume, content
-and transform are identical on both sides, and otherwise when exactly one
+writing lengths and angles in other units does not create a difference. The vertices
+of a `tet` or `tessellated` solid are compared where Geant4 places them, so the
+`lunit` and `type="RELATIVE"` of a facet are part of its vertices. The text of
+auxiliary entries is compared exactly, so `1` and `1.0` differ. Matching ignores
+regenerated Geant4 address suffixes. Repeated same-named placements pair when
+their volume, content and transform are identical on both sides, and otherwise when exactly one
 remaining copy of the volume has the same transform on each side, so a changed
 solid or material is reported as a change. Others that cannot be told apart, such
 as several copies that moved, are reported as ambiguous rather than guessed.
@@ -414,9 +416,9 @@ A solid that Geant4 cannot load, a name defined twice and a loop that never runs
 not matter here, because their content is compared as Geant4 reads it.
 
 Tolerances: `--tolerance` (default `1e-6` mm) for lengths; `--angle-tolerance`
-(rad, default: the length tolerance) for angles and normalized orientation
-entries; `--relative-tolerance` (default `1e-9`) for dimensionless and material
-quantities, including property tables. `--backend`, `--max-objects` and `--max-vertices` are
+(rad, default: the length tolerance) for angles, normalized orientation entries
+and the components of `cutTube` normals; `--relative-tolerance` (default `1e-9`)
+for dimensionless and material quantities, including property tables. `--backend`, `--max-objects` and `--max-vertices` are
 accepted for compatibility and ignored. Exit codes: 0 no classified differences
 (check `complete`), 1 added, removed, changed or ambiguous placements, 2 missing
 or unreadable file, a wrong option or a `--report` path that is one of the inputs.
