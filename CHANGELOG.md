@@ -83,6 +83,11 @@ process.
   (#196).
 - `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
   it found differences (#114).
+- Without `--out`, every export goes to a new private folder in the temporary
+  directory and prints the full path, as `--serve` did already. The path was the same
+  each time, other users could read the page, and a link placed there made the export
+  overwrite another file. Scripts that used the old path, and `--reuse-assets`, now
+  need `--out` (#200).
 - `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
   the previous export to `g.gltf`, or has another size now. It was replaced without a
   message before. Remove the file or choose another name (#193).
@@ -109,6 +114,9 @@ process.
 - Exporting a lazy viewer to the same place again removes the files of the previous
   export that are no longer used. Files left behind by earlier versions stay: delete
   the `.assets` folder once and export again to get rid of them (#115).
+- An export without `--out` that fails or is stopped with Ctrl+C no longer leaves an
+  empty folder in the temporary directory. If it has already written files, it says
+  in which folder they are (#232).
 - `--view-state` embeds only the entries that the viewer knows. Notes and paths added
   to the file stayed in the page before, also with `--redact-paths` (#206).
 - With `--backend pyg4ometry`, an export could contain text from other local files.

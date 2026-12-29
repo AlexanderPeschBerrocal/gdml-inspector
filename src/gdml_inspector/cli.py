@@ -8,6 +8,7 @@ from xml.etree.ElementTree import ParseError
 
 from . import compare, diff, gltf, lazy, standalone
 from ._outputs import OutputConflict
+from .server import cleans_default_folders
 
 MODES = {
     "--gltf": gltf.main,
@@ -17,6 +18,7 @@ MODES = {
 }
 
 
+@cleans_default_folders
 def _run(
     command: Callable[[Sequence[str] | None], int],
     argv: Sequence[str],

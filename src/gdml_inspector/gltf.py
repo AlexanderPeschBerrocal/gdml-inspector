@@ -17,7 +17,6 @@ import json
 import math
 import struct
 import sys
-import tempfile
 from array import array
 from collections.abc import Sequence
 from pathlib import Path
@@ -29,6 +28,7 @@ from . import geometry as base
 from ._options import HelpFormatter, add_geometry_options
 from ._outputs import OutputConflict, check_outputs
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
+from .server import default_output
 
 _COMPONENT_TYPE_FLOAT = 5126
 _TARGET_ARRAY_BUFFER = 34962
@@ -397,7 +397,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "--out",
         type=output_path,
         default=None,
-        help="Output path; .glb is one file, .gltf writes a .bin file beside it",
+        help="Output path; .glb is one file, .gltf writes a .bin file beside it "
+        "(default: a new private folder in the temporary directory)",
     )
     add_geometry_options(parser)
     parser.add_argument(
@@ -421,9 +422,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"GDML file not found: {args.gdml}", file=sys.stderr)
         return 2
 
-    output = args.out or (
-        Path(tempfile.gettempdir()) / f"{args.gdml.stem}.gdml_model.glb"
-    )
+    output = args.out or default_output(f"{args.gdml.stem}.gdml_model.glb")
     output = output.resolve()
 
     def prepare_output() -> None:

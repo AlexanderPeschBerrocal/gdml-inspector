@@ -203,6 +203,8 @@ def test_every_option_is_explained_with_its_default(module, monkeypatch, capsys)
         assert action.help, action.dest
         if isinstance(action.default, int | float) and action.default is not False:
             assert f"(default: {action.default})" in text, action.dest
+    if module is not diff:
+        assert "(default: a new private folder in the temporary directory)" in text
     assert "(default: None)" not in text
     assert "(default: False)" not in text
     assert "(default: )" not in text

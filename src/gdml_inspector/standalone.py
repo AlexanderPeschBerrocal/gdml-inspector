@@ -156,7 +156,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "for its options",
     )
     parser.add_argument("gdml", type=Path, help="Input GDML file")
-    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: a new private folder in the temporary "
+        "directory)",
+    )
     add_geometry_options(parser)
     parser.add_argument(
         "--view-state",
@@ -251,9 +257,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     builder_cls = builder_class(args.backend)
     if builder_cls is None:
         return 3
-    output = args.out or default_output(
-        f"{args.gdml.stem}.gdml_viewer.html",
-        private=args.serve and not args.validate_only,
+    default_name = f"{args.gdml.stem}.gdml_viewer.html"
+    # --validate-only writes no page, so it needs no folder: the path is unused.
+    output = args.out or (
+        args.gdml.with_name(default_name)
+        if args.validate_only
+        else default_output(default_name)
     )
     output = output.resolve()
 

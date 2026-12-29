@@ -2,26 +2,81 @@
 
 from __future__ import annotations
 
+import atexit
 import os
+import sys
 import tempfile
 import webbrowser
-from collections.abc import Iterable
-from functools import partial
+from collections.abc import Callable, Iterable
+from contextlib import suppress
+from contextvars import ContextVar
+from functools import partial, wraps
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ParamSpec
 from urllib.parse import quote, urlsplit
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+P = ParamSpec("P")
+# The folders that default_output made for the command that is running.
+_default_folders: ContextVar[list[Path] | None] = ContextVar(
+    "default_folders", default=None
+)
 
 
-def default_output(name: str, *, private: bool) -> Path:
-    """Where an export goes without ``--out``: the system temporary directory,
-    or a new folder in it that only this user can open."""
-    if private:
-        return Path(tempfile.mkdtemp(prefix="gdml-inspector-")) / name
-    return Path(tempfile.gettempdir()) / name
+def default_output(name: str) -> Path:
+    """Where an export goes without ``--out``: a new folder in the system
+    temporary directory that only this user can open. A fixed path there could
+    be a file or link of another user. If the export fails and leaves the
+    folder empty, it is removed (see ``cleans_default_folders``)."""
+    folder = Path(tempfile.mkdtemp(prefix="gdml-inspector-"))
+    folders = _default_folders.get()
+    if folders is None:  # a mode's own main(), not through cli
+        atexit.register(remove_if_empty, folder)
+    else:
+        folders.append(folder)
+    return folder / name
+
+
+def cleans_default_folders(command: Callable[P, int]) -> Callable[P, int]:
+    """When the command ends, remove the default folders that are still empty.
+    If it failed, name those that hold files."""
+
+    @wraps(command)
+    def run(*args: P.args, **kwargs: P.kwargs) -> int:
+        folders: list[Path] = []
+        token = _default_folders.set(folders)
+        code = None
+        try:
+            code = command(*args, **kwargs)
+            return code
+        finally:
+            _default_folders.reset(token)
+            for folder in folders:
+                if remove_if_empty(folder) and code != 0:
+                    print(
+                        f"gdml-inspector: the files of this export are in {folder}; "
+                        "delete that folder if you do not need them",
+                        file=sys.stderr,
+                    )
+
+    return run
+
+
+def remove_if_empty(folder: Path) -> bool:
+    """Remove a folder that holds nothing, or only empty folders. Returns whether
+    it holds files. A link in place of the folder is left alone."""
+    if folder.is_symlink():  # os.walk would follow it
+        return False
+    tree = list(os.walk(folder, topdown=False))
+    if any(files for _, _, files in tree):
+        return True
+    # rmdir only removes empty folders, so a link inside stays, with its parents.
+    with suppress(OSError):
+        for path, _, _ in tree:
+            os.rmdir(path)
+    return False
 
 
 def is_local_host(header: str | None) -> bool:
@@ -87,6 +142,9 @@ def serve_file(
 ) -> None:
     path = path.resolve()
     with create_server(path, port, assets) as server:
+        # The export is complete, and Ctrl+C is the usual way to stop serving it.
+        if folders := _default_folders.get():
+            folders.clear()
         url = f"http://127.0.0.1:{server.server_port}/{quote(path.name)}"
         print(f"Serving {url}", flush=True)
         if open_browser:

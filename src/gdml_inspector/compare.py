@@ -166,7 +166,13 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     parser.add_argument("gdml_a", type=Path, metavar="A.gdml", help="First GDML file")
     parser.add_argument("gdml_b", type=Path, metavar="B.gdml", help="Second GDML file")
-    parser.add_argument("--out", type=Path, default=None, help="Output HTML path")
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Output HTML path (default: a new private folder in the temporary "
+        "directory)",
+    )
     add_geometry_options(parser, per_file=True)
     add_tolerance_options(parser)
     parser.add_argument(
@@ -241,10 +247,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         label_a, label_b = f"A: {label_a}", f"B: {label_b}"
     output = (
         args.out
-        or default_output(
-            f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html",
-            private=args.serve,
-        )
+        or default_output(f"{args.gdml_a.stem}_vs_{args.gdml_b.stem}.compare.html")
     ).resolve()
     check_outputs([("--out", output)], files, referenced)
     output.parent.mkdir(parents=True, exist_ok=True)
