@@ -386,7 +386,6 @@ NUMBERS = [
     ("polyhedra", "numsides"),
     ("reflectedSolid", "sx"),
     ("reflectedSolid", "sz"),
-    *(("cutTube", f"{end}{axis}") for end in ("low", "high") for axis in "XYZ"),
 ]
 LENGTHS = [
     ("eltube", "dx"),
@@ -422,6 +421,18 @@ def test_numbers_do_not_depend_on_the_length_unit(geometry, kind, attribute):
     assert_same(compare(write(5, "mm"), write(5, "cm")))
     entry = changes(compare(write(5, "mm"), write(0.5, "cm")))["world/placed"]
     assert entry["dimensions"][attribute] == {"from": 5.0, "to": 0.5, "unit": ""}
+
+
+def test_the_normals_of_a_cut_tube_do_not_depend_on_the_length_unit(geometry):
+    def write(low, size):
+        return geometry(
+            solids=f'<cutTube name="shape" rmax="{size}" z="{size}" deltaphi="1" '
+            f'lowX="{low}" lowY="0" lowZ="-1" highX="0" highY="0.3" highZ="1" '
+            f'lunit="{"mm" if size == 10 else "cm"}"/>'
+        )
+
+    assert_same(compare(write(0.1, 10), write(0.1, 1)))
+    assert changes(compare(write(0.1, 10), write(0.2, 1)))
 
 
 @pytest.mark.parametrize("kind, attribute", LENGTHS)
