@@ -108,14 +108,62 @@ def test_a_release_run_is_a_dry_run_unless_publish_is_chosen():
     assert "\n    if: inputs.mode == 'publish'\n" in push.split("    steps:\n")[0]
     # The dry run does everything that a release does before the push.
     assert not re.search(r"^ +(- )?if:", prepare, re.M)
-    assert not re.search(r"^ +\w+: write", prepare, re.M)
+    permissions = re.search(r"^    permissions:\n((?:      .*\n)+)", prepare, re.M)
+    assert permissions is not None
+    assert [line.split("#")[0].strip() for line in permissions[1].splitlines()] == [
+        "contents: read",
+        "actions: read",
+    ]
+    assert "\npermissions:\n  contents: read\njobs:\n" in text
+
+
+def test_the_packages_are_built_from_the_release_commit():
+    text = (WORKFLOWS / "release.yml").read_text("utf-8")
+    assert "\n        run: uv run --no-sync python -m build --no-isolation\n" in text
+    assert "continue-on-error" not in text
+
+
+def test_all_workflows_verify_the_wheel_in_the_same_way():
+    """Otherwise a fault can show up only after the tag has been pushed."""
+    checks = []
+    for name in ("ci.yml", "release.yml", "publish-release.yml"):
+        script = shell_step(name, "uv venv /tmp/inspector-wheel")
+        check = script.split("uv venv /tmp/inspector-wheel\n")[1]
+        checks.append(re.sub(r"^#.*\n", "", check, flags=re.M))
+    assert checks[0] == checks[1] == checks[2]
+    for part in ("dist/*.whl", "uv pip check", "package.version ==", "--lazy"):
+        assert part in checks[0]
+
+
+@pytest.mark.parametrize(("version", "passes"), [("2026.12.1", True), ("9", False)])
+def test_a_wheel_with_another_version_stops_the_release(tmp_path, version, passes):
+    """With a fake `uv` that installs programs instead of the wheel."""
+    wheel = tmp_path / "inspector-wheel"
+    (wheel / "bin").mkdir(parents=True)
+    (tmp_path / "bin").mkdir()
+    for path, script in {
+        tmp_path / "bin" / "uv": "exit 0",
+        wheel / "bin" / "python": "cat > /dev/null",
+        wheel / "bin" / "gdml-inspector": f"echo gdml-inspector {version}",
+    }.items():
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(0o755)
+    script = shell_step("release.yml", "uv venv /tmp/inspector-wheel")
+    result = run_step(
+        re.sub(r"/tmp\b", str(tmp_path), script),
+        tmp_path,
+        TAG=TAG,
+        GITHUB_WORKSPACE=str(tmp_path),
+        PATH=f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+    )
+    assert (result.returncode == 0) == passes, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(
     ("mode", "title"),
     [
         ("dry-run", f"# {TAG} (dry run, nothing is pushed)"),
-        ("publish", f"# {TAG}"),
+        ("publish", f"# {TAG} (prepared, see the push job for the result)"),
     ],
 )
 @pytest.mark.parametrize("notes", ["- A change.", ""])

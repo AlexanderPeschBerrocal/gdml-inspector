@@ -88,7 +88,8 @@ gh workflow run release.yml -f mode=publish
 ```
 
 Its first job runs the same four commands without write access to the repository,
-builds the packages and tries the wheel; a second, small job pushes both commits
+builds the packages and tries the wheel. It also stops if the CHANGELOG section is
+empty. A second, small job pushes both commits
 and the tag. If something was merged into `main` in
 the meantime, the push is rejected and nothing changes. It uses the
 runner's clock (UTC), so a release started on the first or last day of a
@@ -191,8 +192,8 @@ not configured here; see issue #22 and the `Docker distribution` issue
   **Publish release** says so and the tests fail because of the code, do not
   publish this version; fix `main` and make a new release.
 - **The Release workflow could not push**: `main` got a new commit after the
-  check. Nothing was pushed. Wait for CI on the new commit and start a new run;
-  rerunning the old one would use the old commit again.
+  check. Nothing was pushed. Wait for CI on the new commit and start a new run
+  with `mode=publish`; rerunning the old one would use the old commit again.
 - **The Release workflow passed, but there is no new tag**: it was a dry run, as the
   name of the run says. Start it with `mode=publish`.
 - **The tag was already pushed, but publication itself failed** (e.g. a
