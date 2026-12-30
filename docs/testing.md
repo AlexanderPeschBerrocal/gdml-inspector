@@ -182,8 +182,11 @@ largely unexercised in that run. Generate a fresh report for today's code.
 | `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate, build, smoke-test and publish GitHub Release artifacts |
 
 Branch pushes run only through their pull request, so each commit is tested
-once; a newer push to the same pull request cancels the run it replaces. Runs on
-`main` are never cancelled.
+once; a newer push to the same pull request cancels the run it replaces. A push to
+`main` never cancels or replaces another run, so every push is tested, also when
+several follow each other quickly. The exception is the release commit: GitHub
+starts no push workflows for a commit pushed by `release.yml`. Runs on `main` can
+overlap; jobs beyond GitHub's limit for the account wait for a free runner.
 
 Workflow files under [.github/workflows](../.github/workflows/) are authoritative
 for tool versions and job details. Ordinary CI does not push commits or publish

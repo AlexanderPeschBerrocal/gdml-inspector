@@ -1,14 +1,16 @@
 name: pyg4ometry backend
 # Branch pushes are tested through their pull request, so each commit runs
 # once; main is tested after every merge. A newer push to the same pull
-# request cancels the run it replaces.
+# request cancels the run it replaces. Every other run has a concurrency group
+# of its own: in a shared group GitHub by default keeps only one waiting run and
+# drops the others, even with cancel-in-progress off.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
