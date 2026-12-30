@@ -1,21 +1,31 @@
 #!/usr/bin/env python3
 """Validate that HEAD is a well-formed release commit. Read-only.
 
-Usage: uv run --no-sync python scripts/check_release.py
+Usage:
+  uv run --no-sync python scripts/check_release.py              # before the push
+  uv run --no-sync python scripts/check_release.py --published  # after the push
 
 Checks that the version increased and is CalVer (YYYY.M.PATCH), the tag
 matches pyproject.toml and uv.lock, HEAD is exactly the "Release: {version}"
-commit touching only pyproject.toml and uv.lock, the tag is annotated and
-points at HEAD, the working tree is clean, and uv.lock agrees with
-pyproject.toml. Reports every problem found, not just the first.
+commit and changes nothing but the version in pyproject.toml and uv.lock, the
+tag is annotated and points at HEAD, the working tree is clean, and uv.lock
+agrees with pyproject.toml. The commit before the release must be on
+origin/main as last fetched; with --published, the release commit too.
+Reports every problem found, not just the first.
+
+CI never runs on a release commit that the Release workflow pushed. Because
+only the version differs, the CI result of the commit before it (HEAD~1)
+counts for the release; scripts/check_ci.py checks that one.
 """
 
 from __future__ import annotations
 
+import argparse
 import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 if sys.version_info >= (3, 11):
     import tomllib as _toml
@@ -38,19 +48,54 @@ def git_or_none(*args: str) -> str | None:
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def version_at(ref: str) -> str | None:
-    text = git_or_none("show", f"{ref}:pyproject.toml")
+def toml_at(ref: str, name: str) -> dict[str, Any] | None:
+    text = git_or_none("show", f"{ref}:{name}")
     if text is None:
         return None
-    data = _toml.loads(text)
+    try:
+        return _toml.loads(text)
+    except _toml.TOMLDecodeError:
+        return None
+
+
+def version_at(ref: str) -> str | None:
+    data = toml_at(ref, "pyproject.toml") or {}
     version = data.get("project", {}).get("version")
     return version if isinstance(version, str) else None
 
 
-def version_key(version: str) -> tuple[int, ...]:
-    """Sorts a development version (X.dev0) before the release X."""
-    release, dev, _ = version.partition(".dev")
-    return (*(int(part) for part in release.split(".")), not dev)
+def version_key(version: str) -> tuple[int, ...] | None:
+    """For comparing versions; X.Y.Z.devN comes before X.Y.Z."""
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\.dev(\d+))?", version)
+    if match is None:
+        return None
+    *numbers, dev = match.groups()
+    key = tuple(int(number) for number in numbers)
+    return (*key, 1, 0) if dev is None else (*key, 0, int(dev))
+
+
+def without_version(ref: str, name: str) -> dict[str, Any] | None:
+    """What pyproject.toml or uv.lock says, except for this package's version."""
+    data = toml_at(ref, name)
+    if data is None:
+        return None
+    if name == "pyproject.toml":
+        data.get("project", {}).pop("version", None)
+    else:
+        # Belongs to uv's file format: another version of uv can change it.
+        data.pop("revision", None)
+    for package in data.get("package", []):
+        if package.get("name") == "gdml-inspector":
+            package.pop("version", None)
+    return data
+
+
+def on_main(ref: str) -> bool:
+    """Whether the commit is on origin/main; False if that is unknown."""
+    return (
+        git_or_none("merge-base", "--is-ancestor", ref, "refs/remotes/origin/main")
+        is not None
+    )
 
 
 def locked_version() -> str | None:
@@ -63,7 +108,16 @@ def locked_version() -> str | None:
     return None
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--published",
+        action="store_true",
+        help="the release has been pushed: HEAD itself must be on origin/main",
+    )
+    args = parser.parse_args(argv)
     problems: list[str] = []
 
     version = version_at("HEAD")
@@ -78,8 +132,10 @@ def main() -> int:
     previous = version_at("HEAD~1")
     if previous is None:
         problems.append("could not read pyproject.toml's version at HEAD~1")
-    elif version_key(version) <= version_key(previous):
-        problems.append(f"version {version} does not increase {previous}")
+    else:
+        new_key, old_key = version_key(version), version_key(previous)
+        if new_key is None or old_key is None or new_key <= old_key:
+            problems.append(f"version {version} does not increase {previous}")
 
     tag = f"v{version}"
     if not TAG_PATTERN.fullmatch(tag):
@@ -98,6 +154,20 @@ def main() -> int:
             f"release commit changes {sorted(changed)}, not exactly "
             "pyproject.toml and uv.lock"
         )
+    for name in ("pyproject.toml", "uv.lock"):
+        contents = without_version("HEAD", name)
+        if contents is None or contents != without_version("HEAD~1", name):
+            problems.append(f"release commit changes more than the version in {name}")
+
+    if len(git("log", "-1", "--format=%P").split()) != 1:
+        problems.append("release commit does not have exactly one parent")
+    if not on_main("HEAD~1"):
+        problems.append(
+            "the commit before the release is not on origin/main "
+            "(run `git fetch origin` if it was merged just now)"
+        )
+    if args.published and not on_main("HEAD"):
+        problems.append("the release commit is not on origin/main")
 
     tag_type = git_or_none("cat-file", "-t", tag)
     if tag_type != "tag":

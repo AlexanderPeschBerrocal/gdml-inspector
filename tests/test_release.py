@@ -146,6 +146,13 @@ def release(
 
 
 def check_release(repo: Path) -> subprocess.CompletedProcess:
+    # As after a fetch from a remote where all but the last commit is merged.
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/main", "HEAD~1"],
+        cwd=repo,
+        env=_env(),
+        check=True,
+    )
     return subprocess.run(
         [sys.executable, str(repo / "scripts" / "check_release.py")],
         cwd=repo,

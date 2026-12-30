@@ -56,9 +56,13 @@ the current month and restarts the counter when the month has changed. Do not ru
    `release.py` refuses to run without it. If the month changes before the
    release is made, the version changes too: rename the section in a
    follow-up PR.
-2. From an up-to-date, clean `main` checkout with `uv sync --locked`
+2. **Wait until CI has passed for the newest commit of `main`**, and merge
+   nothing more until the release is pushed. See
+   [the CI requirement](#the-ci-requirement).
+3. From an up-to-date, clean `main` checkout with `uv sync --locked`
    already run:
    ```bash
+   uv run --no-sync python scripts/check_ci.py
    uv run --no-sync python scripts/release.py
    uv run --no-sync python scripts/check_release.py
    uv run --no-sync python scripts/release.py --dev
@@ -66,21 +70,63 @@ the current month and restarts the counter when the month has changed. Do not ru
    `release.py` bumps the version (via `bump-my-version`), regenerates
    `uv.lock`, and creates a commit ("Release: YYYY.M.PATCH") and an
    annotated tag ("vYYYY.M.PATCH") locally. **It never pushes.**
+   `check_ci.py` needs the [GitHub CLI](https://cli.github.com/), logged in.
    `check_release.py` is a read-only second opinion confirming the result
    is well-formed; review `git show`/`git log` yourself too.
    `release.py --dev` then adds a second commit that sets the development version.
    Run it last, because `check_release.py` checks the newest commit.
-3. Push, reviewed, with both commits and the tag landing together:
+4. Push, reviewed, with both commits and the tag landing together:
    ```bash
    git push --atomic origin HEAD:refs/heads/main refs/tags/vYYYY.M.PATCH
    ```
 
 Alternatively, trigger the **Release** GitHub Actions workflow
-(`workflow_dispatch`, no inputs) instead of steps 2-3 locally. It runs the
-same three commands, then pushes the commits and the tag itself. It uses the
+(`workflow_dispatch`, no inputs) instead of steps 3-4 locally. Its first job
+runs the same four commands without write access to the repository; a second,
+small job pushes both commits and the tag. If something was merged into `main` in
+the meantime, the push is rejected and nothing changes. It uses the
 runner's clock (UTC), so a release started on the first or last day of a
 month can land in a different month than a local run would; check
 `--next` against the CHANGELOG section first.
+
+## The CI requirement
+
+A release needs a successful run of `ci.yml`, `mypy.yml` and `pyg4ometry.yml`
+for exactly the commit it is made from. `scripts/check_ci.py` asks GitHub for
+them; the **Release** workflow stops without them before it changes anything,
+and **Publish release** checks them again, also for a tag pushed by hand.
+
+- The newest run of each workflow counts, including reruns, and no run may be
+  unfinished. A missing, cancelled, skipped or failed run stops the release.
+- Runs for pull requests do not count: they test another commit than the one on
+  `main`.
+- The release commit itself has no CI runs if the **Release** workflow pushed it.
+  `check_release.py` therefore checks that it changes nothing but the version, and
+  the runs of the commit before it count.
+
+The message names each workflow that is missing and the command that helps:
+
+- **Not finished**: wait for it.
+- **Cancelled**, or failed for a reason outside the code: `gh run rerun RUN_ID`.
+- **Failed because of the code**: fix it on `main` through a pull request.
+- **No run**, for example because the commit message contains `[skip ci]`, or
+  the newest commit of `main` was pushed by the **Release** workflow: start one with
+  `gh workflow run ci.yml --ref main`, and the same for the other workflows.
+  For a commit that is not the newest of `main`, the message gives the commands
+  for a temporary branch `ci-check` instead. Delete it when the runs have finished:
+  `git push origin --delete ci-check`.
+
+When all runs have passed, continue where the check stopped you:
+
+- **Before the release** (`check_ci.py` on your machine or the **Release**
+  workflow): nothing was pushed. Run the script again, or start the workflow again
+  as a new run.
+- **In Publish release**: the tag is already there, so do not start another
+  release. Retry the publication as described in
+  [If something goes wrong](#if-something-goes-wrong).
+
+If you add a workflow that tests pushes to `main`, add it to
+`REQUIRED_WORKFLOWS` in `scripts/check_ci.py`; a test compares the two.
 
 ## What happens after the tag is pushed
 
@@ -88,9 +134,12 @@ Pushing a `vYYYY.M.PATCH` tag yourself triggers the **Publish release**
 workflow. The **Release** workflow starts it explicitly instead, because GitHub
 does not trigger workflows for a tag pushed by another workflow. Publishing
 independently re-validates the
-release (a fresh checkout, not trusting whatever pushed the tag), builds
+release (a fresh checkout, not trusting whatever pushed the tag), refuses a
+commit that is not on `main` or [was not tested](#the-ci-requirement), builds
 the wheel and sdist, runs the same install/CLI smoke checks as ordinary CI
-against the built artifacts, and creates a GitHub Release with both files
+against the built artifacts. All this happens in a job that cannot write to the
+repository. A second job runs none of the project's code: it takes the files from
+the first and creates a GitHub Release with both packages
 attached — using the matching `CHANGELOG.md` section as the release notes,
 with wrapped lines joined by `scripts/release_notes.py`
 (falling back to GitHub's auto-generated notes, with a visible warning, if
@@ -116,6 +165,12 @@ not configured here; see issue #22 and the `Docker distribution` issue
 - **A test says "this is not the release ...: run scripts/release.py --dev"**: the
   release was pushed without the commit that sets the development version. Run that
   command on a branch and merge it as a normal pull request.
+- **CI has not passed**: see [the CI requirement](#the-ci-requirement). If
+  **Publish release** says so and the tests fail because of the code, do not
+  publish this version; fix `main` and make a new release.
+- **The Release workflow could not push**: `main` got a new commit after the
+  check. Nothing was pushed. Wait for CI on the new commit and start a new run;
+  rerunning the old one would use the old commit again.
 - **The tag was already pushed, but publication itself failed** (e.g. a
   transient build failure): rerun the existing **Publish release** workflow run in GitHub Actions,
   or find its run ID and rerun it with the GitHub CLI:
@@ -126,13 +181,16 @@ not configured here; see issue #22 and the `Docker distribution` issue
   ```
 
   Replace `RUN_ID` with the failed run for the intended tag. If there is no run
-  to repeat, start one on the tag; the workflow refuses to run on a branch:
+  to repeat, for example because **Release** failed after its push, or if the
+  files from the first attempt are no longer available, start one on the tag; the
+  workflow refuses to run on a branch:
 
   ```bash
   gh workflow run publish-release.yml --ref vYYYY.M.PATCH
   ```
 
-  Do not recreate or force-push the tag to retry publication.
+  Do not recreate or force-push the tag to retry publication: **Publish release**
+  stops if the tag is no longer on the commit that the packages were built from.
 - **A tag or release already exists for the version you're trying to
   prepare**: `release.py` refuses outright rather than overwriting
   anything; delete the stray local tag (`git tag -d vYYYY.M.PATCH`) if it was

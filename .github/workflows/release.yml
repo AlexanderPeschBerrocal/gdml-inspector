@@ -6,17 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
-  release:
+  # Runs the project's code and tools, so it cannot write to the repository.
+  prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
-      actions: write
+      contents: read
+      actions: read  # the CI results
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: true  # for the push below
+          persist-credentials: false
           fetch-depth: 0
+      - name: Require that CI passed for the current commit
+        run: python3 scripts/check_ci.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       - name: Install the project uv version
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -40,15 +48,59 @@ jobs:
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
       - name: Set the development version after the release, in a second commit
         run: uv run --no-sync python scripts/release.py --dev
-      - name: Push both commits and the tag atomically
-        run: git push --atomic origin "HEAD:refs/heads/main" "refs/tags/${TAG}"
+      - name: Pack everything new on main and the tag for the next job
+        run: git bundle create "$RUNNER_TEMP/release.bundle" refs/heads/main "refs/tags/${TAG}" "^${GITHUB_SHA}"
         env:
           TAG: ${{ steps.tag.outputs.tag }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-commit
+          path: ${{ runner.temp }}/release.bundle
+          if-no-files-found: error
+          overwrite: true  # when all jobs are run again
+
+  # May write to the repository, so it only runs git and gh.
+  push:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write  # to start publish-release.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true  # for the push below
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-commit
+          path: ${{ runner.temp }}
+      - name: Push both commits and the tag atomically
+        # If main got a new commit after the CI check, git rejects the push of
+        # both, because it is not a fast-forward.
+        run: |
+          git fetch "$RUNNER_TEMP/release.bundle" "+refs/heads/main:refs/heads/release" "+refs/tags/${TAG}:refs/tags/${TAG}"
+          # Push nothing but the tagged release commit, directly after the
+          # tested commit, and at most one more, for the development version.
+          refuse() { echo "::error::$1 Nothing was pushed."; exit 1; }
+          RELEASE=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          LAST=$(git rev-parse --verify refs/heads/release)
+          [ "$(git cat-file -t "refs/tags/${TAG}")" = tag ] || refuse "${TAG} is not an annotated tag."
+          [ "$(git log -1 --format=%P "$RELEASE")" = "$GITHUB_SHA" ] || refuse "${TAG} is not on the commit directly after ${GITHUB_SHA}."
+          [ "$LAST" = "$RELEASE" ] || [ "$(git log -1 --format=%P "$LAST")" = "$RELEASE" ] || refuse "main would not end at ${TAG} or one commit after it."
+          for COMMIT in "$RELEASE" "$LAST"; do
+            CHANGED=$(git diff --name-only --no-renames "${COMMIT}~1" "$COMMIT" | paste -sd ' ')
+            [ "$CHANGED" = "pyproject.toml uv.lock" ] || refuse "${COMMIT} changes '${CHANGED}', not exactly pyproject.toml and uv.lock."
+          done
+          git push --atomic origin "refs/heads/release:refs/heads/main" "refs/tags/${TAG}"
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
       - name: Trigger the publish workflow
         # A push authenticated with GITHUB_TOKEN does not trigger other
         # workflows' tag-push events (GitHub's own anti-recursion
         # protection), so the publish workflow is started explicitly.
         run: gh workflow run publish-release.yml --ref "${TAG}"
         env:
-          TAG: ${{ steps.tag.outputs.tag }}
+          TAG: ${{ needs.prepare.outputs.tag }}
           GH_TOKEN: ${{ github.token }}

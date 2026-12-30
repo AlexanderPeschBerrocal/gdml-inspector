@@ -78,7 +78,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | API and comparison | `test_api.py`, `test_diff.py`, `test_diff_missed_changes.py`, `test_diff_units.py`, `test_compare.py`, `test_compare_browser.py`, `test_visual_diff_browser.py` | Public contract, matching/classification and comparison limits |
 | Interchange | `test_gltf.py` | Independent GLB decoding, node transforms, mesh reuse, units and emitted schema subset |
 | Local server | `test_server.py` | Only the export is served, to local host names; private default folder of every export |
-| CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py` | Errors, portable exports, versions and release scripts in disposable repositories |
+| CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py`, `test_check_release.py`, `test_check_ci.py`, `test_release_workflows.py` | Errors, portable exports, versions and release scripts in disposable repositories |
 | Documentation | `test_readme.py`, `test_documented_commands.py` | README links, and that the commands in the README and user guide run as written |
 | Browser interaction | `test_*browser*.py` | Actual rendered state and interactive behaviour across layouts |
 | JavaScript models | `test_appearance.py` | Appearance/presentation state and GPU-call models without a browser |
@@ -181,8 +181,8 @@ largely unexercised in that run. Generate a fresh report for today's code.
 | `ci.yml` | PR, push to `main`, manual | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and build jobs; the build job checks the wheel and runs the non-browser suite from the unpacked sdist |
 | `mypy.yml` | PR, push to `main`, manual | Package and script type checks |
 | `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests, comparison of primitive meshes |
-| `release.yml` | Manual dispatch | Prepare and push an explicitly requested release commit/tag |
-| `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate, build, smoke-test and publish GitHub Release artifacts |
+| `release.yml` | Manual dispatch | Require green CI for the current commit of `main`, then prepare and push an explicitly requested release commit/tag |
+| `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate the release, require green CI for the commit before it, build, smoke-test and publish GitHub Release artifacts |
 
 Branch pushes run only through their pull request, so each commit is tested
 once; a newer push to the same pull request cancels the run it replaces. A push to
