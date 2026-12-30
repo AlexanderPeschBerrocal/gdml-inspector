@@ -113,7 +113,7 @@ standalone data or asynchronously loaded lazy data.
 | `shading.js` | Surface shading from screen-space face normals |
 | `screenshot.js` | Explicit-size capture and annotations using the viewer's drawing path |
 | `viewstate.js` | Saved-view schema validation, controls and restoration reporting |
-| `common.js` | Schema compatibility and digest helpers, panel button |
+| `common.js` | Schema compatibility and digest helpers, panel button, redraws when the view is resized or shown again |
 
 Picking has its own depth-tested object-ID pass. It shares visibility and clipping
 rules with rendering, but does not select through transparent surfaces. Selection
@@ -141,6 +141,16 @@ for each section on its own. Baked and instanced geometry share identities
 and control semantics, with a CPU expansion fallback for missing instancing support.
 
 ## Rendering and asset boundaries
+
+The viewers draw a frame only after `requestRender()`; an idle page draws nothing.
+Whatever changes the picture must call it, and the frame follows once the running
+script is done. The standalone viewer also requests a frame for every `input`,
+`change` and `click` in the page, so a new control needs no call of its own, but code
+that runs later (after an `await`, a timer or a message) does. `watchView` in
+`common.js` covers window size, pixel ratio and pages or panes that are shown again.
+Hidden panes of a comparison draw nothing. `test_redraw_browser.py` uses every control
+in the panel and compares the canvas with a forced redraw; add other kinds of actions
+to it.
 
 Standalone wireframe uses selected edge line buffers; lazy wireframe uses
 barycentric coordinates and derivatives in its surface shader. Shared edge masks

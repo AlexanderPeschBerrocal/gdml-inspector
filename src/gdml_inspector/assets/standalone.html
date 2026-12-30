@@ -20,7 +20,7 @@ body.dark {
 }
 #app { display: grid; grid-template-columns: min(360px, 65vw) minmax(0, 1fr); height: 100%; }
 aside { border-right: 1px solid var(--border); padding: 14px; overflow: auto; background: var(--panel); }
-main { position: relative; min-width: 0; }
+main { position: relative; min-width: 0; container-type: inline-size; }
 /* Hidden by the button over the view, or by the comparison page. */
 body.controls-hidden #app { grid-template-columns: 1fr; }
 body.controls-hidden aside { display: none; }
@@ -28,9 +28,9 @@ body.controls-hidden aside { display: none; }
    screenshot borrows the buffer at another size and aspect ratio). */
 canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; background: var(--canvas); }
 #togglePanel { position: absolute; left: 12px; top: 12px; width: auto; margin: 0; padding: 5px 9px; font-size: 12px; color: var(--text); background: var(--hud); }
-/* The hint leaves room for the button, and goes when the view is narrow. */
-#hud { max-width: calc(100% - 130px); box-sizing: border-box; }
-@media (max-width: 800px) { body:not(.controls-hidden) #hud { display: none; } }
+/* One row, so that the hint cannot cover the scale bar: it wraps, and goes when the view is narrow. */
+#viewFooter { position: absolute; left: 12px; right: 14px; bottom: 14px; display: flex; align-items: flex-end; gap: 12px; pointer-events: none; }
+@container (max-width: 400px) { #hud { display: none; } }
 canvas:focus-visible { outline: 3px solid #3b82f6; outline-offset: -3px; }
 h1 { font-size: 18px; margin: 0 0 10px; }
 h2 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); }
@@ -51,7 +51,7 @@ input[type=checkbox] { width: auto; }
 .inspector-field span { color: var(--muted); }
 .inspector-section { margin: 10px 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; white-space: pre-wrap; }
-#hud { position: absolute; left: 12px; bottom: 12px; background: var(--hud); padding: 8px 10px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border); }
+#hud { background: var(--hud); padding: 8px 10px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border); }
 .axis-label { position: absolute; display: none; pointer-events: none; font-size: 13px; font-weight: 800; transform: translate(-50%, -50%); text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
 .material-list { display: grid; gap: 4px; max-height: 230px; overflow: auto; padding-right: 4px; }
 .material-item { display: grid; grid-template-columns: auto 18px 1fr auto; gap: 7px; align-items: center; font-size: 12px; padding: 3px 0; }
@@ -60,7 +60,7 @@ input[type=checkbox] { width: auto; }
 .camera-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .camera-actions button { font-size: 11px; padding: 5px 2px; }
 .camera-actions.two { grid-template-columns: repeat(2, 1fr); margin: 5px 0; }
-#scaleBar { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; pointer-events: none; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; }
+#scaleBar { flex: none; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; }
 #scaleBarLine { height: 0; border-top: 3px solid var(--text); border-left: 1px solid var(--text); border-right: 1px solid var(--text); box-sizing: content-box; min-width: 2px; }
 .axis-key { display: flex; gap: 10px; margin: 5px 0; font-size: 12px; font-weight: 700; }
 .axis-x { color: #ef4444; }
@@ -163,8 +163,10 @@ input[type=checkbox] { width: auto; }
   <span id="axisLabelY" class="axis-label axis-y">Y</span>
   <span id="axisLabelZ" class="axis-label axis-z">Z</span>
   <div id="etaLabels"></div>
-  <div id="scaleBar" aria-label="Length scale"><div id="scaleBarLine"></div><span id="scaleBarLabel"></span></div>
-  <div id="hud">Drag rotate. Wheel zoom. Shift-drag pan. Click inspect.</div>
+  <div id="viewFooter">
+    <div id="hud">Drag rotate. Wheel zoom. Shift-drag pan. Click inspect.</div>
+    <div id="scaleBar" aria-label="Length scale"><div id="scaleBarLine"></div><span id="scaleBarLabel"></span></div>
+  </div>
 </main>
 </div>
 <script>
@@ -193,12 +195,23 @@ const INITIAL_VIEW = __VIEW_STATE__;
 }
 const canvas = document.getElementById('gl');
 const gl = createViewerContext(canvas);
+// Frames are drawn on request only. Whatever changes the picture must call
+// requestRender(); the frame follows after the running script. Controls need no
+// call of their own: every input, change and click in the page requests a frame.
+let renderPending = false;
+function requestRender() {
+  if (renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(render);
+}
+for (const type of ['input', 'change', 'click']) window.addEventListener(type, requestRender, true);
+watchView(canvas, requestRender);
 const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
   dark: () => document.body.classList.contains('dark'),
   onChange: () => presentationChanged(),
   onPreset: (name, current) => applyPresentationPreset(name, current),
 });
-function presentationChanged() { updateWireColors(); }
+function presentationChanged() { updateWireColors(); requestRender(); }
 async function applyPresentationPreset(name, current) {
   const next = presentationPresetState(name, appearance.state(), Object.keys(SCENE.meta.materials));
   if (!current()) return false;
@@ -273,6 +286,7 @@ function applyAppearance() {
   sceneHasTranslucentColors = perObject.some(c => c[3] < 255);
   updateWireColors();
   filterPanel.setMaterialColors(materialColor);
+  requestRender();
 }
 filterPanel.setMaterialColors(materialColor);
 
@@ -369,7 +383,7 @@ function reportLinkedClip() {
 }
 buildClipPanel(document.getElementById('clipPanel'), {
   bbox: SCENE.meta.bbox,
-  onChange: data => { clipData = data; reportLinkedClip(); },
+  onChange: data => { clipData = data; reportLinkedClip(); requestRender(); },
 });
 lastLinkedClip = JSON.stringify(getClipState());
 
@@ -429,6 +443,7 @@ const surfacePosBuf = bindArray('a_pos', positions, 3);
 const surfaceColBuf = bindArray('a_col', colors, 4);
 const visibleBuf = bindArray('a_vis', visible, 1);
 const highlight = new Float32Array(ids.length);
+let highlightedObjects = new Set(); // several for a change in the comparison page
 const highlightBuf = bindArray('a_highlight', highlight, 1);
 const uMvp = gl.getUniformLocation(prog, 'u_mvp'), uOrigin = gl.getUniformLocation(prog, 'u_origin');
 const uOpacity = gl.getUniformLocation(prog, 'u_opacity');
@@ -543,13 +558,15 @@ function cameraView(box) { const origin = cameraOrigin(cameraState()); return {m
 // size (the canvas's CSS size, and so the page, is untouched) and, optionally,
 // another background; see assets/screenshot.js.
 let captureSize = null, captureBackground = null, captureStyleBackground = null;
+// False when there is nothing to draw to: the comparison page hides panes.
 function resize() {
   const dpr = window.devicePixelRatio || 1;
   const w = captureSize ? captureSize[0] : Math.floor(canvas.clientWidth*dpr);
   const h = captureSize ? captureSize[1] : Math.floor(canvas.clientHeight*dpr);
+  if (!w || !h) return false;
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0,0,w,h); }
+  return true;
 }
-function themeIsDark() { return document.body.classList.contains('dark'); }
 function clearCanvas() {
   const background = presentation.colors(captureBackground).background;
   gl.clearColor(...background, 1);
@@ -574,17 +591,13 @@ function updateAxisLabels(mvp, enabled) {
 }
 function buildWireBuffers() {
   if (wireBuffers) return wireBuffers;
-  const triCount = positions.length / 9;
-  const maxLines = triCount * 3;
+  const maxLines = positions.length / 3;
   const linePositions = new Float32Array(maxLines * 6);
-  const lineColors = new Float32Array(maxLines * 8);
   const lineIds = new Uint32Array(maxLines * 2);
-  const lineVisible = new Float32Array(maxLines * 2);
   const masks = SCENE.featureEdges ? Uint8Array.from(atob(SCENE.featureEdges), ch => ch.charCodeAt(0)) : null;
   const allEdges = document.getElementById('wireframeMode').value === 'all';
-  let p = 0, c = 0, n = 0;
+  let p = 0, n = 0;
   for (let i = 0; i < positions.length; i += 9) {
-    const objId = ids[i / 3];
     const mask = allEdges || !masks ? 7 : masks[i / 9];
     const edges = [[0,1,1],[1,2,2],[2,0,4]];
     for (const [a, b, bit] of edges) {
@@ -596,28 +609,25 @@ function buildWireBuffers() {
       linePositions[p++] = positions[w];
       linePositions[p++] = positions[w + 1];
       linePositions[p++] = positions[w + 2];
-      const color=themeIsDark() ? [1,1,1,0.42] : [0.02,0.04,0.08,0.35];
-      lineColors.set([...color,...color], c); c += 8;
-      lineIds[n] = lineIds[n+1] = objId;
-      lineVisible[n] = lineVisible[n+1] = objectVisible[objId];
+      lineIds[n] = lineIds[n+1] = ids[i / 3];
       n += 2;
     }
   }
-  const usedPositions=linePositions.subarray(0,p), usedColors=lineColors.subarray(0,c);
-  const usedIds=lineIds.subarray(0,n), usedVisible=lineVisible.subarray(0,n);
+  const usedPositions = linePositions.subarray(0, p);
   wireBuffers = {
     positions: usedPositions,
-    colors: usedColors,
-    ids: usedIds,
-    visible: usedVisible,
+    ids: lineIds.subarray(0, n),
+    colors: new Float32Array(n * 4),
+    visible: new Float32Array(n),
     posBuf: makeBuffer(usedPositions, gl.STATIC_DRAW),
-    colBuf: makeBuffer(usedColors),
-    visBuf: makeBuffer(usedVisible),
-    // The wireframe overlay never highlights the selected object itself
-    // (only the main surface tints); this buffer stays all-zero so the
-    // shared a_highlight attribute has a correctly-sized source to read.
-    highlightBuf: makeBuffer(new Float32Array(lineVisible.length), gl.STATIC_DRAW),
+    colBuf: gl.createBuffer(),
+    visBuf: gl.createBuffer(),
+    highlightBuf: gl.createBuffer(),
   };
+  // The current state, by the same functions that follow later changes.
+  updateWireColors();
+  updateWireVisibility();
+  updateWireHighlight();
   return wireBuffers;
 }
 function updateWireColors() {
@@ -643,15 +653,15 @@ function updateWireHighlight() {
   if (!wireBuffers) return;
   const wireHighlight = new Float32Array(wireBuffers.ids.length);
   for (let i = 0; i < wireBuffers.ids.length; i++) {
-    wireHighlight[i] = (wireBuffers.ids[i] === selectedObjectId) ? 1 : 0;
+    wireHighlight[i] = highlightedObjects.has(wireBuffers.ids[i]) ? 1 : 0;
   }
   gl.bindBuffer(gl.ARRAY_BUFFER, wireBuffers.highlightBuf);
   gl.bufferData(gl.ARRAY_BUFFER, wireHighlight, gl.DYNAMIC_DRAW);
 }
 function render() {
+  renderPending = false;
   drawFrame();
   reportLinkedCamera();
-  requestAnimationFrame(render);
 }
 function drawSurfaces(pass) {
   gl.useProgram(prog);
@@ -667,7 +677,7 @@ function drawSurfaces(pass) {
   gl.drawArrays(gl.TRIANGLES, 0, positions.length/3);
 }
 function drawFrame() {
-  resize();
+  if (!resize()) return;
   const opacity = +document.getElementById('opacity').value/100;
   const useOit = presentation.fill() && oit.supported && document.getElementById('oit').checked && (opacity < 0.999 || sceneHasTranslucentColors);
   lastFrameUsedOit = useOit;
@@ -745,6 +755,7 @@ function reportLinkedCamera() {
 if (CAMERA_LINK) window.addEventListener('message', event => {
   const data = event.data;
   if (event.source !== window.parent || !data) return;
+  requestRender(); // for all of the messages below
   if (data.type === 'gdml-inspector:show-controls') {
     document.body.classList.toggle('controls-hidden', !data.show);
     return;
@@ -791,17 +802,19 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
   document.getElementById('projection').value = projection;
   lastLinkedCamera = JSON.stringify(cameraState());
 });
-render();
+requestRender();
+reportLinkedCamera(); // a pane that starts hidden may get no frame
 
 attachNavigation(canvas, {
-  orbit: (dx, dy) => { ({yaw, pitch, up: cameraUp} = orbitedCamera(cameraState(), dx, dy)); },
-  pan: (dx, dy) => { [panX, panY, panZ] = draggedPan(cameraState(), dx, dy, Math.min(canvas.clientWidth, canvas.clientHeight)); },
-  zoom: factor => { dist = zoomedDistance(dist, factor, radius); },
+  orbit: (dx, dy) => { ({yaw, pitch, up: cameraUp} = orbitedCamera(cameraState(), dx, dy)); requestRender(); },
+  pan: (dx, dy) => { [panX, panY, panZ] = draggedPan(cameraState(), dx, dy, Math.min(canvas.clientWidth, canvas.clientHeight)); requestRender(); },
+  zoom: factor => { dist = zoomedDistance(dist, factor, radius); requestRender(); },
   click: pickAtClick,
 });
-buildPanelToggle();
+buildPanelToggle(requestRender);
 function setCamera(newYaw, newPitch, up) {
   yaw=newYaw; pitch=newPitch; cameraUp=up; viewCenter=center.slice(); dist=radius*1.35; panX=0; panY=0; panZ=0;
+  requestRender();
 }
 document.getElementById('fitAll').onclick = fitAll;
 document.getElementById('fitSelection').onclick = fitSelection;
@@ -825,7 +838,7 @@ if (!derivativesExt) {
 }
 document.getElementById('darkMode').addEventListener('change', e => {
   document.body.classList.toggle('dark', e.target.checked);
-  updateWireColors();
+  presentationChanged();
 });
 function applyFilters() {
   const matches = compileFilter(filterPanel.state());
@@ -845,6 +858,7 @@ function applyFilters() {
   updateWireVisibility();
   updateAllRowStates();
   if (selectedObjectId !== null && !objectVisible[selectedObjectId]) clearSelection();
+  requestRender();
 }
 
 function pickAtClick(e) {
@@ -926,6 +940,7 @@ function frameBox(box) {
     viewCenter = fit.centre; dist = fit.dist;
   }
   panX = 0; panY = 0; panZ = 0;
+  requestRender();
 }
 // Fit all: the bounds of what is currently shown (filters, hide and isolate
 // applied); with nothing shown, the whole scene, so the view is never empty.
@@ -957,10 +972,12 @@ function setHighlightedObject(id) {
   setHighlightedObjects(new Set(selectedObjectId === null ? [] : [selectedObjectId]));
 }
 function setHighlightedObjects(idSet) {
+  highlightedObjects = idSet;
   for (let i = 0; i < ids.length; i++) highlight[i] = idSet.has(ids[i]) ? 1 : 0;
   gl.bindBuffer(gl.ARRAY_BUFFER, highlightBuf);
   gl.bufferData(gl.ARRAY_BUFFER, highlight, gl.DYNAMIC_DRAW);
   updateWireHighlight();
+  requestRender();
 }
 
 const inspector = buildInspector(document.getElementById('details'), {
@@ -1112,6 +1129,7 @@ async function applyViewSections(state, report) {
   }
   if (state.display?.preset !== undefined) presentation.setPreset(state.display.preset);
   else if (state.appearance || (state.display && ['opacity', 'wireframe', 'fill', 'oit'].some(key => state.display[key] !== undefined))) presentation.customize();
+  requestRender();
 }
 
 // --- Screenshot export (see assets/screenshot.js) ---

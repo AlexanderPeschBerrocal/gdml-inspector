@@ -71,6 +71,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | Parsing and geometry | `test_parser.py`, `test_units.py`, `test_transforms.py`, `test_meshes.py`, `test_invariants.py` | Analytic dimensions, transform conventions, expressions, references and selected mesh properties |
 | Solids and Booleans | `test_solid_orientation.py`, `test_booleans.py` | Closed outward-wound primitives, exact planar volumes, Geant4 length conventions, exact Boolean volumes with transformed operands, and fallbacks |
 | Camera | `test_camera_browser.py`, `test_navigation_browser.py`, `test_fit_zoom_browser.py`, `test_depth_browser.py` | Projection, input, framing, zoom limits and depth, judged by projected positions and pixels |
+| Redraws | `test_redraw_browser.py` | The canvas is up to date after every control and action, and an idle or hidden view draws nothing |
 | Budgets and diagnostics | `test_limits.py`, `test_diagnostics.py`, `test_known_limitations.py`, `test_completeness.py` | Whole-object caps, warnings, aggregation, unit fallbacks and per-placement completeness |
 | Export storage | `test_chunks.py`, `test_instancing.py`, `test_spill.py`, `test_compact_metadata.py` | Independent binary decoding, layout equivalence and bounded open arrays |
 | Sharing and reuse | `test_provenance.py`, `test_reuse_validation.py`, `test_viewstate.py` | Deterministic output, invalid reuse refusal and initial saved-state validation |
