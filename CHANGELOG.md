@@ -23,10 +23,12 @@ real compatibility boundary, not an afterthought:
   `code`.
 - A breaking change gets its own entry below under **Check before upgrading**
   showing the old access pattern next to the new one, not just a one-line
-  mention. The command-line interface (`--lazy`/`--diff`/`--gltf`/plain
-  export flags) is versioned independently and is not covered by this
-  policy; it has its own backward-compatibility expectations documented in
-  `docs/limitations.md`.
+  mention.
+
+The command line is not covered by these rules: any release can change options,
+defaults, exit codes and reports. Changes that can break scripts are listed under
+**Check before upgrading** too. What works with older exports and saved views is
+described in [export compatibility](docs/limitations.md#export-compatibility).
 
 Release tooling is documented in [docs/releasing.md](docs/releasing.md).
 Changelog entries are maintained by hand; development changes belong under
@@ -38,8 +40,9 @@ Distinct from the `gdml_inspector.api` policy above, this is the package's
 own version (`pyproject.toml`'s `version` field, what `--version` reports,
 what `pip show gdml-inspector` shows): **CalVer, `YYYY.M.PATCH`** — the
 year and month of the release, then a counter that restarts at 0 each month
-(`2026.12.0`, `2026.12.1`, `2027.1.0`). Releases up to 0.3.0 used Semantic
-Versioning. `pyproject.toml`'s `version` field is the one authoritative
+(`2026.12.0`, `2026.12.1`, `2027.1.0`). Between releases, `main` has a
+development version, such as `2026.12.1.dev0` after `2026.12.0`. Releases up
+to 0.3.0 used Semantic Versioning. `pyproject.toml`'s `version` field is the one authoritative
 value in the repo; `gdml_inspector.__version__` is always derived from the
 installed distribution's metadata
 (`importlib.metadata.version("gdml-inspector")`), never a second literal
@@ -263,6 +266,14 @@ process.
   - a memory budget no longer unloads a part of a layer that is just being shown.
 - The layers of a subsystem or a saved view load in parallel, as with **Load all**
   (#202).
+
+### Project
+
+- Between releases, the version is a development version, such as `2026.12.1.dev0`
+  after `2026.12.0`. A checkout reported the version of the last release before, and
+  so did its exports (#217).
+- The commands in the README and the user guide run as written in a checkout, and
+  `examples/detector-modified.gdml` is an example for `--diff` and `--compare` (#217).
 
 ## [2026.12.0] - 2026-12-23
 

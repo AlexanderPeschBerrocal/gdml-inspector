@@ -78,6 +78,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | Interchange | `test_gltf.py` | Independent GLB decoding, node transforms, mesh reuse, units and emitted schema subset |
 | Local server | `test_server.py` | Only the export is served, to local host names; private default folder of every export |
 | CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py` | Errors, portable exports, versions and release scripts in disposable repositories |
+| Documentation | `test_readme.py`, `test_documented_commands.py` | README links, and that the commands in the README and user guide run as written |
 | Browser interaction | `test_*browser*.py` | Actual rendered state and interactive behaviour across layouts |
 | JavaScript models | `test_appearance.py` | Appearance/presentation state and GPU-call models without a browser |
 | Optional backend | `test_pyg4ometry_backend.py` | Real backend identity, analytic bounds and Boolean meshing |

@@ -1,6 +1,6 @@
 # User guide
 
-[Documentation index](README.md) · [Installation](../README.md#quick-start)
+[Documentation index](README.md) · [Installation](../README.md#installation)
 
 ## Export and serve a viewer
 
@@ -73,7 +73,7 @@ switching projection keeps the camera orientation and target.
 - **Fit selection**, or **Focus** in the hierarchy/inspector, frames a selected subtree.
   Both show the whole target from every direction, also in narrow windows. A window
   or screenshot of another shape still shows it.
-- **Reset Camera** restores the initial orientation, centre and distance.
+- **Reset Camera**, called **Reset view** in the lazy viewer, restores the initial orientation, centre and distance.
 - In perspective you can zoom into the detector, past its outer parts. An
   orthographic view always shows the outermost parts; [cut them
   away](#cut-away-surfaces) to look inside.
@@ -372,7 +372,8 @@ It needs `--out`; for an export made without `--out`, pass the printed path.
 ## Compare two geometries
 
 ```bash
-gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
+gdml-inspector --diff examples/detector.gdml examples/detector-modified.gdml \
+  --report exports/diff.json
 ```
 
 The command parses both files without meshing, so every placement is compared
@@ -440,7 +441,8 @@ or unreadable file, a wrong option or a `--report` path that is one of the input
 ### View two geometries side by side
 
 ```bash
-gdml-inspector --compare nominal.gdml modified.gdml --out compare.html
+gdml-inspector --compare examples/detector.gdml examples/detector-modified.gdml \
+  --out exports/compare.html
 ```
 
 Writes one self-contained page with a full viewer for each file. The viewers'

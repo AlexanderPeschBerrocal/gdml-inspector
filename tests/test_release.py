@@ -84,6 +84,19 @@ def commit_all(repo: Path, message: str) -> None:
         subprocess.run(args, cwd=repo, env=_env(), check=True, capture_output=True)
 
 
+def set_version(repo: Path, version: str) -> None:
+    current = project_version(repo)
+    for name, before in (
+        ("pyproject.toml", ""),
+        ("uv.lock", 'name = "gdml-inspector"\n'),
+    ):
+        text = (repo / name).read_text(encoding="utf-8")
+        old = f'{before}version = "{current}"\n'
+        assert text.count(old) == 1, f"{name}: version not found; update this helper"
+        text = text.replace(old, f'{before}version = "{version}"\n')
+        (repo / name).write_text(text, encoding="utf-8")
+
+
 @pytest.fixture
 def bare_release_repo(tmp_path) -> Path:
     """A copy of the working tree as a fresh repo, as if the last release was
@@ -96,16 +109,7 @@ def bare_release_repo(tmp_path) -> Path:
         )
     repo = tmp_path / "repo"
     shutil.copytree(REPO_ROOT, repo, ignore=_ignore)
-    current = project_version(repo)
-    for name, before in (
-        ("pyproject.toml", ""),
-        ("uv.lock", 'name = "gdml-inspector"\n'),
-    ):
-        text = (repo / name).read_text(encoding="utf-8")
-        old = f'{before}version = "{current}"\n'
-        assert text.count(old) == 1, f"{name}: version not found; update this fixture"
-        text = text.replace(old, f'{before}version = "0.3.0"\n')
-        (repo / name).write_text(text, encoding="utf-8")
+    set_version(repo, "0.3.0")
     (repo / "CHANGELOG.md").write_text(
         "# Changelog\n\n## [Unreleased]\n", encoding="utf-8"
     )
@@ -356,7 +360,7 @@ def env_with_failing(folder: Path, tool: str, when: str) -> dict[str, str]:
     ("tool", "when"),
     [
         ("bump-my-version", "show"),
-        ("bump-my-version", "bump"),
+        ("bump-my-version", "replace"),
         ("uv", "lock"),
         ("git", "add"),
         ("git", "commit"),
@@ -379,6 +383,136 @@ def test_a_failed_step_says_why_and_is_undone(release_repo, tmp_path, tool, when
     # Nothing is left behind that stops the next attempt.
     again = release(release_repo)
     assert again.returncode == 0, again.stderr
+
+
+def git_output(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=repo, env=_env(), check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ("before", "expected"),
+    [
+        # The state of main between two releases, in the same and in a later month.
+        ("{month}.1.dev0", "{month}.1"),
+        ("{month}.10.dev0", "{month}.10"),
+        ("2020.3.8.dev0", "{month}.0"),
+        # The development version was forgotten after the last release.
+        ("{month}.0", "{month}.1"),
+    ],
+)
+def test_a_release_and_the_development_version_after_it(
+    bare_release_repo, tmp_path, before, expected
+):
+    repo = bare_release_repo
+    set_version(repo, before.format(month=this_month()))
+    version = expected.format(month=this_month())
+    add_changelog_section(repo, version)
+    commit_all(repo, "Before the release")
+    start = head(repo)
+    remote = tmp_path / "remote.git"
+    git_output(repo, "init", "-q", "--bare", "-b", "main", str(remote))
+    git_output(repo, "remote", "add", "origin", str(remote))
+
+    assert next_version(repo) == version
+    result = release(repo)
+    assert result.returncode == 0, result.stderr
+    assert "release.py --dev" in result.stdout
+    check = check_release(repo)
+    assert check.returncode == 0, check.stderr
+    dev = release(repo, "--dev")
+    assert dev.returncode == 0, dev.stderr
+    push = ("push", "-q", "--atomic", "origin", "HEAD:refs/heads/main")
+    git_output(repo, *push, f"refs/tags/v{version}")
+
+    # On the remote: the release, tagged, and one commit after it.
+    month, _, patch = version.rpartition(".")
+    assert project_version(repo) == f"{month}.{int(patch) + 1}.dev0"
+    assert is_clean(repo)
+    assert tags(remote) == [f"v{version}"]
+    assert git_output(remote, "rev-parse", "main~2") == start
+    tagged = git_output(remote, "rev-parse", f"v{version}^{{commit}}")
+    assert git_output(remote, "rev-parse", "main~1") == tagged
+    for commit in ("main~1", "main"):
+        changed = git_output(remote, "diff", "--name-only", f"{commit}~1", commit)
+        assert changed.split() == ["pyproject.toml", "uv.lock"]
+
+    # The publish workflow checks a fresh checkout of the tag.
+    fresh = tmp_path / "fresh"
+    git_output(tmp_path, "clone", "-q", "-b", f"v{version}", str(remote), str(fresh))
+    assert project_version(fresh) == version
+    check = check_release(fresh)
+    assert check.returncode == 0, check.stderr
+
+    # The development version itself is not a release, and the next one works.
+    assert "is not a CalVer" in check_release(repo).stderr
+    assert next_version(repo) == f"{month}.{int(patch) + 1}"
+
+
+def test_the_development_version_only_follows_a_release(release_repo):
+    # 0.3.0 is not CalVer; a development version already is one.
+    refused = release(release_repo, "--dev")
+    assert "--dev needs a released version, not 0.3.0" in refused.stderr
+    assert release(release_repo).returncode == 0
+    (release_repo / "README.md").write_text("dirty\n", encoding="utf-8")
+    assert "working tree is not clean" in release(release_repo, "--dev").stderr
+    git_output(release_repo, "checkout", "README.md")
+    assert release(release_repo, "--dev").returncode == 0
+    start = head(release_repo)
+
+    again = release(release_repo, "--dev")
+
+    assert again.returncode != 0
+    assert f"not {this_month()}.1.dev0" in again.stderr
+    assert head(release_repo) == start
+    assert is_clean(release_repo)
+
+
+@pytest.mark.parametrize(
+    ("tool", "when"),
+    [("bump-my-version", "replace"), ("uv", "lock"), ("git", "commit")],
+)
+def test_a_failed_development_version_leaves_the_release(
+    release_repo, tmp_path, tool, when
+):
+    assert release(release_repo).returncode == 0
+    start = head(release_repo)
+
+    env = env_with_failing(tmp_path / "bin", tool, when)
+    result = release(release_repo, "--dev", env=env)
+
+    assert result.returncode == 1
+    assert "failed with exit code 2: the reason" in result.stderr
+    assert head(release_repo) == start
+    assert is_clean(release_repo)
+    assert check_release(release_repo).returncode == 0
+
+
+def test_only_a_release_commit_has_a_release_version():
+    """Fails on the first change after a release without a development version."""
+    version = project_version(REPO_ROOT)
+    if not version.endswith(".dev0"):
+        subject = git_output(REPO_ROOT, "log", "-1", "--format=%s")
+        assert subject == f"Release: {version}", (
+            f"this is not the release {version}: run scripts/release.py --dev"
+        )
+
+
+def test_the_release_workflow_sets_the_development_version():
+    """After the check and the tag name, which need the release, and before the push."""
+    workflow = REPO_ROOT / ".github" / "workflows" / "release.yml"
+    text = workflow.read_text("utf-8")
+    steps = [
+        "scripts/release.py\n",
+        "scripts/check_release.py\n",
+        "VERSION=$(grep",
+        "scripts/release.py --dev\n",
+        "git push --atomic",
+    ]
+    positions = [text.find(step) for step in steps]
+    assert -1 not in positions
+    assert positions == sorted(positions)
 
 
 def test_next_says_why_it_failed(bare_release_repo, tmp_path):

@@ -982,7 +982,7 @@ wheels = [
 
 [[package]]
 name = "gdml-inspector"
-version = "2026.12.0"
+version = "2026.12.1.dev0"
 source = { editable = "." }
 
 [package.optional-dependencies]
