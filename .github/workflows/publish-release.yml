@@ -48,9 +48,8 @@ jobs:
       - name: Verify the wheel outside the checkout
         shell: bash
         run: |
-          # Same install/CLI smoke check as ci.yml's own wheel verification
-          # step; kept in sync by hand since this one additionally checks
-          # the built package against the pushed tag, not pyproject.toml.
+          # The same check as in ci.yml and release.yml, but against the pushed
+          # tag, not pyproject.toml; a test compares them.
           TAG="${GITHUB_REF_NAME}"
           DECLARED_VERSION="${TAG#v}"
           uv venv /tmp/inspector-wheel
