@@ -60,6 +60,27 @@ def workflow_runs(workflow: str, commit: str) -> Any:
         raise CheckFailed(f"GitHub's answer for {workflow} is not JSON") from error
 
 
+def newest_of_main() -> str | None:
+    """The commit main ends at on GitHub now; None if that is unknown."""
+    try:
+        return run(
+            "gh", "api", "repos/{owner}/{repo}/commits/refs/heads/main", "--jq", ".sha"
+        )
+    except CheckFailed:
+        return None
+
+
+def advice_for_missing_run(workflow: str, commit: str) -> str:
+    """GitHub starts runs on branches only, for the commit the branch ends at."""
+    if newest_of_main() == commit:
+        return f"Start one: gh workflow run {workflow} --ref main"
+    return (
+        f"It is not the newest commit of main, so start one on a temporary "
+        f"branch: git push origin {commit}:refs/heads/ci-check && "
+        f"gh workflow run {workflow} --ref ci-check"
+    )
+
+
 def problem(workflow: str, commit: str, answer: Any) -> str | None:
     """Why this answer does not show that the workflow passed, and what to do."""
     try:
@@ -84,11 +105,8 @@ def problem(workflow: str, commit: str, answer: Any) -> str | None:
         ) from error
 
     if not runs:
-        return (
-            f"{workflow}: no run for this commit. Start one on a branch that ends "
-            f"at it, for the newest commit of main: "
-            f"gh workflow run {workflow} --ref main"
-        )
+        advice = advice_for_missing_run(workflow, commit)
+        return f"{workflow}: no run for this commit. {advice}"
     for _, run_id, status, _, url in runs:
         if status != "completed":
             return (
@@ -134,7 +152,10 @@ def main(argv: list[str]) -> int:
     print(f"CI has not passed for {commit}:", file=sys.stderr)
     for text in problems:
         print(f"  - {text}", file=sys.stderr)
-    print("Start the release again when all of them have passed.", file=sys.stderr)
+    print(
+        'What to do then: see "The CI requirement" in docs/releasing.md.',
+        file=sys.stderr,
+    )
     if os.environ.get("GITHUB_ACTIONS") == "true":
         # Also shown on the summary page of the run.
         for text in problems:

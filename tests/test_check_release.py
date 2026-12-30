@@ -1,5 +1,6 @@
 """check_release.py: the release is on main and contains only tested code."""
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -114,6 +115,20 @@ def test_a_release_that_changes_more_than_the_version_is_refused(
     result = check(prepared)
     assert result.returncode == 1
     assert f"changes more than the version in {name}" in result.stderr
+
+
+def test_another_revision_of_the_lock_format_is_accepted(prepared):
+    """A newer uv may have written the lock file before the release."""
+    set_main(prepared, "HEAD~1")
+    lock = prepared / "uv.lock"
+    text = lock.read_text(encoding="utf-8")
+    changed = re.sub(r"(?m)^revision = \d+$", "revision = 0", text, count=1)
+    assert changed != text, "update this test"
+    lock.write_text(changed, encoding="utf-8")
+    amend(prepared)
+
+    result = check(prepared)
+    assert "changes more than the version" not in result.stderr
 
 
 def test_a_merge_commit_is_refused(prepared):

@@ -75,12 +75,15 @@ def version_key(version: str) -> tuple[int, ...] | None:
 
 
 def without_version(ref: str, name: str) -> dict[str, Any] | None:
-    """The contents of pyproject.toml or uv.lock except this package's version."""
+    """What pyproject.toml or uv.lock says, except for this package's version."""
     data = toml_at(ref, name)
     if data is None:
         return None
     if name == "pyproject.toml":
         data.get("project", {}).pop("version", None)
+    else:
+        # Belongs to uv's file format: another version of uv can change it.
+        data.pop("revision", None)
     for package in data.get("package", []):
         if package.get("name") == "gdml-inspector":
             package.pop("version", None)

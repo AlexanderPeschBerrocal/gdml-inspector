@@ -99,14 +99,24 @@ and **Publish release** checks them again, also for a tag pushed by hand.
 
 The message names each workflow that is missing and the command that helps:
 
-- **Not finished**: wait, then start the release again.
+- **Not finished**: wait for it.
 - **Cancelled**, or failed for a reason outside the code: `gh run rerun RUN_ID`.
 - **Failed because of the code**: fix it on `main` through a pull request.
 - **No run**, for example because the commit message contains `[skip ci]`, or
   the newest commit of `main` was pushed by the **Release** workflow: start one with
   `gh workflow run ci.yml --ref main`, and the same for the other workflows.
-  For a commit that is no longer the newest, push a branch that ends at it and
-  use that as `--ref`.
+  For a commit that is not the newest of `main`, the message gives the commands
+  for a temporary branch `ci-check` instead. Delete it when the runs have finished:
+  `git push origin --delete ci-check`.
+
+When all runs have passed, continue where the check stopped you:
+
+- **Before the release** (`check_ci.py` on your machine or the **Release**
+  workflow): nothing was pushed. Run the script again, or start the workflow again
+  as a new run.
+- **In Publish release**: the tag is already there, so do not start another
+  release. Retry the publication as described in
+  [If something goes wrong](#if-something-goes-wrong).
 
 If you add a workflow that tests pushes to `main`, add it to
 `REQUIRED_WORKFLOWS` in `scripts/check_ci.py`; a test compares the two.
@@ -146,11 +156,8 @@ not configured here; see issue #22 and the `Docker distribution` issue
   issue (e.g. re-run with a clean tree, or on `main`) and start over —
   nothing has been pushed yet.
 - **CI has not passed**: see [the CI requirement](#the-ci-requirement). If
-  **Release** stopped, nothing was pushed: start it again as a new run. If
-  **Publish release** stopped, the tag is already there: get the runs of the
-  commit before the release to pass, then retry as described below for a failed
-  publication. If they fail because of the code, do not publish this version; fix
-  `main` and make a new release.
+  **Publish release** says so and the tests fail because of the code, do not
+  publish this version; fix `main` and make a new release.
 - **The Release workflow could not push**: `main` got a new commit after the
   check. Nothing was pushed. Wait for CI on the new commit and start a new run;
   rerunning the old one would use the old commit again.
@@ -172,7 +179,8 @@ not configured here; see issue #22 and the `Docker distribution` issue
   gh workflow run publish-release.yml --ref vYYYY.M.PATCH
   ```
 
-  Do not recreate or force-push the tag to retry publication.
+  Do not recreate or force-push the tag to retry publication: **Publish release**
+  stops if the tag is no longer on the commit that the packages were built from.
 - **A tag or release already exists for the version you're trying to
   prepare**: `release.py` refuses outright rather than overwriting
   anything; delete the stray local tag (`git tag -d vYYYY.M.PATCH`) if it was

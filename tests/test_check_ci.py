@@ -37,6 +37,9 @@ RECORDED_CANCELLED = {
 FAKE_GH = f"""#!{sys.executable}
 import json, os, pathlib, re, sys
 folder = pathlib.Path(os.environ["FAKE_GH"])
+if sys.argv[2:] == ["repos/{{owner}}/{{repo}}/commits/refs/heads/main", "--jq", ".sha"]:
+    main = folder / "main"
+    sys.exit("gh: HTTP 500" if not main.exists() else print(main.read_text()))
 name, commit = re.fullmatch(
     r"repos/{{owner}}/{{repo}}/actions/workflows/([^/]+)/runs"
     r"\\?head_sha=([0-9a-f]{{40}})&per_page=100",
@@ -86,6 +89,7 @@ class Checkout:
         self.git("init", "-q", "-b", "main")
         self.git("add", "-A")
         self.git(*identity, "commit", "-q", "-m", "Tested commit")
+        self.write("main", self.git("rev-parse", "HEAD"))
         for workflow in REQUIRED:
             self.answer(workflow, ci_run())
 
@@ -133,6 +137,23 @@ def test_every_workflow_is_required(checkout, workflow):
     assert f"{workflow}: no run for this commit" in result.stderr
     assert f"gh workflow run {workflow} --ref main" in result.stderr
     assert result.stderr.count("  - ") == 1
+
+
+@pytest.mark.parametrize("main", ["0" * 40, None])
+def test_a_missing_run_of_an_older_commit_needs_a_branch(checkout, main):
+    """As in publish-release.yml, or if GitHub does not say where main ends."""
+    if main is None:
+        (checkout.answers / "main").unlink()
+    else:
+        checkout.write("main", main)
+    checkout.answer("ci.yml")
+    result = checkout.check()
+    commit = checkout.git("rev-parse", "HEAD")
+    assert result.returncode == 1
+    assert f"git push origin {commit}:refs/heads/ci-check && " in result.stderr
+    assert "gh workflow run ci.yml --ref ci-check" in result.stderr
+    assert "--ref main" not in result.stderr
+    assert "docs/releasing.md" in result.stderr
 
 
 @pytest.mark.parametrize(

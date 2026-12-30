@@ -77,7 +77,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | API and comparison | `test_api.py`, `test_diff.py`, `test_diff_missed_changes.py`, `test_diff_units.py`, `test_compare.py`, `test_compare_browser.py`, `test_visual_diff_browser.py` | Public contract, matching/classification and comparison limits |
 | Interchange | `test_gltf.py` | Independent GLB decoding, node transforms, mesh reuse, units and emitted schema subset |
 | Local server | `test_server.py` | Only the export is served, to local host names; private default folder of every export |
-| CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py`, `test_check_release.py`, `test_check_ci.py` | Errors, portable exports, versions and release scripts in disposable repositories |
+| CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py`, `test_check_release.py`, `test_check_ci.py`, `test_release_workflows.py` | Errors, portable exports, versions and release scripts in disposable repositories |
 | Browser interaction | `test_*browser*.py` | Actual rendered state and interactive behaviour across layouts |
 | JavaScript models | `test_appearance.py` | Appearance/presentation state and GPU-call models without a browser |
 | Optional backend | `test_pyg4ometry_backend.py` | Real backend identity, analytic bounds and Boolean meshing |

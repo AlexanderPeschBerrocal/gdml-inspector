@@ -79,11 +79,18 @@ jobs:
         # both, because it is not a fast-forward.
         run: |
           git fetch "$RUNNER_TEMP/release.bundle" "+refs/heads/main:refs/heads/release" "+refs/tags/${TAG}:refs/tags/${TAG}"
-          CHANGED=$(git diff --name-only "$GITHUB_SHA" refs/heads/release | paste -sd ' ')
-          if [ "$CHANGED" != "pyproject.toml uv.lock" ]; then
-            echo "::error::The release changes '$CHANGED', not exactly pyproject.toml and uv.lock."
-            exit 1
-          fi
+          # Push nothing but the tagged release commit, directly after the
+          # tested commit, and at most one more, for the development version.
+          refuse() { echo "::error::$1 Nothing was pushed."; exit 1; }
+          RELEASE=$(git rev-parse --verify "refs/tags/${TAG}^{commit}")
+          LAST=$(git rev-parse --verify refs/heads/release)
+          [ "$(git cat-file -t "refs/tags/${TAG}")" = tag ] || refuse "${TAG} is not an annotated tag."
+          [ "$(git log -1 --format=%P "$RELEASE")" = "$GITHUB_SHA" ] || refuse "${TAG} is not on the commit directly after ${GITHUB_SHA}."
+          [ "$LAST" = "$RELEASE" ] || [ "$(git log -1 --format=%P "$LAST")" = "$RELEASE" ] || refuse "main would not end at ${TAG} or one commit after it."
+          for COMMIT in "$RELEASE" "$LAST"; do
+            CHANGED=$(git diff --name-only --no-renames "${COMMIT}~1" "$COMMIT" | paste -sd ' ')
+            [ "$CHANGED" = "pyproject.toml uv.lock" ] || refuse "${COMMIT} changes '${CHANGED}', not exactly pyproject.toml and uv.lock."
+          done
           git push --atomic origin "refs/heads/release:refs/heads/main" "refs/tags/${TAG}"
         env:
           TAG: ${{ needs.prepare.outputs.tag }}

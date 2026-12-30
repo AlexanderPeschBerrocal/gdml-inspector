@@ -110,6 +110,13 @@ jobs:
       - name: Create the GitHub Release
         shell: bash
         run: |
+          # The tag can have moved since the build, above all if only this job
+          # is run again. "commits" gives the commit of an annotated tag.
+          COMMIT=$(gh api "repos/${GITHUB_REPOSITORY}/commits/refs/tags/${GITHUB_REF_NAME}" --jq .sha)
+          if [ "$COMMIT" != "$GITHUB_SHA" ]; then
+            echo "::error::${GITHUB_REF_NAME} is now on '${COMMIT}', but the packages were built from ${GITHUB_SHA}."
+            exit 1
+          fi
           if [ -s release/notes.md ]; then
             NOTES_FLAG=--notes-file=release/notes.md
           else
