@@ -385,6 +385,29 @@ def test_a_failed_step_says_why_and_is_undone(release_repo, tmp_path, tool, when
     assert again.returncode == 0, again.stderr
 
 
+def test_a_tag_made_just_before_an_interruption_is_undone(release_repo, tmp_path):
+    env = _env()
+    real = shutil.which("git", path=env["PATH"])
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    fake = folder / "git"
+    # Makes the tag, but the script does not get that far.
+    fake.write_text(
+        f'#!/bin/sh\n"{real}" "$@" || exit\n[ "$1 $2" != "tag -a" ]\n',
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    env["PATH"] = os.pathsep.join([str(folder), env["PATH"]])
+    start = head(release_repo)
+
+    result = release(release_repo, env=env)
+
+    assert result.returncode == 1
+    assert head(release_repo) == start
+    assert is_clean(release_repo)
+    assert tags(release_repo) == []
+
+
 def git_output(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", *args], cwd=repo, env=_env(), check=True, capture_output=True, text=True

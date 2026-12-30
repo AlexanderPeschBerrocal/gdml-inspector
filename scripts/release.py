@@ -192,6 +192,8 @@ def prepare(argv: list[str] | None) -> int:
         commit_version(predicted, f"Release: {predicted}")
         git("tag", "-a", tag, "-m", f"gdml-inspector {predicted}")
     except BaseException:  # also Ctrl+C
+        # The checks above made sure that the tag did not exist before.
+        git_or_none("tag", "-d", tag)
         undo(start)
         raise
 
