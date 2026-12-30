@@ -2,8 +2,8 @@ name: Tests and distribution
 # Branch pushes are tested through their pull request, so each commit runs
 # once; main is tested after every merge. A newer push to the same pull
 # request cancels the run it replaces. Every other run has a concurrency group
-# of its own: in a shared group GitHub keeps only one waiting run and drops the
-# others, even with cancel-in-progress off.
+# of its own: in a shared group GitHub by default keeps only one waiting run and
+# drops the others, even with cancel-in-progress off.
 on:
   push:
     branches: [main]
