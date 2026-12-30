@@ -549,8 +549,16 @@ def placement_matrix(
 def add_tri(tris: list[Triangle], a: Vec3, b: Vec3, c: Vec3) -> None:
     ux, uy, uz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
     vx, vy, vz = c[0] - a[0], c[1] - a[1], c[2] - a[2]
+    wx, wy, wz = c[0] - b[0], c[1] - b[1], c[2] - b[2]
     nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-    if nx * nx + ny * ny + nz * nz > 1e-16:
+    max_edge_sq = max(
+        ux * ux + uy * uy + uz * uz,
+        vx * vx + vy * vy + vz * vz,
+        wx * wx + wy * wy + wz * wz,
+    )
+    # Reject near-collinear roundoff below a height of 1e-14 times the longest edge.
+    cross_sq = nx * nx + ny * ny + nz * nz
+    if cross_sq > max_edge_sq * max_edge_sq * 1e-28:
         tris.append((a, b, c))
 
 
