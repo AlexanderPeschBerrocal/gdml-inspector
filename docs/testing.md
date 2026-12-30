@@ -80,6 +80,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py` | Errors, portable exports, versions and release scripts in disposable repositories |
 | Browser interaction | `test_*browser*.py` | Actual rendered state and interactive behaviour across layouts |
 | JavaScript models | `test_appearance.py` | Appearance/presentation state and GPU-call models without a browser |
+| Package metadata | `test_package_metadata.py` | Classifiers, project URLs, the `py.typed` marker and the public API's types, read from the installed package |
 | Optional backend | `test_pyg4ometry_backend.py` | Real backend identity, analytic bounds and Boolean meshing |
 
 Test files live in [tests](../tests/). JavaScript model checks use Node from PATH
