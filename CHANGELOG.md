@@ -212,6 +212,12 @@ process.
   and the reasons, and neither it nor the comparison page says "No differences in the
   compared fields" (#195).
 
+### Releases
+
+- A release is only made from a commit of `main` for which all CI workflows passed,
+  also if the tag is pushed by hand. The packages are built in a job that cannot
+  write to the repository (#219).
+
 ### Viewers
 
 - Surfaces are shaded, so the faces of an opaque solid can be told apart. Untick

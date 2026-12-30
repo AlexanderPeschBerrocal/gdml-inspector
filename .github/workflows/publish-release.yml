@@ -8,11 +8,14 @@ on:
 permissions:
   contents: read
 jobs:
-  publish:
+  # Runs the project's code and build tools, so it cannot write to the
+  # repository.
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+      actions: read  # the CI results
     steps:
       - name: Refuse to publish anything but a version tag
         if: github.ref_type != 'tag' || !startsWith(github.ref_name, 'v')
@@ -32,7 +35,14 @@ jobs:
       - name: Install the locked development environment
         run: uv sync --locked
       - name: Re-validate the release independently of the workflow that pushed it
-        run: uv run --no-sync python scripts/check_release.py
+        run: uv run --no-sync python scripts/check_release.py --published
+      - name: Require that CI passed for the commit before the release commit
+        # The release commit only changes the version, as checked above, and
+        # has no CI runs of its own if release.yml pushed it.
+        run: python3 scripts/check_ci.py HEAD~1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
       - name: Build with the locked build tools
         run: uv run --no-sync python -m build --no-isolation
       - name: Verify the wheel outside the checkout
@@ -67,19 +77,44 @@ jobs:
           esac
           /tmp/inspector-wheel/bin/gdml-inspector "$GITHUB_WORKSPACE/examples/detector.gdml" --backend python --out /tmp/detector.html
           /tmp/inspector-wheel/bin/gdml-inspector --lazy "$GITHUB_WORKSPACE/examples/detector.gdml" --backend python --out /tmp/detector-lazy.html
-      - name: Extract this version's CHANGELOG section
+      - name: Collect the packages and this version's CHANGELOG section
         shell: bash
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          uv run --no-sync python scripts/release_notes.py "${VERSION}" > /tmp/release-notes.md
-          if [ -s /tmp/release-notes.md ]; then
-            echo "NOTES_FLAG=--notes-file=/tmp/release-notes.md" >> "$GITHUB_ENV"
-          else
+          mkdir release
+          cp dist/*.whl dist/*.tar.gz release/
+          uv run --no-sync python scripts/release_notes.py "${VERSION}" > release/notes.md
+          if [ ! -s release/notes.md ]; then
             echo "::warning::No CHANGELOG.md section found for ${VERSION}; falling back to generated notes."
-            echo "NOTES_FLAG=--generate-notes" >> "$GITHUB_ENV"
           fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          overwrite: true  # when all jobs are run again
+
+  # May write to the repository, so it only runs gh: no checkout, no build.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
       - name: Create the GitHub Release
-        run: gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${GITHUB_REF_NAME}" "${NOTES_FLAG}" dist/*.whl dist/*.tar.gz
+        shell: bash
+        run: |
+          if [ -s release/notes.md ]; then
+            NOTES_FLAG=--notes-file=release/notes.md
+          else
+            NOTES_FLAG=--generate-notes
+          fi
+          gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --title "${GITHUB_REF_NAME}" "${NOTES_FLAG}" release/*.whl release/*.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}
