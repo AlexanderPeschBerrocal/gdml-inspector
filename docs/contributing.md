@@ -65,6 +65,10 @@ uv sync --locked --extra pyg4ometry
 uv run --no-sync pytest --fail-on-skip tests/test_pyg4ometry_backend.py tests/test_solid_orientation.py
 ```
 
+The extra asks for the oldest pyg4ometry version that passes these tests. CI runs
+them only with the locked version. If the backend needs something newer, raise the
+bound in `pyproject.toml`, then run `uv lock`.
+
 Wheel availability depends on platform and release; a universal lock is not a
 promise that a native wheel exists everywhere. The dedicated optional-backend CI
 job runs on Ubuntu, separately from base-package testing.

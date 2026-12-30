@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- detector.gdml with four changes, to try the comparison:
+     a second pixel layer, end caps 30 mm further out, a support tube of
+     aluminium instead of iron, and a strip barrel that is 60 mm shorter. -->
+<gdml>
+  <materials>
+    <material name="Galactic" Z="1"><D value="1e-25" unit="g/cm3"/><atom value="1.01"/></material>
+    <material name="G4_Si" Z="14"><D value="2.33" unit="g/cm3"/><atom value="28.0855"/></material>
+    <material name="G4_Al" Z="13"><D value="2.699" unit="g/cm3"/><atom value="26.9815"/></material>
+  </materials>
+  <solids>
+    <box name="world_box" x="1000" y="1000" z="1600" lunit="mm"/>
+    <tube name="pixel_barrel" rmin="30" rmax="32" z="300" startphi="0" deltaphi="360" aunit="deg" lunit="mm"/>
+    <tube name="pixel_barrel_outer" rmin="60" rmax="62" z="400" startphi="0" deltaphi="360" aunit="deg" lunit="mm"/>
+    <tube name="strip_barrel" rmin="90" rmax="93" z="540" startphi="0" deltaphi="360" aunit="deg" lunit="mm"/>
+    <tube name="pixel_disk" rmin="30" rmax="110" z="3" startphi="0" deltaphi="360" aunit="deg" lunit="mm"/>
+    <tube name="support_tube" rmin="140" rmax="145" z="800" startphi="0" deltaphi="360" aunit="deg" lunit="mm"/>
+  </solids>
+  <structure>
+    <volume name="pixel"><materialref ref="G4_Si"/><solidref ref="pixel_barrel"/></volume>
+    <volume name="pixel_outer"><materialref ref="G4_Si"/><solidref ref="pixel_barrel_outer"/></volume>
+    <volume name="strip"><materialref ref="G4_Si"/><solidref ref="strip_barrel"/></volume>
+    <volume name="pixel_endcap"><materialref ref="G4_Si"/><solidref ref="pixel_disk"/></volume>
+    <volume name="support"><materialref ref="G4_Al"/><solidref ref="support_tube"/></volume>
+    <volume name="world">
+      <materialref ref="Galactic"/><solidref ref="world_box"/>
+      <physvol name="pixel_barrel"><volumeref ref="pixel"/></physvol>
+      <physvol name="pixel_barrel_outer"><volumeref ref="pixel_outer"/></physvol>
+      <physvol name="strip_barrel"><volumeref ref="strip"/></physvol>
+      <physvol name="pixel_endcap_plus"><volumeref ref="pixel_endcap"/><position x="0" y="0" z="380" unit="mm"/></physvol>
+      <physvol name="pixel_endcap_minus"><volumeref ref="pixel_endcap"/><position x="0" y="0" z="-380" unit="mm"/></physvol>
+      <physvol name="support"><volumeref ref="support"/></physvol>
+    </volume>
+  </structure>
+  <setup name="Default" version="1.0"><world ref="world"/></setup>
+</gdml>

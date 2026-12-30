@@ -231,13 +231,12 @@ def test_the_scale_bar_is_right_in_a_narrow_window(viewer):
     next_frames(viewer.page)
     x, y, z = viewer.page.evaluate("cameraTarget(cameraState())")
     pixels = viewer.project([x + 10, y, z])[0] - viewer.project([x, y, z])[0]
-    bar = viewer.page.evaluate(
-        "scaleBarFor(cameraState(), Math.min(canvas.clientWidth, canvas.clientHeight))"
-    )
+    length, unit = viewer.page.inner_text("#scaleBarLabel").split()[:2]
+    millimetres = float(length) * {"mm": 1, "m": 1000}[unit]
     shown = viewer.page.eval_on_selector(
         "#scaleBarLine", "e => parseFloat(e.style.width)"
     )
-    assert shown == pytest.approx(bar["mm"] * pixels / 10, abs=0.5)
+    assert shown == pytest.approx(millimetres * pixels / 10, abs=0.5)
 
 
 @pytest.mark.parametrize("projection", PROJECTIONS)

@@ -46,6 +46,8 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+      - name: Set the development version after the release, in a second commit
+        run: uv run --no-sync python scripts/release.py --dev
       - name: Pack everything new on main and the tag for the next job
         run: git bundle create "$RUNNER_TEMP/release.bundle" refs/heads/main "refs/tags/${TAG}" "^${GITHUB_SHA}"
         env:
@@ -74,7 +76,7 @@ jobs:
         with:
           name: release-commit
           path: ${{ runner.temp }}
-      - name: Push the release commit and tag atomically
+      - name: Push both commits and the tag atomically
         # If main got a new commit after the CI check, git rejects the push of
         # both, because it is not a fast-forward.
         run: |

@@ -32,7 +32,8 @@ and a JavaScript build toolchain are not required.
 
 ## Installation
 
-The package is not yet published to PyPI; install it from a checkout:
+The package is not yet published to PyPI. To try it with the bundled example, or to
+use the development version, install it from a checkout:
 
 ```bash
 git clone https://github.com/AlexanderPeschBerrocal/gdml-inspector.git
@@ -45,6 +46,11 @@ python -m pip install .
 The optional `--backend pyg4ometry` needs
 `python -m pip install '.[pyg4ometry]'`.
 
+To install a release without a checkout, download the `.whl` file from the
+[latest release](https://github.com/AlexanderPeschBerrocal/gdml-inspector/releases/latest)
+and run `python -m pip install` with the path of that file, in a virtual
+environment as above.
+
 ## Quick start
 
 ```bash
@@ -56,26 +62,31 @@ Replace `examples/detector.gdml` with your own file to explore another geometry.
 
 ## Usage
 
+The commands use the files in `examples/` and run in the checkout. With `--serve`,
+press Ctrl+C to stop the server.
+
 ```bash
 # Portable single HTML file (opens from file://, no network needed)
-gdml-inspector detector.gdml --out exports/detector.html
+gdml-inspector examples/detector.gdml --out exports/detector.html
 
 # Large detector: lazy export that loads subsystems on demand (needs HTTP)
-gdml-inspector detector.gdml --lazy --out exports/detector.html --serve
+gdml-inspector examples/detector.gdml --lazy --out exports/detector-lazy.html --serve
 
-# Compare two geometries: structural report, or side-by-side/overlay page
-gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
-gdml-inspector --compare nominal.gdml modified.gdml --out compare.html
+# Compare two geometries: a report of the changes (exit code 1: there are some)
+gdml-inspector --diff examples/detector.gdml examples/detector-modified.gdml --report exports/diff.json
+
+# The same as a page with both geometries side by side or overlaid
+gdml-inspector --compare examples/detector.gdml examples/detector-modified.gdml --out exports/compare.html
 
 # Export to glTF/GLB for other 3D tools
-gdml-inspector --gltf detector.gdml --out exports/detector.glb
+gdml-inspector --gltf examples/detector.gdml --out exports/detector.glb
 ```
 
 ```python
 from pathlib import Path
 from gdml_inspector.api import Geometry
 
-geometry = Geometry.load(Path("detector.gdml"), backend="python")
+geometry = Geometry.load(Path("examples/detector.gdml"), backend="python")
 print(len(geometry.placements), geometry.bounds, geometry.diagnostics)
 ```
 

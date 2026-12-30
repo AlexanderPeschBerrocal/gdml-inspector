@@ -71,16 +71,22 @@ function clipFinite(value, fallback) {
   return typeof n === 'number' && Number.isFinite(n) ? n : fallback;
 }
 
-// Accepts anything (e.g. a saved view's JSON) and returns a valid state:
-// unknown keys dropped, bad values replaced by defaults, angles clamped.
+// The same direction from -180 to 180 degrees, the range of the slider.
+function clipStartAngle(deg) {
+  return deg >= -180 && deg <= 180 ? deg : (((deg + 180) % 360) + 360) % 360 - 180;
+}
+function clipWidthAngle(deg) { return Math.min(359, Math.max(1, deg)); }
+
+// Accepts anything (e.g. a saved view's JSON) and returns a valid state: unknown
+// keys dropped, bad values replaced by defaults, angles brought into their range.
 function sanitizeClipState(input, bbox) {
   const base = defaultClipState(bbox);
   if (!input || typeof input !== 'object') return base;
   const phi = input.phi && typeof input.phi === 'object' ? input.phi : {};
   base.phi = {
     enabled: phi.enabled === true,
-    startDeg: Math.min(180, Math.max(-180, clipFinite(phi.startDeg, base.phi.startDeg))),
-    widthDeg: Math.min(359, Math.max(1, clipFinite(phi.widthDeg, base.phi.widthDeg))),
+    startDeg: clipStartAngle(clipFinite(phi.startDeg, base.phi.startDeg)),
+    widthDeg: clipWidthAngle(clipFinite(phi.widthDeg, base.phi.widthDeg)),
     mode: phi.mode === 'keep' ? 'keep' : 'remove',
   };
   const given = Array.isArray(input.planes) ? input.planes : [];
@@ -276,31 +282,41 @@ function buildClipPanel(root, {bbox, onChange}) {
   // A slider and its numeric box edit the same value; either one updates
   // the other, and the state keeps the exact number typed even when it lies
   // outside the slider's range.
+  // Leaving a box, or Enter, replaces what is not applied as typed: an angle
+  // outside its range, or no number at all. While typing the text stays, as it
+  // may be the start of another number.
+  function showApplied(number, read) {
+    number.addEventListener('change', () => { if (parseFloat(number.value) !== read()) number.value = fmt(read()); });
+  }
   function link(slider, number, read, write) {
     slider.addEventListener('input', () => { write(parseFloat(slider.value)); number.value = fmt(read()); commit(); });
     number.addEventListener('input', () => {
       const v = parseFloat(number.value);
       if (!Number.isFinite(v)) return;
       write(v);
-      slider.value = v;
+      slider.value = read();
       commit();
     });
+    showApplied(number, read);
   }
   $('clipPhiEnabled').addEventListener('change', e => { state.phi.enabled = e.target.checked; commit(); });
   $('clipPhiMode').addEventListener('change', e => { state.phi.mode = e.target.value === 'keep' ? 'keep' : 'remove'; commit(); });
-  link($('clipPhiStart'), $('clipPhiStartNumber'), () => state.phi.startDeg, v => { state.phi.startDeg = Math.min(180, Math.max(-180, v)); });
-  link($('clipPhiWidth'), $('clipPhiWidthNumber'), () => state.phi.widthDeg, v => { state.phi.widthDeg = Math.min(359, Math.max(1, v)); });
+  link($('clipPhiStart'), $('clipPhiStartNumber'), () => state.phi.startDeg, v => { state.phi.startDeg = clipStartAngle(v); });
+  link($('clipPhiWidth'), $('clipPhiWidthNumber'), () => state.phi.widthDeg, v => { state.phi.widthDeg = clipWidthAngle(v); });
   for (const id of CLIP_PLANE_IDS) {
     $(`clipPlane-${id}-enabled`).addEventListener('change', e => { planeOf(id).enabled = e.target.checked; commit(); });
     link($(`clipPlane-${id}-slider`), $(`clipPlane-${id}-number`), () => planeOf(id).value, v => { planeOf(id).value = v; });
   }
   $('clipPlane-custom-enabled').addEventListener('change', e => { planeOf('custom').enabled = e.target.checked; commit(); });
-  ['Nx', 'Ny', 'Nz'].forEach((name, i) => $(`clipCustom${name}`).addEventListener('input', e => {
-    const v = parseFloat(e.target.value);
-    if (!Number.isFinite(v)) return;
-    planeOf('custom').normal[i] = v;
-    commit();
-  }));
+  ['Nx', 'Ny', 'Nz'].forEach((name, i) => {
+    $(`clipCustom${name}`).addEventListener('input', e => {
+      const v = parseFloat(e.target.value);
+      if (!Number.isFinite(v)) return;
+      planeOf('custom').normal[i] = v;
+      commit();
+    });
+    showApplied($(`clipCustom${name}`), () => planeOf('custom').normal[i]);
+  });
   link($('clipCustomOffsetSlider'), $('clipCustomOffset'), () => planeOf('custom').offset, v => { planeOf('custom').offset = v; });
 
   const planesOff = () => state.planes.forEach(p => { p.enabled = false; });

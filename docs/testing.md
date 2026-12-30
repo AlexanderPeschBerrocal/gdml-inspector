@@ -71,6 +71,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | Parsing and geometry | `test_parser.py`, `test_units.py`, `test_transforms.py`, `test_meshes.py`, `test_invariants.py` | Analytic dimensions, transform conventions, expressions, references and selected mesh properties |
 | Solids and Booleans | `test_solid_orientation.py`, `test_booleans.py` | Closed outward-wound primitives, exact planar volumes, Geant4 length conventions, exact Boolean volumes with transformed operands, and fallbacks |
 | Camera | `test_camera_browser.py`, `test_navigation_browser.py`, `test_fit_zoom_browser.py`, `test_depth_browser.py` | Projection, input, framing, zoom limits and depth, judged by projected positions and pixels |
+| Redraws | `test_redraw_browser.py` | The canvas is up to date after every control and action, and an idle or hidden view draws nothing |
 | Budgets and diagnostics | `test_limits.py`, `test_diagnostics.py`, `test_known_limitations.py`, `test_completeness.py` | Whole-object caps, warnings, aggregation, unit fallbacks and per-placement completeness |
 | Export storage | `test_chunks.py`, `test_instancing.py`, `test_spill.py`, `test_compact_metadata.py` | Independent binary decoding, layout equivalence and bounded open arrays |
 | Sharing and reuse | `test_provenance.py`, `test_reuse_validation.py`, `test_viewstate.py` | Deterministic output, invalid reuse refusal and initial saved-state validation |
@@ -78,8 +79,10 @@ under `test-results/screenshots/`. Each CI browser job uploads
 | Interchange | `test_gltf.py` | Independent GLB decoding, node transforms, mesh reuse, units and emitted schema subset |
 | Local server | `test_server.py` | Only the export is served, to local host names; private default folder of every export |
 | CLI and packaging | `test_cli.py`, `test_exports.py`, `test_version.py`, `test_release.py`, `test_check_release.py`, `test_check_ci.py`, `test_release_workflows.py` | Errors, portable exports, versions and release scripts in disposable repositories |
+| Documentation | `test_readme.py`, `test_documented_commands.py` | README links, and that the commands in the README and user guide run as written |
 | Browser interaction | `test_*browser*.py` | Actual rendered state and interactive behaviour across layouts |
 | JavaScript models | `test_appearance.py` | Appearance/presentation state and GPU-call models without a browser |
+| Package metadata | `test_package_metadata.py` | Classifiers, project URLs, the `py.typed` marker and the public API's types, read from the installed package |
 | Optional backend | `test_pyg4ometry_backend.py` | Real backend identity, analytic bounds and Boolean meshing |
 
 Test files live in [tests](../tests/). JavaScript model checks use Node from PATH
@@ -182,8 +185,11 @@ largely unexercised in that run. Generate a fresh report for today's code.
 | `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate the release, require green CI for the commit before it, build, smoke-test and publish GitHub Release artifacts |
 
 Branch pushes run only through their pull request, so each commit is tested
-once; a newer push to the same pull request cancels the run it replaces. Runs on
-`main` are never cancelled.
+once; a newer push to the same pull request cancels the run it replaces. A push to
+`main` never cancels or replaces another run, so every push is tested, also when
+several follow each other quickly. The exception is the release commit: GitHub
+starts no push workflows for a commit pushed by `release.yml`. Runs on `main` can
+overlap; jobs beyond GitHub's limit for the account wait for a free runner.
 
 Workflow files under [.github/workflows](../.github/workflows/) are authoritative
 for tool versions and job details. Ordinary CI does not push commits or publish
