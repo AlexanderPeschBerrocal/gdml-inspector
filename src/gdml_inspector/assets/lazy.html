@@ -718,10 +718,13 @@ void main() {
 // It is part of the fill shader, so clipping, hiding and instancing apply to the
 // lines for free. Needs OES_standard_derivatives (nearly universal in WebGL1).
 const derivativesExt=gl.getExtension('OES_standard_derivatives');
+// Translucent surfaces use weighted blended order-independent transparency
+// (assets/oit.js) where the browser can render to half-float targets.
+const oit=createOit(gl);
 const fragmentShader=shader(gl.FRAGMENT_SHADER, SHADING_EXTENSION + CLIP_FRAGMENT_PRECISION + `
 varying vec4 v_color; varying vec3 v_world; varying float v_highlight; varying float v_vis; varying vec3 v_bary; varying float v_feature;
 uniform float u_opacity; uniform float u_fill; uniform float u_wire; uniform float u_edge_mode; uniform vec4 u_wire_color; uniform vec4 u_highlight_color;
-` + CLIP_GLSL + OIT_GLSL + SHADING_GLSL + `
+` + CLIP_GLSL + oit.glsl + SHADING_GLSL + `
 void main() {
   float shade=shadeSurface();
   if (v_vis<0.5) discard;
@@ -753,6 +756,7 @@ void main() {
 `);
 const program=gl.createProgram(); gl.attachShader(program,vertexShader); gl.attachShader(program,fragmentShader); gl.linkProgram(program);
 if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+oit.prepare(program);
 const locations={
   pos:gl.getAttribLocation(program,'a_pos'), color:gl.getAttribLocation(program,'a_color'), id:gl.getAttribLocation(program,'a_id'), vis:gl.getAttribLocation(program,'a_vis'), bary:gl.getAttribLocation(program,'a_bary'), edge:gl.getAttribLocation(program,'a_feature'),
   fill:gl.getUniformLocation(program,'u_fill'), wire:gl.getUniformLocation(program,'u_wire'), edgeMode:gl.getUniformLocation(program,'u_edge_mode'), wireColor:gl.getUniformLocation(program,'u_wire_color'), highlightColor:gl.getUniformLocation(program,'u_highlight_color'),
@@ -830,6 +834,7 @@ void main() {
 `);
 const programInst=gl.createProgram(); gl.attachShader(programInst,instVertexShader); gl.attachShader(programInst,fragmentShader); gl.linkProgram(programInst);
 if (!gl.getProgramParameter(programInst,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(programInst));
+oit.prepare(programInst);
 const instLocations={
   pos:gl.getAttribLocation(programInst,'a_pos'), m0:gl.getAttribLocation(programInst,'a_m0'), m1:gl.getAttribLocation(programInst,'a_m1'),
   m2:gl.getAttribLocation(programInst,'a_m2'), color:gl.getAttribLocation(programInst,'a_color'), id:gl.getAttribLocation(programInst,'a_id'),
@@ -963,9 +968,6 @@ function updateScaleBar() {
   document.getElementById('scaleBarLine').style.width=bar.px+'px';
   document.getElementById('scaleBarLabel').textContent=bar.label+(projection==='perspective' ? ' (at the target)' : '');
 }
-// Translucent surfaces use weighted blended order-independent transparency
-// (assets/oit.js) where the browser can render to half-float targets.
-const oit=createOit(gl);
 let lastFrameUsedOit=false; // for tests and curiosity
 if (!oit.supported) {
   document.getElementById('oit').checked=false; document.getElementById('oit').disabled=true;
@@ -1029,8 +1031,7 @@ function render() {
   if (useOit) {
     gl.disable(gl.BLEND); gl.depthMask(true);
     drawGeometry(1,opacity,view,drawable);   // opaque surfaces: colour and depth
-    oit.beginAccumulate(); drawGeometry(2,opacity,view,drawable);
-    oit.beginReveal(); drawGeometry(3,opacity,view,drawable);
+    oit.drawTranslucent(pass => drawGeometry(pass,opacity,view,drawable));
     oit.composite();
   } else {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);

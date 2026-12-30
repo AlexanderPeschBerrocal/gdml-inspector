@@ -390,10 +390,13 @@ void main() {
   v_pos = a_pos;
   v_highlight = a_highlight;
 }`);
+// Translucent surfaces use weighted blended order-independent transparency
+// (assets/oit.js) where the browser can render to half-float targets.
+const oit = createOit(gl);
 const fs = shader(gl.FRAGMENT_SHADER, SHADING_EXTENSION + CLIP_FRAGMENT_PRECISION + `
 varying vec4 v_col; varying vec3 v_pos; varying float v_highlight;
 uniform vec4 u_highlight_color;
-` + CLIP_GLSL + OIT_GLSL + SHADING_GLSL + `
+` + CLIP_GLSL + oit.glsl + SHADING_GLSL + `
 void main() {
   float shade = shadeSurface();
   if (v_col.a < 0.01) discard;
@@ -404,6 +407,7 @@ void main() {
   gl_FragColor = written;
 }`);
 const prog = gl.createProgram(); gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog); gl.useProgram(prog);
+oit.prepare(prog);
 const locPos = gl.getAttribLocation(prog, 'a_pos');
 const locCol = gl.getAttribLocation(prog, 'a_col');
 const locVis = gl.getAttribLocation(prog, 'a_vis');
@@ -434,9 +438,6 @@ const uMvp = gl.getUniformLocation(prog, 'u_mvp'), uOrigin = gl.getUniformLocati
 const uOpacity = gl.getUniformLocation(prog, 'u_opacity');
 const uHighlightColor = gl.getUniformLocation(prog, 'u_highlight_color');
 const clipLoc = clipLocations(gl, prog);
-// Translucent surfaces use weighted blended order-independent transparency
-// (assets/oit.js) where the browser can render to half-float targets.
-const oit = createOit(gl);
 const uPass = gl.getUniformLocation(prog, 'u_pass');
 const uEye = gl.getUniformLocation(prog, 'u_eye');
 const uDir = gl.getUniformLocation(prog, 'u_dir');
@@ -677,8 +678,7 @@ function drawFrame() {
   if (useOit) {
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
     drawSurfaces(1);                  // opaque surfaces: colour and depth
-    oit.beginAccumulate(); drawSurfaces(2);
-    oit.beginReveal(); drawSurfaces(3);
+    oit.drawTranslucent(drawSurfaces);
     oit.composite();
   } else if (presentation.fill()) {
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
