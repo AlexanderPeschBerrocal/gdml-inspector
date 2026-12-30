@@ -101,6 +101,48 @@ class Release:
         assert self.refs() == self.before
 
 
+def test_a_release_run_is_a_dry_run_unless_publish_is_chosen():
+    text = (WORKFLOWS / "release.yml").read_text("utf-8")
+    assert "        options: [dry-run, publish]\n        default: dry-run\n" in text
+    prepare, push = text.split("\n  prepare:\n")[1].split("\n  push:\n")
+    assert "\n    if: inputs.mode == 'publish'\n" in push.split("    steps:\n")[0]
+    # The dry run does everything that a release does before the push.
+    assert not re.search(r"^ +(- )?if:", prepare, re.M)
+    assert not re.search(r"^ +\w+: write", prepare, re.M)
+
+
+@pytest.mark.parametrize(
+    ("mode", "title"),
+    [
+        ("dry-run", f"# {TAG} (dry run, nothing is pushed)"),
+        ("publish", f"# {TAG}"),
+    ],
+)
+@pytest.mark.parametrize("notes", ["- A change.", ""])
+def test_the_summary_shows_the_release_notes(tmp_path, mode, title, notes):
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    uv.write_text(f"#!/bin/sh\nprintf '%s' '{notes}'\n")
+    uv.chmod(0o755)
+    summary = tmp_path / "summary.md"
+    result = run_step(
+        shell_step("release.yml", "GITHUB_STEP_SUMMARY"),
+        tmp_path,
+        MODE=mode,
+        TAG=TAG,
+        RUNNER_TEMP=str(tmp_path),
+        GITHUB_STEP_SUMMARY=str(summary),
+        PATH=f"{uv.parent}{os.pathsep}{os.environ['PATH']}",
+    )
+    if notes:
+        assert result.returncode == 0, result.stderr
+        assert summary.read_text("utf-8") == f"{title}\n\n{notes}"
+    else:
+        assert result.returncode != 0
+        assert "is empty" in result.stdout
+        assert not summary.exists()
+
+
 @pytest.fixture
 def prepared(tmp_path) -> Release:
     return Release(tmp_path)

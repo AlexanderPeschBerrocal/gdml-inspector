@@ -80,14 +80,36 @@ the current month and restarts the counter when the month has changed. Do not ru
    git push --atomic origin HEAD:refs/heads/main refs/tags/vYYYY.M.PATCH
    ```
 
-Alternatively, trigger the **Release** GitHub Actions workflow
-(`workflow_dispatch`, no inputs) instead of steps 3-4 locally. Its first job
-runs the same four commands without write access to the repository; a second,
-small job pushes both commits and the tag. If something was merged into `main` in
+Alternatively, start the **Release** GitHub Actions workflow with the mode
+`publish` instead of steps 3-4 locally:
+
+```bash
+gh workflow run release.yml -f mode=publish
+```
+
+Its first job runs the same four commands without write access to the repository,
+builds the packages and tries the wheel; a second, small job pushes both commits
+and the tag. If something was merged into `main` in
 the meantime, the push is rejected and nothing changes. It uses the
 runner's clock (UTC), so a release started on the first or last day of a
 month can land in a different month than a local run would; check
 `--next` against the CHANGELOG section first.
+
+### Dry run
+
+Without a mode, the **Release** workflow makes a dry run, also when it is started
+from the Actions page:
+
+```bash
+gh workflow run release.yml
+```
+
+A dry run is the first job alone, so nothing is pushed, tagged or published. It has
+the same requirements as a release: the CHANGELOG section must be on `main`, and
+[CI must have passed](#the-ci-requirement). The summary of the run shows the version
+and the release notes. A dry run does not test the push itself or the **Publish
+release** workflow, and it cannot be turned into a release: start a new run with
+`mode=publish`.
 
 ## The CI requirement
 
@@ -120,7 +142,7 @@ When all runs have passed, continue where the check stopped you:
 
 - **Before the release** (`check_ci.py` on your machine or the **Release**
   workflow): nothing was pushed. Run the script again, or start the workflow again
-  as a new run.
+  as a new run, with the same mode.
 - **In Publish release**: the tag is already there, so do not start another
   release. Retry the publication as described in
   [If something goes wrong](#if-something-goes-wrong).
@@ -171,6 +193,8 @@ not configured here; see issue #22 and the `Docker distribution` issue
 - **The Release workflow could not push**: `main` got a new commit after the
   check. Nothing was pushed. Wait for CI on the new commit and start a new run;
   rerunning the old one would use the old commit again.
+- **The Release workflow passed, but there is no new tag**: it was a dry run, as the
+  name of the run says. Start it with `mode=publish`.
 - **The tag was already pushed, but publication itself failed** (e.g. a
   transient build failure): rerun the existing **Publish release** workflow run in GitHub Actions,
   or find its run ID and rerun it with the GitHub CLI:

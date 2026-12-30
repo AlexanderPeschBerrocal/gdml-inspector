@@ -1,12 +1,20 @@
 name: Release
+run-name: Release (${{ inputs.mode }})
 on:
-  # No inputs: the version is CalVer (YYYY.M.PATCH) and follows from the
+  # The version is no input: it is CalVer (YYYY.M.PATCH) and follows from the
   # date and the last release; see docs/releasing.md.
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run: only prepare and check; publish: make the release'
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
 permissions:
   contents: read
 jobs:
-  # Runs the project's code and tools, so it cannot write to the repository.
+  # The same in both modes. Runs the project's code and tools, so it cannot
+  # write to the repository.
   prepare:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -46,6 +54,42 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
+      # publish-release.yml builds and checks the packages again. Problems
+      # found here stop the release before anything is pushed.
+      - name: Build the packages from the release commit
+        run: uv run --no-sync python -m build --no-isolation
+      - name: Try the wheel outside the checkout
+        run: |
+          uv venv "$RUNNER_TEMP/wheel"
+          uv pip install --python "$RUNNER_TEMP/wheel/bin/python" dist/*.whl
+          cd "$RUNNER_TEMP"
+          VERSION=$(wheel/bin/gdml-inspector --version)
+          if [ "${VERSION##* }" != "${TAG#v}" ]; then
+            echo "::error::The wheel reports '${VERSION}', not ${TAG#v}."
+            exit 1
+          fi
+          wheel/bin/gdml-inspector "$GITHUB_WORKSPACE/examples/detector.gdml" --out detector.html
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+      - name: Show the release notes in the summary of this run
+        run: |
+          uv run --no-sync python scripts/release_notes.py "${TAG#v}" > "$RUNNER_TEMP/notes.md"
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            echo "::error::The section for ${TAG#v} in CHANGELOG.md is empty."
+            exit 1
+          fi
+          {
+            if [ "$MODE" = publish ]; then
+              echo "# ${TAG}"
+            else
+              echo "# ${TAG} (dry run, nothing is pushed)"
+            fi
+            echo
+            cat "$RUNNER_TEMP/notes.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          MODE: ${{ inputs.mode }}
+          TAG: ${{ steps.tag.outputs.tag }}
       - name: Set the development version after the release, in a second commit
         run: uv run --no-sync python scripts/release.py --dev
       - name: Pack everything new on main and the tag for the next job
@@ -62,6 +106,7 @@ jobs:
   # May write to the repository, so it only runs git and gh.
   push:
     needs: prepare
+    if: inputs.mode == 'publish'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

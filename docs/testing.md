@@ -181,7 +181,7 @@ largely unexercised in that run. Generate a fresh report for today's code.
 | `ci.yml` | PR, push to `main`, manual | Non-browser suite and coverage on Python 3.10–3.14; separate browser, lint and build jobs; the build job checks the wheel and runs the non-browser suite from the unpacked sdist |
 | `mypy.yml` | PR, push to `main`, manual | Package and script type checks |
 | `pyg4ometry.yml` | PR, push to `main`, manual | Optional backend tests, comparison of primitive meshes |
-| `release.yml` | Manual dispatch | Require green CI for the current commit of `main`, then prepare and push an explicitly requested release commit/tag |
+| `release.yml` | Manual dispatch, as a dry run by default | Require green CI for the current commit of `main`, prepare the release commit and tag, build and try the packages; with `mode=publish`, also push them |
 | `publish-release.yml` | `v*` tag push, `release.yml`, or manual on a tag | Validate the release, require green CI for the commit before it, build, smoke-test and publish GitHub Release artifacts |
 
 Branch pushes run only through their pull request, so each commit is tested

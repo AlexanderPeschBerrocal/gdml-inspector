@@ -537,6 +537,7 @@ def test_the_release_workflow_sets_the_development_version():
         "scripts/release.py\n",
         "scripts/check_release.py\n",
         "VERSION=$(grep",
+        "python -m build",
         "scripts/release.py --dev\n",
         "git push --atomic",
     ]
