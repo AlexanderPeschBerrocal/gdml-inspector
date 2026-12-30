@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/actions/workflows/ci.yml"><img src="https://github.com/AlexanderPeschBerrocal/gdml-inspector/actions/workflows/ci.yml/badge.svg?branch=main" alt="Tests"></a>
-  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+">
+  <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/releases/latest"><img src="https://img.shields.io/github/v/release/AlexanderPeschBerrocal/gdml-inspector" alt="Latest release"></a>
   <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-green" alt="BSD-3-Clause license"></a>
 </p>
 
