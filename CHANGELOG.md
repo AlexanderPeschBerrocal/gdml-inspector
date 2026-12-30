@@ -284,6 +284,9 @@ process.
   - a memory budget no longer unloads a part of a layer that is just being shown.
 - The layers of a subsystem or a saved view load in parallel, as with **Load all**
   (#202).
+- Many translucent surfaces behind each other keep their colour. Close to or inside a
+  detector with hundreds of them, the picture turned white, black or a wrong colour,
+  and further away the colours were a little off (#253).
 - The standalone viewer and comparisons draw only when something changes, so an idle
   page no longer keeps the graphics card busy. The hidden views of a comparison draw
   nothing; they filled the console with errors before (#204).

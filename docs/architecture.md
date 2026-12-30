@@ -158,7 +158,11 @@ select feature edges. Appearance overrides rewrite standalone/baked colour buffe
 or add an instance colour attribute for instanced chunks.
 
 Transparency renders opaque surfaces, accumulates translucent colour/revealage,
-and composites; unsupported targets use the fallback draw path. Screenshots borrow
+and composites; unsupported targets use the fallback draw path. The colour sums are
+32-bit floats. Browsers that cannot blend those (`EXT_float_blend`) add whole numbers
+in half floats instead, scaled per pixel and rounded at random, because plain
+half-float sums overflow or stop growing with many surfaces; see `oit.js`. Change and
+test both ways: the tests hide the extension for the second one. Screenshots borrow
 the drawing buffer at the requested size and restore it, keeping layout unchanged.
 Transparent capture uses black/white renders with identical foreground ink.
 
