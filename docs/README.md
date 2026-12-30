@@ -1,7 +1,7 @@
 # Documentation
 
-Start with the [project README](../README.md#quick-start) to install GDML
-Inspector and open the bundled detector example.
+Start with the project README to [install GDML Inspector](../README.md#installation)
+and [open the bundled detector example](../README.md#quick-start).
 
 ## Using the tool
 

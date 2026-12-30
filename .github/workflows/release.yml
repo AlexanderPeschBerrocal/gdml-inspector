@@ -38,7 +38,9 @@ jobs:
         run: |
           VERSION=$(grep -m1 '^version = ' pyproject.toml | sed -E 's/version = "(.*)"/\1/')
           echo "tag=v${VERSION}" >> "$GITHUB_OUTPUT"
-      - name: Push the release commit and tag atomically
+      - name: Set the development version after the release, in a second commit
+        run: uv run --no-sync python scripts/release.py --dev
+      - name: Push both commits and the tag atomically
         run: git push --atomic origin "HEAD:refs/heads/main" "refs/tags/${TAG}"
         env:
           TAG: ${{ steps.tag.outputs.tag }}
