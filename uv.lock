@@ -1045,7 +1045,7 @@ typing = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyg4ometry", marker = "extra == 'pyg4ometry'" }]
+requires-dist = [{ name = "pyg4ometry", marker = "extra == 'pyg4ometry'", specifier = ">=1.2.2" }]
 provides-extras = ["pyg4ometry"]
 
 [package.metadata.requires-dev]

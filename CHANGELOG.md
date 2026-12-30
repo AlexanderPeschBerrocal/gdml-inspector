@@ -150,6 +150,15 @@ process.
 ### Python API
 
 - `Geometry.load()` accepts the file name as a string (#128).
+- The package has a `py.typed` marker, so type checkers such as mypy use the types of
+  `gdml_inspector.api`. They can now report errors in code that uses it (#111).
+
+### Installation
+
+- The `pyg4ometry` extra asks for pyg4ometry 1.2.2 or newer. With older versions,
+  every solid was drawn by the Python mesher, with a warning (#111).
+- The package metadata lists the supported Python versions and links to the
+  documentation and this changelog (#111).
 
 ### GDML support
 

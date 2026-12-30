@@ -293,9 +293,9 @@ not include all browser/GPU overhead.
 
 The default `--backend python` is the bundled mesher; `auto` means the same. With
 the optional extra installed, `--backend pyg4ometry` meshes solids with pyg4ometry
-instead, for example to compare the two or to draw a solid type the Python mesher
-does not support. It is never selected automatically. Both use `--quality` and
-share placement traversal limits; see the
+(1.2.2 or newer) instead, for example to compare the two or to draw a solid type
+the Python mesher does not support. It is never selected automatically. Both use
+`--quality` and share placement traversal limits; see the
 [solid support table](limitations.md#solid-support-and-fidelity) and parser caveats.
 
 ## Diagnostics and validation

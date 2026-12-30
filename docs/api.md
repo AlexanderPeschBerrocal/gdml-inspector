@@ -64,6 +64,9 @@ identity within a load. That reference is not a cache key across loads: backend
 and quality can differ. The dataclasses are frozen, but nested dictionaries and
 matrix lists are not deeply immutable; consumers should treat results as read-only.
 
+The package is typed (`py.typed`), so mypy and other type checkers check calls of
+this API and know the types of its results.
+
 ## Coverage and diagnostics
 
 This API represents successfully meshed placements admitted by the build,

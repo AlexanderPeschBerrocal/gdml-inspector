@@ -172,7 +172,7 @@ jobs:
           assert package.metadata.get_all("Provides-Extra") == ["pyg4ometry"]
           requirements = package.requires or []
           assert len(requirements) == 1
-          assert requirements[0].startswith("pyg4ometry;")
+          assert requirements[0].startswith("pyg4ometry>=")
           assert "extra ==" in requirements[0]
           declared = os.environ["DECLARED_VERSION"]
           assert package.version == declared, (package.version, declared)
