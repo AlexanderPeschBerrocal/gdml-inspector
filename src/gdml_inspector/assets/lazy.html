@@ -760,7 +760,7 @@ oit.prepare(program);
 const locations={
   pos:gl.getAttribLocation(program,'a_pos'), color:gl.getAttribLocation(program,'a_color'), id:gl.getAttribLocation(program,'a_id'), vis:gl.getAttribLocation(program,'a_vis'), bary:gl.getAttribLocation(program,'a_bary'), edge:gl.getAttribLocation(program,'a_feature'),
   fill:gl.getUniformLocation(program,'u_fill'), wire:gl.getUniformLocation(program,'u_wire'), edgeMode:gl.getUniformLocation(program,'u_edge_mode'), wireColor:gl.getUniformLocation(program,'u_wire_color'), highlightColor:gl.getUniformLocation(program,'u_highlight_color'),
-  pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'), light:gl.getUniformLocation(program,'u_light'), origin:gl.getUniformLocation(program,'u_origin'),
+  pass:gl.getUniformLocation(program,'u_pass'), eye:gl.getUniformLocation(program,'u_eye'), dir:gl.getUniformLocation(program,'u_dir'), oitScale:gl.getUniformLocation(program,'u_oit_scale'), oitGain:gl.getUniformLocation(program,'u_oit_gain'), light:gl.getUniformLocation(program,'u_light'), origin:gl.getUniformLocation(program,'u_origin'),
   selected:gl.getUniformLocation(program,'u_selected'),
   mvp:gl.getUniformLocation(program,'u_mvp'), opacity:gl.getUniformLocation(program,'u_opacity'),
 };
@@ -840,7 +840,7 @@ const instLocations={
   m2:gl.getAttribLocation(programInst,'a_m2'), color:gl.getAttribLocation(programInst,'a_color'), id:gl.getAttribLocation(programInst,'a_id'),
   vis:gl.getAttribLocation(programInst,'a_vis'), bary:gl.getAttribLocation(programInst,'a_bary'), edge:gl.getAttribLocation(programInst,'a_feature'),
   fill:gl.getUniformLocation(programInst,'u_fill'), wire:gl.getUniformLocation(programInst,'u_wire'), edgeMode:gl.getUniformLocation(programInst,'u_edge_mode'), wireColor:gl.getUniformLocation(programInst,'u_wire_color'), highlightColor:gl.getUniformLocation(programInst,'u_highlight_color'),
-  pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'), light:gl.getUniformLocation(programInst,'u_light'), origin:gl.getUniformLocation(programInst,'u_origin'),
+  pass:gl.getUniformLocation(programInst,'u_pass'), eye:gl.getUniformLocation(programInst,'u_eye'), dir:gl.getUniformLocation(programInst,'u_dir'), oitScale:gl.getUniformLocation(programInst,'u_oit_scale'), oitGain:gl.getUniformLocation(programInst,'u_oit_gain'), light:gl.getUniformLocation(programInst,'u_light'), origin:gl.getUniformLocation(programInst,'u_origin'),
   selected:gl.getUniformLocation(programInst,'u_selected'),
   mvp:gl.getUniformLocation(programInst,'u_mvp'), opacity:gl.getUniformLocation(programInst,'u_opacity'),
 };
@@ -982,6 +982,7 @@ function setOitUniforms(L,pass) {
   gl.uniform1f(L.pass,pass); gl.uniform3fv(L.eye,oitEye(camera,eye,unit,near,radius));
   gl.uniform3fv(L.dir,unit);
   gl.uniform1f(L.oitScale,radius);
+  gl.uniform1f(L.oitGain,oitGain(camera,near,radius,+document.getElementById('opacity').value/100));
   gl.uniform3fv(L.light,shadingOn() ? shadingLight(cameraMvp(),direction) : [0,0,0]);
 }
 function shadingOn() { return Boolean(derivativesExt) && document.getElementById('shading').checked; }

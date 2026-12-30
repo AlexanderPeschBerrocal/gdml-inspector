@@ -32,6 +32,17 @@ MIDDLE = """() => {
   gl.readPixels((canvas.width - side) >> 1, (canvas.height - side) >> 1, side, side, gl.RGBA, gl.UNSIGNED_BYTE, data);
   return Array.from({length: side * side}, (_, i) => [...data.subarray(4 * i, 4 * i + 3)]);
 }"""
+# A GPU may drop half floats below 2^-14: here both when the estimate is written and
+# when it is read.
+SMALLEST = "6.104e-5"
+DROP_SMALL_VALUES = {
+    "return vec4(alpha, 1.0 / 1024.0, 0.0, oitScaledWeight(depth, alpha));": f"""
+  vec4 written = vec4(alpha, 1.0 / 1024.0, 0.0, oitScaledWeight(depth, alpha));
+  return written * step({SMALLEST}, written);""",
+    "vec4 estimate = texture2D(u_oit_estimate, gl_FragCoord.xy / u_oit_size);": f"""
+  vec4 estimate = texture2D(u_oit_estimate, gl_FragCoord.xy / u_oit_size);
+  estimate *= step({SMALLEST}, estimate);""",
+}
 SUMS = ["float", "rounded"]
 KINDS = ["standalone", "lazy-off", "lazy-always"]
 
@@ -63,7 +74,7 @@ def stack(write_gdml):
 
 @pytest.fixture
 def show(watched_page, served, tmp_path):
-    def open_stack(source, kind="lazy-always", sums="float", small=True):
+    def open_stack(source, kind="lazy-always", sums="float", small=True, drop=False):
         folder = tmp_path / f"{source.stem}-{kind}"
         folder.mkdir(exist_ok=True)
         lazy = (
@@ -73,6 +84,12 @@ def show(watched_page, served, tmp_path):
         )
         out = folder / "v.html"
         assert cli.main([*lazy, str(source), "--out", str(out)]) == 0
+        if drop:
+            text = out.read_text(encoding="utf-8")
+            for line, replacement in DROP_SMALL_VALUES.items():
+                assert text.count(line) == 1
+                text = text.replace(line, replacement)
+            out.write_text(text, encoding="utf-8")
         page = watched_page.page
         if small:
             page.add_init_script(SMALL)
@@ -276,3 +293,55 @@ def test_the_sums_are_read_with_full_precision():
     floats, which overflow again. Software rendering, as in the other tests here, uses
     full precision anyway, so only the source can show it."""
     assert "uniform highp sampler2D u_accum;" in read_asset("oit.js")
+
+
+FADE = """opacity => {
+  appearance.set({palette: 'backend', materials: [{name: 'G4_Si', opacity}], placements: []}, new Map());
+  return applyAppearance();
+}"""
+
+
+@pytest.mark.parametrize("kind", ["standalone", "lazy-always"])
+@pytest.mark.parametrize("count", [1, 600, 5000])
+def test_faint_surfaces_keep_their_colour_if_the_gpu_drops_small_values(
+    watched_page, stack, show, kind, count
+):
+    source = stack(count)
+    pictures = []
+    for sums, drop in (("float", False), ("rounded", True)):
+        page = show(source, kind, sums, drop=drop)
+        pictures.append(
+            {
+                (material, projection, distance): middle(page, distance, 10, projection)
+                for material in (0.12, 0.3, 1)
+                for _ in [page.evaluate(FADE, material)]
+                for projection in ("perspective", "orthographic")
+                for distance in (0.05, 1, 2.5)
+            }
+        )
+        assert page.evaluate("lastFrameUsedOit")
+    for view, reference in pictures[0].items():
+        seen = pictures[1][view]
+        assert mean(seen) == pytest.approx(mean(reference), abs=2.5), view
+        if count > 1 and view[2] == 0.05:  # they fill the middle
+            assert mean(reference) == pytest.approx(COLOUR, abs=1), view
+            assert grain(seen) <= 8, view
+    assert watched_page.problems == []
+
+
+@pytest.mark.parametrize("kind", ["standalone", "lazy-always"])
+def test_a_faint_detector_looks_the_same_if_the_gpu_drops_small_values(
+    watched_page, example_gdml, show, kind
+):
+    watched_page.page.set_viewport_size({"width": 700, "height": 500})
+    pictures = []
+    for sums, drop in (("float", False), ("rounded", True)):
+        page = show(example_gdml, kind, sums, small=False, drop=drop)
+        for distance in (0.05, 1.35, 2.5):
+            set_range(page, "#opacity", 10)
+            page.evaluate(f"yaw = 0.6; pitch = 0.4; dist = radius * {distance}")
+            pictures.append(b64decode(page.evaluate(SCREEN)["data"]))
+    for one, other in zip(pictures[:3], pictures[3:], strict=True):
+        assert len(set(one)) > 20  # something is drawn
+        assert max(abs(a - b) for a, b in zip(one, other, strict=True)) <= 2
+    assert watched_page.problems == []

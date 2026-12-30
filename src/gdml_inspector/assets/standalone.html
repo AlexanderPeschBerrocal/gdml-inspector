@@ -443,6 +443,7 @@ const uEye = gl.getUniformLocation(prog, 'u_eye');
 const uDir = gl.getUniformLocation(prog, 'u_dir');
 const uLight = gl.getUniformLocation(prog, 'u_light');
 const uOitScale = gl.getUniformLocation(prog, 'u_oit_scale');
+const uOitGain = gl.getUniformLocation(prog, 'u_oit_gain');
 let lastFrameUsedOit = false; // for tests and curiosity
 if (!oit.supported) {
   document.getElementById('oit').checked = false; document.getElementById('oit').disabled = true;
@@ -460,6 +461,7 @@ function setOitUniforms(pass) {
   gl.uniform3fv(uEye, oitEye(camera, eye, unit, near, radius));
   gl.uniform3fv(uDir, unit);
   gl.uniform1f(uOitScale, radius);
+  gl.uniform1f(uOitGain, oitGain(camera, near, radius, +document.getElementById('opacity').value/100));
   gl.uniform3fv(uLight, shadingOn() ? shadingLight(cameraMvp(), direction) : [0, 0, 0]);
 }
 // The comparison's status colours are a key, so they are drawn unshaded.

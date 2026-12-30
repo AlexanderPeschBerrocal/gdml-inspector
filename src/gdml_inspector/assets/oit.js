@@ -33,9 +33,12 @@ float oitWeight(float depth, float alpha) {
   return alpha * alpha * clamp(1.0 / (1e-3 + 0.1 * depth * depth * depth * depth), 0.01, 1000.0);
 }
 #ifdef OIT_ROUNDED
-uniform mediump sampler2D u_oit_estimate; uniform vec2 u_oit_size;
-// At most 8, so that the estimate cannot overflow: it stops growing far below 65504.
-float oitScaledWeight(float depth, float alpha) { return max(oitWeight(depth, alpha) / 125.0, 1e-6); }
+uniform highp sampler2D u_oit_estimate; uniform vec2 u_oit_size; uniform float u_oit_gain;
+// The estimate must stay in the normal range of half floats, 2^-14 to 65504: a GPU may
+// drop smaller values when it writes, blends or reads them. u_oit_gain (see oitGain)
+// makes the largest weight 8, with which the sum stops growing far below 65504.
+// Weights that are 65536 times smaller than that all count the same.
+float oitScaledWeight(float depth, float alpha) { return max(oitWeight(depth, alpha) * u_oit_gain, 1.0 / 8192.0); }
 float oitRandom(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -45,10 +48,10 @@ vec4 oitAccumulated(vec3 rgb, float depth, float alpha) {
   vec4 estimate = texture2D(u_oit_estimate, gl_FragCoord.xy / u_oit_size);
   // The estimate is itself a half-float sum, so it falls behind the true total as the
   // number of surfaces grows; this is a safe upper limit up to some 20000 of them.
-  float thousands = -log(max(estimate.g, 1e-7));
-  float total = 1.1 * estimate.a * (1.0 + 0.5 * thousands + 2.0 * max(thousands - 9.0, 0.0));
-  // Not 0, should the GPU drop the smallest half floats.
-  float share = oitScaledWeight(depth, alpha) / max(total, 1e-6) * OIT_STEPS;
+  // The count ends at the smallest normal half float, whether or not smaller ones exist.
+  float thousands = -log(max(estimate.g, 1.0 / 16384.0));
+  float total = 1.1 * estimate.a * (1.0 + 0.5 * thousands + 4.0 * max(thousands - 9.0, 0.0));
+  float share = oitScaledWeight(depth, alpha) / total * OIT_STEPS;
   // Twice, or evenly spaced surfaces would get related numbers.
   vec2 at = floor(gl_FragCoord.xy);
   float random = oitRandom(vec3(at, fract(depth * 3141.59) * 1024.0));
@@ -87,6 +90,13 @@ const OIT_ESTIMATE_UNIT = 3;
 function oitEye(camera, eye, direction, near, size) {
   const shift = camera.projection === 'orthographic' ? near - size : Math.max(0, near - 1.6 * size);
   return eye.map((v, i) => v + shift * direction[i]);
+}
+
+// The factor that makes the largest possible oitWeight 8: that of a surface at depth
+// `near` with a material that is not translucent itself. `opacity` is the global one.
+function oitGain(camera, near, size, opacity) {
+  const depth = camera.projection === 'orthographic' ? 1 : Math.min(near / size, 1.6);
+  return 8 * (1e-3 + 0.1 * depth ** 4) / opacity ** 2;
 }
 
 // Whether a target with this pixel type can be drawn to here.
