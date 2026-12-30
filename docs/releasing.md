@@ -12,9 +12,15 @@ Releases use calendar versioning (CalVer), `YYYY.M.PATCH`:
 - `PATCH` counts releases within that month, starting at 0: `2026.12.0`,
   `2026.12.1`, then `2027.1.0`.
 - Tags are `v` plus the version, e.g. `v2026.12.0`.
+- Between releases, `main` has a development version: the last release with
+  `PATCH` increased by one and `.dev0`, e.g. `2026.12.1.dev0` after `2026.12.0`.
+  Exports made from a checkout record it, so they are not taken for exports of the
+  release. It sorts after that release and before every later one, and does not say
+  what the next release is called: that can be `2026.12.1` or `2027.1.0`. All
+  commits between two releases have the same development version.
 
 The version says when a release was made, not how compatible it is. Breaking
-changes to the Python API are announced in `CHANGELOG.md` instead (see its
+changes are announced in `CHANGELOG.md` instead (see its
 "Versioning policy"). The last SemVer release was 0.3.0; the first CalVer
 release follows it directly.
 
@@ -28,17 +34,15 @@ ever changed by `scripts/release.py`, never by hand.
 `scripts/release.py` uses [bump-my-version](https://github.com/callowayproject/bump-my-version),
 configured under `[tool.bumpversion]` in `pyproject.toml`. It is in the
 `release` dependency group, which the default `dev` group includes, so a
-plain `uv sync --locked` installs it. To see what it would do:
+plain `uv sync --locked` installs it. To see which version a release would get now:
 
 ```bash
-uv run --no-sync python scripts/release.py --next   # e.g. 2026.12.0
-uv run --no-sync bump-my-version show-bump
+uv run --no-sync python scripts/release.py --next   # e.g. 2026.12.1
 ```
 
-Only ever bump the `patch` part, which is what `release.py` does: it moves
-`YYYY.M` to the current month and restarts the counter when the month has
-changed. Bumping `release` directly within the same month would reset the
-counter and repeat an existing version.
+`release.py` bumps the `patch` part of the last release. That moves `YYYY.M` to
+the current month and restarts the counter when the month has changed. Do not run
+`bump-my-version bump` yourself: from a development version it would skip a number.
 
 ## Preparing a release
 
@@ -57,20 +61,23 @@ counter and repeat an existing version.
    ```bash
    uv run --no-sync python scripts/release.py
    uv run --no-sync python scripts/check_release.py
+   uv run --no-sync python scripts/release.py --dev
    ```
    `release.py` bumps the version (via `bump-my-version`), regenerates
    `uv.lock`, and creates a commit ("Release: YYYY.M.PATCH") and an
    annotated tag ("vYYYY.M.PATCH") locally. **It never pushes.**
    `check_release.py` is a read-only second opinion confirming the result
    is well-formed; review `git show`/`git log` yourself too.
-3. Push, reviewed, with both refs landing together:
+   `release.py --dev` then adds a second commit that sets the development version.
+   Run it last, because `check_release.py` checks the newest commit.
+3. Push, reviewed, with both commits and the tag landing together:
    ```bash
    git push --atomic origin HEAD:refs/heads/main refs/tags/vYYYY.M.PATCH
    ```
 
 Alternatively, trigger the **Release** GitHub Actions workflow
 (`workflow_dispatch`, no inputs) instead of steps 2-3 locally. It runs the
-same two scripts, then pushes the commit and tag itself. It uses the
+same three commands, then pushes the commits and the tag itself. It uses the
 runner's clock (UTC), so a release started on the first or last day of a
 month can land in a different month than a local run would; check
 `--next` against the CHANGELOG section first.
@@ -106,6 +113,9 @@ not configured here; see issue #22 and the `Docker distribution` issue
 - **`check_release.py` reports a problem locally**: fix the underlying
   issue (e.g. re-run with a clean tree, or on `main`) and start over —
   nothing has been pushed yet.
+- **A test says "this is not the release ...: run scripts/release.py --dev"**: the
+  release was pushed without the commit that sets the development version. Run that
+  command on a branch and merge it as a normal pull request.
 - **The tag was already pushed, but publication itself failed** (e.g. a
   transient build failure): rerun the existing **Publish release** workflow run in GitHub Actions,
   or find its run ID and rerun it with the GitHub CLI:

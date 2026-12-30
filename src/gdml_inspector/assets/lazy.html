@@ -75,7 +75,7 @@ input[type=range] { width: 100%; }
 #filterPanel input:not([type=checkbox]), #filterPanel select { width: 100%; margin: 3px 0; }
 #filterSummary, #filterCounts { margin: 4px 0; }
 .swatch { width: 11px; height: 11px; border-radius: 2px; }
-#scaleBar { position: absolute; right: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; pointer-events: none; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--hud-border); border-radius: 6px; }
+#scaleBar { position: absolute; right: 14px; bottom: 14px; max-width: calc(100% - 26px); text-align: right; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; pointer-events: none; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--hud-border); border-radius: 6px; }
 #scaleBarLine { height: 0; border-top: 3px solid var(--text); border-left: 1px solid var(--text); border-right: 1px solid var(--text); box-sizing: content-box; min-width: 2px; }
 #overlay { position: absolute; right: 12px; top: 12px; background: var(--hud); border: 1px solid var(--hud-border); border-radius: 8px; padding: 8px 10px; font-size: 11px; pointer-events: none; }
 #warnings { max-height: 160px; overflow: auto; }
@@ -912,7 +912,9 @@ function resize() {
   const dpr=window.devicePixelRatio||1;
   const w=captureSize ? captureSize[0] : Math.floor(canvas.clientWidth*dpr);
   const h=captureSize ? captureSize[1] : Math.floor(canvas.clientHeight*dpr);
+  if(!w||!h) return false; // inside a hidden frame
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
+  return true;
 }
 function requestRender() { if(renderPending)return; renderPending=true; requestAnimationFrame(render); }
 // Redraws while chunks arrive. Each one draws everything loaded so far, so
@@ -964,7 +966,7 @@ function cameraMvp(origin,box=bbox) {
 }
 function cameraView(box) { const origin=cameraOrigin(cameraState()); return {mvp:cameraMvp(origin,box),origin}; }
 function updateScaleBar() {
-  const bar=scaleBarFor(cameraState(),Math.min(canvas.clientWidth,canvas.clientHeight));
+  const bar=scaleBarFor(cameraState(),Math.min(canvas.clientWidth,canvas.clientHeight),scaleBarTarget(canvas.clientWidth));
   document.getElementById('scaleBarLine').style.width=bar.px+'px';
   document.getElementById('scaleBarLabel').textContent=bar.label+(projection==='perspective' ? ' (at the target)' : '');
 }
@@ -1017,7 +1019,8 @@ function drawGeometry(pass,opacity,view,drawable) {
   }
 }
 function render() {
-  renderPending=false; resize();
+  renderPending=false;
+  if (!resize()) return;
   if (loadRenderTimer!==null) { clearTimeout(loadRenderTimer); loadRenderTimer=null; }
   measureFrame(performance.now());
   const opacity=+document.getElementById('opacity').value/100;
@@ -1086,7 +1089,7 @@ attachNavigation(canvas,{
   click:pickAtClick,
 });
 buildPanelToggle(requestRender);
-window.addEventListener('resize',requestRender);
+watchView(canvas,requestRender);
 function setCamera(newYaw,newPitch,up) {
   cameraRequest++;
   yaw=newYaw; pitch=newPitch; cameraUp=up; dist=radius*1.35; panX=panY=panZ=0; viewCenter=center.slice(); requestRender();

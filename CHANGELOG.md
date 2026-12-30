@@ -23,10 +23,12 @@ real compatibility boundary, not an afterthought:
   `code`.
 - A breaking change gets its own entry below under **Check before upgrading**
   showing the old access pattern next to the new one, not just a one-line
-  mention. The command-line interface (`--lazy`/`--diff`/`--gltf`/plain
-  export flags) is versioned independently and is not covered by this
-  policy; it has its own backward-compatibility expectations documented in
-  `docs/limitations.md`.
+  mention.
+
+The command line is not covered by these rules: any release can change options,
+defaults, exit codes and reports. Changes that can break scripts are listed under
+**Check before upgrading** too. What works with older exports and saved views is
+described in [export compatibility](docs/limitations.md#export-compatibility).
 
 Release tooling is documented in [docs/releasing.md](docs/releasing.md).
 Changelog entries are maintained by hand; development changes belong under
@@ -38,8 +40,9 @@ Distinct from the `gdml_inspector.api` policy above, this is the package's
 own version (`pyproject.toml`'s `version` field, what `--version` reports,
 what `pip show gdml-inspector` shows): **CalVer, `YYYY.M.PATCH`** — the
 year and month of the release, then a counter that restarts at 0 each month
-(`2026.12.0`, `2026.12.1`, `2027.1.0`). Releases up to 0.3.0 used Semantic
-Versioning. `pyproject.toml`'s `version` field is the one authoritative
+(`2026.12.0`, `2026.12.1`, `2027.1.0`). Between releases, `main` has a
+development version, such as `2026.12.1.dev0` after `2026.12.0`. Releases up
+to 0.3.0 used Semantic Versioning. `pyproject.toml`'s `version` field is the one authoritative
 value in the repo; `gdml_inspector.__version__` is always derived from the
 installed distribution's metadata
 (`importlib.metadata.version("gdml-inspector")`), never a second literal
@@ -117,6 +120,9 @@ process.
 - In windows, and for screenshots, that are taller than wide, the viewers show more of
   the scene at the same distance, so saved views look smaller there. Other shapes look
   the same as before (#203).
+- A saved view edited by hand whose wedge starts outside -180 to 180 degrees is cut at
+  that angle. It was cut at -180 or 180 degrees before. Views saved by the viewers are
+  not affected (#204).
 
 ### Command line
 
@@ -150,6 +156,15 @@ process.
 ### Python API
 
 - `Geometry.load()` accepts the file name as a string (#128).
+- The package has a `py.typed` marker, so type checkers such as mypy use the types of
+  `gdml_inspector.api`. They can now report errors in code that uses it (#111).
+
+### Installation
+
+- The `pyg4ometry` extra asks for pyg4ometry 1.2.2 or newer. With older versions,
+  every solid was drawn by the Python mesher, with a warning (#111).
+- The package metadata lists the supported Python versions and links to the
+  documentation and this changelog (#111).
 
 ### GDML support
 
@@ -266,6 +281,26 @@ process.
 - Many translucent surfaces behind each other keep their colour. Close to or inside a
   detector with hundreds of them, the picture turned white, black or a wrong colour,
   and further away the colours were a little off (#253).
+- The standalone viewer and comparisons draw only when something changes, so an idle
+  page no longer keeps the graphics card busy. The hidden views of a comparison draw
+  nothing; they filled the console with errors before (#204).
+- In the standalone viewer, wireframe lines show a custom background, the selection
+  and opacity overrides that were set before the wireframe was switched on or its kind
+  of edges changed. They could be nearly black on black. In a comparison, the lines of
+  all selected placements are highlighted, not only those of the first (#204).
+- Typing 270 for the start of the clipping wedge cuts at 270 degrees and shows the same
+  angle as -90; it cut at 180 before. The number boxes of the clipping panel show the
+  applied value once you leave them or press Enter (#204).
+- The navigation hint no longer covers the scale bar in narrow windows and comparisons,
+  and the bar is shorter in very narrow views, where it was cut off (#204).
+
+### Project
+
+- Between releases, the version is a development version, such as `2026.12.1.dev0`
+  after `2026.12.0`. A checkout reported the version of the last release before, and
+  so did its exports (#217).
+- The commands in the README and the user guide run as written in a checkout, and
+  `examples/detector-modified.gdml` is an example for `--diff` and `--compare` (#217).
 
 ## [2026.12.0] - 2026-12-23
 

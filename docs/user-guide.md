@@ -1,6 +1,6 @@
 # User guide
 
-[Documentation index](README.md) · [Installation](../README.md#quick-start)
+[Documentation index](README.md) · [Installation](../README.md#installation)
 
 ## Export and serve a viewer
 
@@ -73,7 +73,7 @@ switching projection keeps the camera orientation and target.
 - **Fit selection**, or **Focus** in the hierarchy/inspector, frames a selected subtree.
   Both show the whole target from every direction, also in narrow windows. A window
   or screenshot of another shape still shows it.
-- **Reset Camera** restores the initial orientation, centre and distance.
+- **Reset Camera**, called **Reset view** in the lazy viewer, restores the initial orientation, centre and distance.
 - In perspective you can zoom into the detector, past its outer parts. An
   orthographic view always shows the outermost parts; [cut them
   away](#cut-away-surfaces) to look inside.
@@ -152,7 +152,9 @@ and an arbitrary plane. Presets provide transverse, longitudinal and slab views.
 Sliders and numeric inputs stay synchronized; positions use global mm.
 
 - Phi is the global azimuth about +z, counter-clockwise from +x. Start and width
-  are in degrees; wedges wrap across ±180°. Choose **Remove wedge** or **Keep wedge only**.
+  are in degrees; wedges wrap across ±180°. A start outside that range is the same
+  direction within it: 270 becomes -90. The width is 1° to 359°. Choose **Remove
+  wedge** or **Keep wedge only**.
 - An axis minimum keeps coordinates above its value; a maximum keeps those below.
 - The arbitrary plane keeps `n · p >= offset` with a normalized normal.
   A zero normal is ignored.
@@ -293,9 +295,9 @@ not include all browser/GPU overhead.
 
 The default `--backend python` is the bundled mesher; `auto` means the same. With
 the optional extra installed, `--backend pyg4ometry` meshes solids with pyg4ometry
-instead, for example to compare the two or to draw a solid type the Python mesher
-does not support. It is never selected automatically. Both use `--quality` and
-share placement traversal limits; see the
+(1.2.2 or newer) instead, for example to compare the two or to draw a solid type
+the Python mesher does not support. It is never selected automatically. Both use
+`--quality` and share placement traversal limits; see the
 [solid support table](limitations.md#solid-support-and-fidelity) and parser caveats.
 
 ## Diagnostics and validation
@@ -372,7 +374,8 @@ It needs `--out`; for an export made without `--out`, pass the printed path.
 ## Compare two geometries
 
 ```bash
-gdml-inspector --diff nominal.gdml modified.gdml --report diff.json
+gdml-inspector --diff examples/detector.gdml examples/detector-modified.gdml \
+  --report exports/diff.json
 ```
 
 The command parses both files without meshing, so every placement is compared
@@ -440,7 +443,8 @@ or unreadable file, a wrong option or a `--report` path that is one of the input
 ### View two geometries side by side
 
 ```bash
-gdml-inspector --compare nominal.gdml modified.gdml --out compare.html
+gdml-inspector --compare examples/detector.gdml examples/detector-modified.gdml \
+  --out exports/compare.html
 ```
 
 Writes one self-contained page with a full viewer for each file. The viewers'

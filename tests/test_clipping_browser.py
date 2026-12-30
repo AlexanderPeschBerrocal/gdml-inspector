@@ -349,7 +349,7 @@ def test_state_is_sanitised_and_round_trips(page, standalone_html):
     )
     assert garbage["phi"] == {
         "enabled": False,
-        "startDeg": 180,
+        "startDeg": -81,  # the direction of 9999 degrees
         "widthDeg": 1,
         "mode": "remove",
     }
@@ -607,4 +607,56 @@ def test_lazy_shows_the_same_controls_and_statement(
     ):
         assert page.query_selector(selector) is not None
     assert "not capped" in page.inner_text("#clipNote")
+    watched_page.assert_clean()
+
+
+@pytest.mark.parametrize("mode", ["standalone", "lazy"])
+def test_angle_boxes_show_what_is_applied(
+    watched_page, served, standalone_html, lazy_template, tmp_path, mode
+):
+    if mode == "standalone":
+        page = open_standalone(watched_page.page, standalone_html)
+    else:
+        page = open_lazy(watched_page.page, served, lazy_template, tmp_path)
+        page.click("#loadAll")
+        page.wait_for_function("Object.values(states).every(s => s.loaded)")
+    page.check("#clipPhiEnabled")
+
+    def enter(box, text):
+        page.fill(box, text)
+        page.press(box, "Enter")
+        return page.input_value(box)
+
+    # The same direction within the range of the slider, not its end.
+    for typed, applied in {
+        "270": "-90",
+        "-190": "170",
+        "-450": "-90",
+        "180": "180",
+        "-180": "-180",
+        "12.5": "12.5",
+        "360": "0",
+    }.items():
+        page.fill("#clipPhiStartNumber", typed)
+        assert page.input_value("#clipPhiStartNumber") == typed  # still typing
+        assert page.evaluate("getClipState().phi.startDeg") == float(applied)
+        assert enter("#clipPhiStartNumber", typed) == applied
+        assert float(page.input_value("#clipPhiStart")) == round(float(applied) + 0.01)
+        saved = page.evaluate("saveViewState().clipping")
+        assert saved["phi"]["startDeg"] == float(applied)
+    # What is drawn for 270 degrees is the wedge at 270 degrees.
+    page.evaluate("s => setClipState({phi: {enabled: true, startDeg: s}})", -90)
+    expected = coverage(page)
+    page.evaluate("s => setClipState({phi: {enabled: true, startDeg: s}})", 180)
+    assert coverage(page) != expected
+    assert enter("#clipPhiStartNumber", "270") == "-90"
+    assert coverage(page) == expected
+    page.evaluate("s => setClipState({phi: {enabled: true, startDeg: s}})", 270)
+    assert page.input_value("#clipPhiStartNumber") == "-90"
+
+    assert enter("#clipPhiWidthNumber", "400") == "359"
+    assert enter("#clipPhiWidthNumber", "0") == "1"
+    assert enter("#clipPhiWidthNumber", "") == "1"
+    assert enter("#clipPlane-x-min-number", "99999") == "99999"
+    assert enter("#clipCustomNx", "") == "0"
     watched_page.assert_clean()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gdml-inspector"
-version = "2026.12.0"
+version = "2026.12.1.dev0"
 description = "Interactive 3D viewer for Geant4 GDML detector geometries, running offline in any web browser."
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -12,14 +12,32 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{name = "Alexander Pesch Berrocal"}]
 keywords = ["GDML", "Geant4", "HEP", "detector", "geometry", "3D visualization", "WebGL", "browser"]
+# No licence classifier: setuptools refuses one beside the SPDX expression above.
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Typing :: Typed",
+]
 dependencies = []
 
 [project.urls]
+Documentation = "https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/README.md"
+Changelog = "https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/CHANGELOG.md"
 Repository = "https://github.com/AlexanderPeschBerrocal/gdml-inspector"
 Issues = "https://github.com/AlexanderPeschBerrocal/gdml-inspector/issues"
 
 [project.optional-dependencies]
-pyg4ometry = ["pyg4ometry"]
+# The backend reads meshes with CSG.writeOff(), which older versions do not have.
+pyg4ometry = ["pyg4ometry>=1.2.2"]
 
 # Development tools are local dependency groups, not published package extras.
 [dependency-groups]
@@ -80,6 +98,7 @@ gdml-inspector-lazy = "gdml_inspector.cli:lazy_main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"gdml_inspector" = ["py.typed"]
 "gdml_inspector.assets" = ["*.html", "*.js"]
 
 [tool.pytest.ini_options]
@@ -118,14 +137,20 @@ line-ending = "lf"
 # Always bump "patch": the release part then takes the current year and
 # month, and patch restarts at 0 whenever they change. (Bumping "release"
 # within the same month would reset patch to 0 and repeat a version.)
-# scripts/release.py owns the actual git commit/tag; this only edits the file.
-parse = '(?P<release>[0-9]+\.[0-9]+)\.(?P<patch>[0-9]+)'
-serialize = ["{release}.{patch}"]
+# Between releases the version is a development version, 2026.12.1.dev0 after
+# 2026.12.0. The next release is the bump of the last release, not of that.
+# scripts/release.py does all this and owns the actual git commit/tag.
+parse = '(?P<release>[0-9]+\.[0-9]+)\.(?P<patch>[0-9]+)(?:\.(?P<dev>dev0))?'
+serialize = ["{release}.{patch}.{dev}", "{release}.{patch}"]
 commit = false
 tag = false
 
 [tool.bumpversion.parts.release]
 calver_format = "{YYYY}.{MM}"
+
+[tool.bumpversion.parts.dev]
+values = ["final", "dev0"]
+optional_value = "final"
 
 [[tool.bumpversion.files]]
 filename = "pyproject.toml"

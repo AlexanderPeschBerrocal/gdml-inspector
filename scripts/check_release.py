@@ -48,7 +48,9 @@ def version_at(ref: str) -> str | None:
 
 
 def version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
+    """Sorts a development version (X.dev0) before the release X."""
+    release, dev, _ = version.partition(".dev")
+    return (*(int(part) for part in release.split(".")), not dev)
 
 
 def locked_version() -> str | None:
