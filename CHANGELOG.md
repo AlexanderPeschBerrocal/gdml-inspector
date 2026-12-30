@@ -117,6 +117,9 @@ process.
 - In windows, and for screenshots, that are taller than wide, the viewers show more of
   the scene at the same distance, so saved views look smaller there. Other shapes look
   the same as before (#203).
+- A saved view edited by hand whose wedge starts outside -180 to 180 degrees is cut at
+  that angle. It was cut at -180 or 180 degrees before. Views saved by the viewers are
+  not affected (#204).
 
 ### Command line
 
@@ -272,6 +275,18 @@ process.
   - a memory budget no longer unloads a part of a layer that is just being shown.
 - The layers of a subsystem or a saved view load in parallel, as with **Load all**
   (#202).
+- The standalone viewer and comparisons draw only when something changes, so an idle
+  page no longer keeps the graphics card busy. The hidden views of a comparison draw
+  nothing; they filled the console with errors before (#204).
+- In the standalone viewer, wireframe lines show a custom background, the selection
+  and opacity overrides that were set before the wireframe was switched on or its kind
+  of edges changed. They could be nearly black on black. In a comparison, the lines of
+  all selected placements are highlighted, not only those of the first (#204).
+- Typing 270 for the start of the clipping wedge cuts at 270 degrees and shows the same
+  angle as -90; it cut at 180 before. The number boxes of the clipping panel show the
+  applied value once you leave them or press Enter (#204).
+- The navigation hint no longer covers the scale bar in narrow windows and comparisons,
+  and the bar is shorter in very narrow views, where it was cut off (#204).
 
 ## [2026.12.0] - 2026-12-23
 

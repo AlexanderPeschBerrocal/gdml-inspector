@@ -152,7 +152,9 @@ and an arbitrary plane. Presets provide transverse, longitudinal and slab views.
 Sliders and numeric inputs stay synchronized; positions use global mm.
 
 - Phi is the global azimuth about +z, counter-clockwise from +x. Start and width
-  are in degrees; wedges wrap across ±180°. Choose **Remove wedge** or **Keep wedge only**.
+  are in degrees; wedges wrap across ±180°. A start outside that range is the same
+  direction within it: 270 becomes -90. The width is 1° to 359°. Choose **Remove
+  wedge** or **Keep wedge only**.
 - An axis minimum keeps coordinates above its value; a maximum keeps those below.
 - The arbitrary plane keeps `n · p >= offset` with a normalized normal.
   A zero normal is ignored.

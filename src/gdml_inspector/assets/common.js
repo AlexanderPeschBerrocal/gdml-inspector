@@ -92,6 +92,21 @@ function renderCompleteness(box, completeness) {
   }
 }
 
+// Calls `request` when the view needs a new frame although nothing in it changed:
+// another size or pixel ratio, or a page or pane that is shown again.
+function watchView(canvas, request) {
+  new ResizeObserver(request).observe(canvas);
+  window.addEventListener('resize', request);
+  // Moving the window to another screen changes only the pixel ratio.
+  function watchPixelRatio() {
+    matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+      .addEventListener('change', () => { request(); watchPixelRatio(); }, {once: true});
+  }
+  watchPixelRatio();
+  document.addEventListener('visibilitychange', request);
+  window.addEventListener('pageshow', request);
+}
+
 // The button over the 3D view that hides the control panel, for small windows.
 // The comparison page has its own switch for its panes.
 function buildPanelToggle(onChange = () => {}) {
