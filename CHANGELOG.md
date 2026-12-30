@@ -57,10 +57,53 @@ process.
 
 ## [Unreleased]
 
+## [2026.12.1] - 2026-12-30
+
+This release makes the results more reliable: units, angles, solids and setups follow
+Geant4 more closely, `--diff` finds changes that it missed and says when a comparison
+is incomplete, and exports no longer overwrite input files. The viewers shade surfaces,
+work with keyboard and touch, and have many display errors fixed.
+
 ### Check before upgrading
 
-- `Geometry.load()` raises `ValueError` for an unknown `quality`, which was a
-  `KeyError`, and for an unknown `backend` or a negative `max_objects` or
+Exports:
+
+- **Without `--out`, every export goes to a new private folder** in the temporary
+  directory and prints the full path, as `--serve` did already. The path was the same
+  each time and other users could read the page. Scripts that used the old path, and
+  `--reuse-assets`, now need `--out` (#200).
+- **`--strict` can fail for files that passed before.** These are now errors: solids
+  that Geant4 cannot load, which are also no longer drawn (#196), and a placement
+  `scale` with components other than 1 and -1, which no longer stretches the volume
+  (#197). With `--fail-on warning` or `--fail-on reference`, undefined materials
+  (#169) and unclear `<setup>` elements (#198) can fail too.
+- **A file with several `<setup>` elements can show another world.** The setup named
+  `Default` is used, as in Geant4, and no longer the first one. If its world does not
+  exist, the export fails. Export such files again: `--reuse-assets` keeps the old
+  world (#198).
+- **Outputs no longer replace input files.** The export stops with exit code 2 if an
+  output path is an input or an existing `.gdml` file, if two outputs share a path, or
+  if `--gltf --out g.gltf` finds a `g.bin` that is not from the previous export
+  (#193).
+- **Wrong option values stop the export** with exit code 2: negative limits and
+  tolerances, `--chunk-vertices` below 3, a `--port` outside 0 to 65535, a `--gltf`
+  output that does not end in `.glb` or `.gltf` (#114), and a `--view-state` file that
+  the viewer could not load (#206).
+
+`--diff`:
+
+- **`--diff` finds more changes**, so it can return 1 for two files that gave 0 before
+  (#194, #195). See "Comparing two files" below.
+- **Exit code 0 does not mean that everything was compared.** Also check `complete` in
+  the report: it is `false` in more cases than before, and the new field
+  `incompleteReasons` says why (#195).
+- **`--diff` returns 2 instead of 1 for a file it cannot read.** 1 now only means that
+  it found differences (#114).
+
+Python API and `--include-world`:
+
+- **`Geometry.load()` raises `ValueError` for wrong arguments:** an unknown `quality`,
+  which was a `KeyError`, and an unknown `backend` or a negative `max_objects` or
   `max_vertices`, which it accepted before (#128):
 
   ```python
@@ -68,245 +111,145 @@ process.
   Geometry.load(path, backend="python")  # now: name the backend you want
   ```
 
-- `--include-world` and `Geometry.load(include_world=True)` draw the world on their
-  own. Before, they had no effect without `--include-containers` if the world had
-  daughters. Leave the option out to get the previous result (#113):
+- **`--include-world` and `include_world=True` draw the world on their own.** Before,
+  they had no effect without `--include-containers` if the world had daughters. Leave
+  the option out to get the previous result (#113):
 
   ```python
   Geometry.load(path, include_world=True)  # before: without the world
   Geometry.load(path)  # now: the same placements as before
   ```
 
-- Wrong option values stop the export with exit code 2: negative limits and
-  tolerances, `--chunk-vertices` below 3, a `--port` outside 0 to 65535, and a
-  `--gltf --out` name that does not end in `.glb` or `.gltf`, which got a GLB file
-  before (#114).
-- Solids that Geant4 cannot load give an `invalid-solid` error, so `--strict` fails,
-  and are no longer drawn. Correct the solid, or export the rest without `--strict`
-  (#196).
-- `--diff` returns 2 instead of 1 for a file it cannot read. 1 now only means that
-  it found differences (#114).
-- Without `--out`, every export goes to a new private folder in the temporary
-  directory and prints the full path, as `--serve` did already. The path was the same
-  each time, other users could read the page, and a link placed there made the export
-  overwrite another file. Scripts that used the old path, and `--reuse-assets`, now
-  need `--out` (#200).
-- `--gltf --out g.gltf` stops with exit code 2 if there is a `g.bin` that is not from
-  the previous export to `g.gltf`, or has another size now. It was replaced without a
-  message before. Remove the file or choose another name (#193).
-- An existing `.gdml` file is never replaced by an output, whether it is an input or
-  not. The export stops with exit code 2 (#193).
-- A placement `scale` with components other than 1 and -1 gives an error, so
-  `--strict` fails, and volumes keep their size, as in Geant4. Before, they were
-  stretched without a message. `--diff` no longer reports such a scale as a change,
-  but lists it under the limitations of the comparison (#197).
-- `--diff` returns 1 instead of 0 for two files that differ in the `lunit` of a `tet`
-  or of a facet of a `tessellated` solid (#194).
-- `--view-state` stops the export with exit code 2 if the viewer could not load the
-  view. Before, only the exported page reported this (#206).
-- `--diff` finds more changes, so it can return 1 for two files that gave 0 before:
-  changed copy numbers, auxiliary entries, property tables, materials in external
-  files, and more solid parameters (#195).
-- A file with several `<setup>` elements can show another world than before, because
-  the setup named `Default` is used and no longer the first one. If the world of
-  `Default` does not exist, the export fails. Export such files again:
-  `--reuse-assets` keeps the old world. Such files can also give a new warning, which
-  fails `--strict` with `--fail-on warning` or `--fail-on reference` (#198).
-- The report of `--diff` has `complete: false` in more cases, also when both files
-  have the same problem, such as a missing external file, an unknown unit or a scale
-  of -2. The exit code does not show this: a script that takes 0 as
-  "equal" must also check `complete`. The new field `incompleteReasons` says why
-  (#195).
-- In windows, and for screenshots, that are taller than wide, the viewers show more of
-  the scene at the same distance, so saved views look smaller there. Other shapes look
-  the same as before (#203).
-- A saved view edited by hand whose wedge starts outside -180 to 180 degrees is cut at
-  that angle. It was cut at -180 or 180 degrees before. Views saved by the viewers are
-  not affected (#204).
+Saved views:
 
-### Command line
-
-- An output path that is also an input no longer replaces the GDML file: the export
-  stops with exit code 2 and writes nothing. This covers `--out`, `--report`,
-  `--bundle` and the files written beside them, and as inputs also the files that the
-  GDML file refers to, `--view-state` and `--grouping-rules`. Two outputs with the same
-  path are refused too, and so is an output in a folder whose path is that of another
-  output (#193).
-- Options that have no effect give a warning, such as `--port` without `--serve`,
-  `--fail-on` without `--strict` or a `--default-load` name that does not exist
-  (#114).
-- Exporting a lazy viewer to the same place again removes the files of the previous
-  export that are no longer used. Files left behind by earlier versions stay: delete
-  the `.assets` folder once and export again to get rid of them (#115).
-- An export without `--out` that fails or is stopped with Ctrl+C no longer leaves an
-  empty folder in the temporary directory. If it has already written files, it says
-  in which folder they are (#232).
-- `--view-state` embeds only the entries that the viewer knows. Notes and paths added
-  to the file stayed in the page before, also with `--redact-paths` (#206).
-- With `--backend pyg4ometry`, an export could contain text from other local files.
-  pyg4ometry now gets a checked temporary copy of the GDML file and opens no other
-  files (#206).
-- Warnings show only the start of long values and no local paths, also for a failure
-  of pyg4ometry. `--reuse-assets --redact-paths` removes the reason of such a failure
-  from an existing export (#206).
-- `--gltf` accepts `--redact-paths`. Its files never contain local paths (#206).
-- Every option has a help text, and `--help` shows the defaults in all modes.
-  Combining two modes, such as `--diff --gltf`, says that this is not possible (#114).
-
-### Python API
-
-- `Geometry.load()` accepts the file name as a string (#128).
-- The package has a `py.typed` marker, so type checkers such as mypy use the types of
-  `gdml_inspector.api`. They can now report errors in code that uses it (#111).
-
-### Installation
-
-- The `pyg4ometry` extra asks for pyg4ometry 1.2.2 or newer. With older versions,
-  every solid was drawn by the Python mesher, with a warning (#111).
-- The package metadata lists the supported Python versions and links to the
-  documentation and this changelog (#111).
+- **Saved views look smaller in windows and screenshots that are taller than wide.**
+  Other shapes look the same as before (#203).
+- A view edited by hand whose clipping wedge starts outside -180 to 180 degrees is now
+  cut at that angle, and no longer at -180 or 180 degrees (#204).
 
 ### GDML support
 
-- A file that holds only a world volume, such as a single part, is now drawn. It
-  gave an empty page before. This applies to every export and to `Geometry.load()`
-  (#145).
-- Geant4's units, such as `mrad`, `km` and `Ang`, are all supported, also inside
-  expressions (`x="2*cm"`) and for quantities such as energies and densities. New
-  in expressions are `min`, `max`, `sinh`, `cosh`, `tanh`, `log10` and the
-  constants `e` and `gamma`. Before, such values gave wrong dimensions with an
-  error or a warning (#118).
-- A `deltaphi` above 360 degrees is drawn as one full turn, as in Geant4, and no
-  longer as an overlapping mesh. A `polycone` or `polyhedra` with a zero or negative
-  `deltaphi` is also a full turn. Such angles and theta ranges that go beyond 180
-  degrees give a warning. Sweeps just below 360 degrees now have end faces (#121).
-- Solids are checked like in Geant4, which cannot load a file with, for example, a
-  zero or negative length, `rmin` above `rmax`, or a `tube` without `deltaphi`. They
-  were drawn without a message before. Now they give an `invalid-solid` error and
-  count as not drawn, also if no volume uses them. The same holds for a drawn solid
-  without volume, such as a flat box because of an unknown number (#196).
-- A volume with an undefined material and a file without a world in `<setup>` give
-  a warning, because Geant4 does not accept them. With `--strict --fail-on
-  reference` the export fails (#169).
-- With several `<setup>` elements, the world is that of the setup named `Default`, as
-  in Geant4, also in external files and comparisons. It was that of the first one. A
-  warning names the setup that is used and the others if their worlds differ, or if
-  none is named `Default`, because Geant4 then finds no world by default. If the
-  world does not exist, the error names its setup and the others, also with `--gltf`,
-  which gave a traceback before (#198).
-- If an external file cannot be used, the error names it by its path below the input
-  directory, so files with the same name in different folders can be told apart (#198).
-- Files that include parts of themselves from other files as XML entities
-  (`<!ENTITY materials SYSTEM "materials.xml">`) can now be read. Only `.xml` and
-  `.gdml` files in the input directory are opened, and no hidden ones, so that an
-  export cannot show text from private files (#119, #206).
-
-### Comparing geometries
-
-- When the solid or material of repeated, same-named placements changes, `--diff`
-  and `--compare` report each copy that stayed in place as changed. They were
-  ambiguous before (#129).
-- `lunit` of a `tet` or of a facet is compared. Before, a tenfold change of size gave
-  "no difference". Facets with `type="RELATIVE"` are compared by their resulting
-  vertices, so they equal absolute facets in the same place (#194).
-- Units are applied to the same values as in Geant4. Angles of `twistedtrap`,
-  `twistedtubs` (`totphi`) and `reflectedSolid` were compared as lengths, and numbers
-  without a unit, such as `cutTube` normals and `dx` and `dy` of an `elcone`, changed
-  with `lunit`. Of a `cutTube` normal, only the direction is compared (#194).
-- `--diff` and `--compare` no longer miss these changes (#195):
-  - materials in external files, which were compared by name only;
-  - the numbers in the property tables of a material, and densities given by name
-    (`Dref`);
-  - the solid that a `reflectedSolid` refers to;
-  - values such as `PhiTwist` or a density that use the variable of a `<loop>`, in the
-    loop or before it: all of them had the value of its last step;
-  - the definition that Geant4 reads first, when several files or Geant4 itself have a
-    material, element or isotope of the same name;
-  - copy numbers and auxiliary entries such as `SensDet`.
-- When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
-  and the reasons, and neither it nor the comparison page says "No differences in the
-  compared fields" (#195).
-
-### Releases
-
-- A release is only made from a commit of `main` for which all CI workflows passed,
-  also if the tag is pushed by hand. The packages are built in a job that cannot
-  write to the repository (#219).
+- A file that holds only a world volume, such as a single part, is drawn. It gave an
+  empty page before (#145).
+- All units of Geant4, such as `mrad`, `km` and `Ang`, also inside expressions
+  (`x="2*cm"`). New in expressions are `min`, `max`, `sinh`, `cosh`, `tanh`, `log10`
+  and the constants `e` and `gamma` (#118).
+- Files that include parts of themselves as XML entities
+  (`<!ENTITY materials SYSTEM "materials.xml">`) can be read. The included files must
+  be `.xml` or `.gdml` files in the input directory, and not hidden (#119, #206).
+- Solids are checked as in Geant4, for example for zero or negative lengths, `rmin`
+  above `rmax`, or a `tube` without `deltaphi`. A solid that fails gives an
+  `invalid-solid` error, also if no volume uses it (#196).
+- A `deltaphi` above 360 degrees is drawn as one full turn, and so is a zero or
+  negative one of a `polycone` or `polyhedra`. These cases, and theta ranges beyond
+  180 degrees, give a warning. Sweeps just below 360 degrees have end faces (#121).
+- An undefined material and a missing world in `<setup>` give a warning (#169).
+- Error messages name the setup whose world is missing, and external files by their
+  path below the input directory (#198).
 
 ### Viewers
 
+New:
+
 - Surfaces are shaded, so the faces of an opaque solid can be told apart. Untick
-  **Shaded surfaces** for flat material colours; saved views remember the choice.
-  The status colours of a comparison stay flat (#133).
-- Small parts far from the origin are drawn and selected in the right depth order.
-  A part of 0.3 mm at 14 m showed patches of what is behind it. Selection and
-  translucent views also use a more precise depth buffer, which matters for thin
-  gaps in large detectors (#172).
+  **Shaded surfaces** for flat material colours (#133).
 - The viewers work without a mouse. On a touch screen, one finger rotates and two
   fingers pan and zoom. With the 3D view focused, the arrow keys rotate, Shift and
-  arrow keys pan, and `+` and `-` zoom. The change list of a comparison can be used
-  with the keyboard, and all controls have names for screen readers (#132).
-- In the hierarchy, Enter now selects a row. Use Space to show or hide it (#132).
-- **Hide panel** gives the 3D view the whole window, and the panel is narrower in
-  small windows (#132).
-- Volumes, solids and materials may have names such as `constructor` or
-  `__proto__`. The lazy viewer stayed empty for such a volume, and a material
-  called `__proto__` was missing from the material list (#131).
-- Rotating or panning no longer changes the selection in the standalone viewer and
-  in comparisons. In the lazy viewer this still happened when a drag ended where it
-  began (#199).
+  arrow keys pan, and `+` and `-` zoom. All controls have names for screen readers.
+  In the hierarchy, Enter now selects a row and Space shows or hides it (#132).
+- **Hide panel** gives the 3D view the whole window (#132).
+
+Fixed in all viewers:
+
 - **Fit all**, **Fit selection**, **Focus**, **Reset Camera** and the axis views show
-  the whole target in narrow windows and in side-by-side comparisons, and so do
-  screenshots of another shape. The sides were cut off (#203).
-- The detector no longer disappears when zooming out, or in linked views when one
-  geometry is much larger. Zooming in an orthographic view no longer cuts off the
-  nearest parts (#203).
-- The first drag after an XZ or YZ view continues that view, with z upright. It turned
-  the picture by 90 degrees or more before (#203).
-- Panning moves the picture with the pointer in every view direction and window size.
-  Before, it was reversed in some axis views, and vertical drags did nothing or moved
-  the picture sideways in the XZ and YZ views (#201).
-- The lazy viewer draws what its controls show, in whatever order the data arrives
-  (#202):
-  - **Hide all**, or unticking a layer, while a subsystem loads keeps those layers
-    off. They were loaded and drawn with their boxes unticked;
-  - unticking a layer that failed to load also removes it from **Retry failed
-    chunks**;
-  - loading a view resets hide and isolate, as in the standalone viewer, also if the
-    view was saved before the hierarchy was opened;
-  - **Focus**, **Fit all** and **Load view** end on the last one clicked, also if the
-    data for an earlier one arrives later, and do not undo moving the view by hand
-    in the meantime. A view without some sections, such as one with only a camera,
-    leaves those of the view before it alone;
-  - if the placement metadata cannot be loaded, **Load view** names the parts of the
-    view that were not applied. Filters and colours chosen before are drawn as soon
-    as the metadata is there;
-  - a memory budget no longer unloads a part of a layer that is just being shown.
-- The layers of a subsystem or a saved view load in parallel, as with **Load all**
-  (#202).
-- Many translucent surfaces behind each other keep their colour. Close to or inside a
-  detector with hundreds of them, the picture turned white, black or a wrong colour,
-  and further away the colours were a little off (#253).
-- The standalone viewer and comparisons draw only when something changes, so an idle
-  page no longer keeps the graphics card busy. The hidden views of a comparison draw
-  nothing; they filled the console with errors before (#204).
-- In the standalone viewer, wireframe lines show a custom background, the selection
-  and opacity overrides that were set before the wireframe was switched on or its kind
-  of edges changed. They could be nearly black on black. In a comparison, the lines of
-  all selected placements are highlighted, not only those of the first (#204).
-- Typing 270 for the start of the clipping wedge cuts at 270 degrees and shows the same
-  angle as -90; it cut at 180 before. The number boxes of the clipping panel show the
-  applied value once you leave them or press Enter (#204).
-- The navigation hint no longer covers the scale bar in narrow windows and comparisons,
-  and the bar is shorter in very narrow views, where it was cut off (#204).
+  the whole target in narrow windows, side-by-side comparisons and screenshots. The
+  sides were cut off (#203).
+- The detector no longer disappears when zooming out, nearest parts are no longer cut
+  off when zooming in an orthographic view, and the first drag after an XZ or YZ view
+  no longer turns the picture by 90 degrees (#203).
+- Panning moves the picture with the pointer in every view direction (#201).
+- Rotating or panning no longer changes the selection (#199).
+- Small parts far from the origin are drawn and selected in the right depth order
+  (#172).
+- Hundreds of translucent surfaces behind each other keep their colour. The picture
+  could turn white, black or a wrong colour (#253).
+- Volumes, solids and materials may have names such as `constructor` or `__proto__`
+  (#131).
+- The number boxes of the clipping panel show the applied value. A wedge start of 270
+  degrees was cut at 180 (#204).
+
+Fixed in the single-file viewer and in comparisons:
+
+- An idle page no longer keeps the graphics card busy (#204).
+- Wireframe lines follow the background, selection and opacity that were set before
+  the wireframe was switched on. They could be nearly black on black (#204).
+- The navigation hint no longer covers the scale bar in narrow windows (#204).
+
+Fixed in the lazy viewer (#202):
+
+- Layers that were hidden while they loaded stay hidden, and are not loaded again by
+  **Retry failed chunks**.
+- **Load view** resets hide and isolate, and names the parts of the view that could
+  not be applied if the placement metadata is missing.
+- If **Focus**, **Fit all** and **Load view** follow each other quickly, the last one
+  counts. None of them undoes moving the view by hand in the meantime.
+- A memory budget no longer unloads part of a layer that is just being shown.
+- The layers of a subsystem or a saved view load in parallel.
+
+### Comparing two files
+
+- `--diff` and `--compare` no longer miss changes of:
+  - the `lunit` of a `tet` or of a facet, where a tenfold change of size gave "no
+    difference" (#194);
+  - copy numbers and auxiliary entries such as `SensDet` (#195);
+  - materials in external files, numbers in property tables, and densities given by
+    name (#195);
+  - the solid that a `reflectedSolid` refers to, and values that use the variable of a
+    `<loop>` (#195).
+- Units are applied to the same values as in Geant4. Some angles and numbers without a
+  unit were compared as lengths, for example of `twistedtrap`, `cutTube` and `elcone`.
+  Relative and absolute facets in the same place are equal (#194).
+- If several files, or a file and Geant4 itself, define a material, element or isotope
+  of the same name, the definition that Geant4 reads first is compared (#195).
+- When something could not be compared, the summary ends with `COMPARISON INCOMPLETE`
+  and the reasons (#195). A `scale` that Geant4 does not support is listed there, and
+  no longer as a change (#197).
+- When the solid or material of repeated placements with the same name changes, each
+  copy that stayed in place is reported as changed. They were ambiguous before (#129).
+
+### Exports
+
+- With `--backend pyg4ometry`, an export could contain text from other local files.
+  pyg4ometry now gets a checked temporary copy of the GDML file and opens no other
+  files (#206).
+- `--view-state` embeds only the entries that the viewer knows. Notes and paths added
+  to the file stayed in the page, also with `--redact-paths` (#206).
+- Warnings show only the start of long values and no local paths. To clean an existing
+  lazy export, use `--reuse-assets --redact-paths` (#206).
+- `--gltf` accepts `--redact-paths`. Its files never contain local paths (#206).
+- Exporting a lazy viewer to the same place again removes files of the previous export
+  that are no longer used. Files left by earlier versions stay: delete the `.assets`
+  folder once and export again (#115).
+- Options that have no effect give a warning, such as `--port` without `--serve`.
+  `--help` explains every option and shows the defaults (#114).
+- A failed `--serve` export without `--out` no longer leaves an empty folder in the
+  temporary directory (#232).
+
+### Python API and installation
+
+- `Geometry.load()` accepts the file name as a string (#128).
+- The package has a `py.typed` marker, so type checkers such as mypy use its types.
+  They can now report errors in code that uses `gdml_inspector.api` (#111).
+- The `pyg4ometry` extra needs pyg4ometry 1.2.2 or newer. With older versions, every
+  solid was drawn by the Python mesher, with a warning (#111).
 
 ### Project
 
-- Between releases, the version is a development version, such as `2026.12.1.dev0`
-  after `2026.12.0`. A checkout reported the version of the last release before, and
-  so did its exports (#217).
-- The commands in the README and the user guide run as written in a checkout, and
+- Between releases, the version is a development version such as `2026.12.1.dev0`. A
+  checkout, and its exports, reported the version of the last release before (#217).
+- The commands in the README and the user guide run as written in a checkout. The new
   `examples/detector-modified.gdml` is an example for `--diff` and `--compare` (#217).
+- Releases are only made from commits of `main` that passed all checks (#219).
 
 ## [2026.12.0] - 2026-12-23
 
