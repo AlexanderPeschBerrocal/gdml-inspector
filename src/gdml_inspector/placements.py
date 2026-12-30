@@ -372,12 +372,12 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
     materials = g.material_names(builder.root)
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        structure = _required(builder.root, "structure")
         builder.reading_order.append(("", None))
-        for volume in g.children(structure, "volume"):
-            builder.reading_order.append(("", volume))
-            builder.check_material(volume, materials)
-        builder.check_scales(structure)
+        for structure in g.children(builder.root, "structure"):
+            for volume in g.children(structure, "volume"):
+                builder.reading_order.append(("", volume))
+                builder.check_material(volume, materials)
+            builder.check_scales(structure)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -391,8 +391,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     ) -> None:
         builder.reading_order.append((prefix, None))
         names.read_solids(document, prefix)
-        structure = _required(document.root, "structure")
-        for parent in structure:
+        for parent in document.section_items("structure"):
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
                 builder.reading_order.append((prefix, parent))
@@ -497,7 +496,8 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 ET.SubElement(pv, "volumeref", ref=target)
             if is_volume:
                 names.open.pop()
-        builder.check_scales(structure)
+        for structure in g.children(document.root, "structure"):
+            builder.check_scales(structure)
 
     visit(builder, "", (root,))
     builder.world = names.volume(builder, "", builder.world)
@@ -571,7 +571,7 @@ def _merge_document(
         for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
             if key in node.attrib:
                 node.set(key, prefix + node.attrib[key])
-    solids = list(_required(nested.root, "solids"))
+    solids = list(nested.section_items("solids"))
     for solid in solids:
         if g.tag_name(solid) == "loop":
             solids.extend(solid)  # its solids, once per nesting level

@@ -43,6 +43,40 @@ def test_xml_namespaces_preserve_solid_and_volume_lookup(single_volume):
     assert scene["objects"][0]["bbox"] == [-1, -2, -3, 1, 2, 3]
 
 
+@pytest.mark.parametrize("section", ["define", "solids", "structure"])
+def test_repeated_sections_are_read_in_document_order(write_gdml, section):
+    def split(tag):
+        return f"</{tag}><{tag}>" if tag == section else ""
+
+    path = write_gdml(
+        namespace="urn:gdml:fixture",
+        define=f"""
+<constant name="half" value="2"/>
+{split("define")}
+<constant name="width" value="2*half"/>""",
+        solids=f"""
+{split("solids")}
+<box name="shape" x="width" y="2" z="6" lunit="mm"/>""",
+        structure=f"""
+<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+{split("structure")}
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol><volumeref ref="leaf"/></physvol>
+</volume>""",
+    )
+    scene = scene_builder(path).build()
+    assert scene["meta"]["warnings"] == []
+    assert scene["objects"][0]["bbox"] == [-2, -1, -3, 2, 1, 3]
+
+
+def test_unknown_units_in_later_solids_are_reported(single_volume):
+    path = single_volume(
+        '</solids><solids><box name="shape" x="2" y="4" z="6" lunit="furlong"/>'
+    )
+    scene = scene_builder(path).build()
+    assert [d["code"] for d in scene["meta"]["diagnostics"]] == ["unknown-unit"]
+
+
 def test_container_and_world_geometry_are_opt_in(nested_box):
     path = nested_box()
     leaf_only = scene_builder(path).build()

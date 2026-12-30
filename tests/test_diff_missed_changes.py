@@ -636,6 +636,21 @@ def test_a_solid_in_an_external_file_uses_its_own_definitions(geometry):
 # --- The order in which Geant4 reads definitions --------------------------------
 
 
+def test_material_of_a_volume_in_a_later_structure(geometry):
+    structure = volume("unused") + "</structure><structure>" + leaf_and_world(ref="Mix")
+    paths = [
+        geometry(materials=material("Mix", density), structure=structure)
+        for density in (1, 5)
+    ]
+    report = compare(*paths)
+    assert report["complete"] is True
+    assert changes(report)["world/placed"]["material"]["properties"]["D"] == {
+        "from": 1.0,
+        "to": 5.0,
+        "unit": "g/cm3",
+    }
+
+
 def germanium(density):
     return f'<material name="G4_Ge" Z="32"><D value="{density}"/></material>'
 

@@ -227,6 +227,32 @@ def test_a_scale_in_and_of_an_external_file(nested, write_gdml):
     ]
 
 
+@pytest.mark.parametrize("external", [False, True])
+def test_scale_in_a_later_structure(write_gdml, external):
+    part = write_gdml(
+        solids=_SOLIDS,
+        structure=f"""{_LEAF}
+</structure><structure>
+<volume name="group"><materialref ref="G4_Si"/><solidref ref="envelope"/>
+  <physvol name="child"><volumeref ref="leaf"/>{scale(2)}</physvol>
+</volume>""",
+        world="group",
+    )
+    path = part
+    if external:
+        path = write_gdml(
+            solids="",
+            structure=f"""
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+  <physvol name="placed"><file name="{part.name}"/></physvol>
+</volume>""",
+        )
+    owner = "file1::group" if external else "group"
+    assert problems(scene_builder(path).build()["meta"]) == [
+        reported(f"{owner}/child:2, 1, 1")
+    ]
+
+
 def test_a_placement_that_is_never_drawn_is_reported(write_gdml):
     # Geant4 reads every volume, also those that the world does not contain.
     path = write_gdml(

@@ -382,9 +382,12 @@ def test_the_message_for_a_valid_solid_too_small_to_draw(build):
 BAD_BOX = '<box name="bad" x="-2" y="4" z="6"/>'
 
 
-def test_solids_of_undrawn_volumes_and_unused_solids_are_checked(write_gdml, tmp_path):
+@pytest.mark.parametrize("split", ["", "</solids><solids>"], ids=["single", "later"])
+def test_solids_of_undrawn_volumes_and_unused_solids_are_checked(
+    write_gdml, tmp_path, split
+):
     path = write_gdml(
-        solids=f'{BAD_BOX}<orb name="unused"/><box name="good" x="1" y="1" z="1"/>',
+        solids=f'{BAD_BOX}{split}<orb name="unused"/><box name="good" x="1" y="1" z="1"/>',
         structure="""
 <volume name="leaf"><materialref ref="G4_Si"/><solidref ref="good"/></volume>
 <volume name="world"><materialref ref="Galactic"/><solidref ref="bad"/>
@@ -495,9 +498,10 @@ def test_a_paramvol_does_not_need_the_solid_of_its_mother(write_gdml):
     assert meta["completeness"]["placements"]["represented"] == 2
 
 
-def test_an_invalid_solid_in_an_external_file(write_gdml):
+@pytest.mark.parametrize("split", ["", "</solids><solids>"], ids=["single", "later"])
+def test_an_invalid_solid_in_an_external_file(write_gdml, split):
     part = write_gdml(
-        solids=BAD_BOX,
+        solids=split + BAD_BOX,
         structure='<volume name="part"><solidref ref="bad"/></volume>',
         world="part",
     )
