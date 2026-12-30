@@ -164,6 +164,9 @@ function scaleBarFor(camera, sidePx, targetPx = 110) {
   const length = [1, 2, 5, 10].map(m => m * decade).reduce((best, v) => (Math.abs(v - wanted) < Math.abs(best - wanted) ? v : best));
   return {mm: length, px: length / perPixel, label: formatLength(length)};
 }
+// The bar's intended length in a view of this width: shorter in a narrow one, so
+// that the bar (up to 1.43 times as long) fits with its margins of 48 px in all.
+function scaleBarTarget(viewWidth) { return Math.max(10, Math.min(110, (viewWidth - 48) / 1.45)); }
 function formatLength(mm) {
   const trim = v => String(Number(v.toPrecision(3)));
   if (mm >= 1000) return `${trim(mm / 1000)} m`;

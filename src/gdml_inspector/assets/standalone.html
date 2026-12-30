@@ -28,8 +28,8 @@ body.controls-hidden aside { display: none; }
    screenshot borrows the buffer at another size and aspect ratio). */
 canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; background: var(--canvas); }
 #togglePanel { position: absolute; left: 12px; top: 12px; width: auto; margin: 0; padding: 5px 9px; font-size: 12px; color: var(--text); background: var(--hud); }
-/* One row, so that the hint cannot cover the scale bar: it wraps, and goes when the view is narrow. */
-#viewFooter { position: absolute; left: 12px; right: 14px; bottom: 14px; display: flex; align-items: flex-end; gap: 12px; pointer-events: none; }
+/* One row, so that the hint cannot cover the scale bar: it wraps first, and goes when the view is narrow. */
+#viewFooter { position: absolute; left: 12px; right: 14px; bottom: 14px; display: flex; justify-content: flex-end; align-items: flex-end; gap: 12px; pointer-events: none; }
 @container (max-width: 400px) { #hud { display: none; } }
 canvas:focus-visible { outline: 3px solid #3b82f6; outline-offset: -3px; }
 h1 { font-size: 18px; margin: 0 0 10px; }
@@ -51,7 +51,7 @@ input[type=checkbox] { width: auto; }
 .inspector-field span { color: var(--muted); }
 .inspector-section { margin: 10px 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; white-space: pre-wrap; }
-#hud { background: var(--hud); padding: 8px 10px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border); }
+#hud { flex: 1 1 0; min-width: min-content; max-width: max-content; background: var(--hud); padding: 8px 10px; border-radius: 6px; font-size: 12px; border: 1px solid var(--border); }
 .axis-label { position: absolute; display: none; pointer-events: none; font-size: 13px; font-weight: 800; transform: translate(-50%, -50%); text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
 .material-list { display: grid; gap: 4px; max-height: 230px; overflow: auto; padding-right: 4px; }
 .material-item { display: grid; grid-template-columns: auto 18px 1fr auto; gap: 7px; align-items: center; font-size: 12px; padding: 3px 0; }
@@ -60,7 +60,7 @@ input[type=checkbox] { width: auto; }
 .camera-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .camera-actions button { font-size: 11px; padding: 5px 2px; }
 .camera-actions.two { grid-template-columns: repeat(2, 1fr); margin: 5px 0; }
-#scaleBar { flex: none; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; }
+#scaleBar { margin-left: auto; text-align: right; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--border); border-radius: 6px; }
 #scaleBarLine { height: 0; border-top: 3px solid var(--text); border-left: 1px solid var(--text); border-right: 1px solid var(--text); box-sizing: content-box; min-width: 2px; }
 .axis-key { display: flex; gap: 10px; margin: 5px 0; font-size: 12px; font-weight: 700; }
 .axis-x { color: #ef4444; }
@@ -950,7 +950,7 @@ function fitAll() {
 }
 function fitSelection() { if (selectedPath !== null) focusOnPath(selectedPath); }
 function updateScaleBar() {
-  const bar = scaleBarFor(cameraState(), Math.min(canvas.clientWidth, canvas.clientHeight));
+  const bar = scaleBarFor(cameraState(), Math.min(canvas.clientWidth, canvas.clientHeight), scaleBarTarget(canvas.clientWidth));
   document.getElementById('scaleBarLine').style.width = bar.px + 'px';
   document.getElementById('scaleBarLabel').textContent = bar.label + (projection === 'perspective' ? ' (at the target)' : '');
 }

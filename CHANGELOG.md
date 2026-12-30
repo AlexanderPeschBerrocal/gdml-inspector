@@ -276,8 +276,8 @@ process.
 - Typing 270 for the start of the clipping wedge cuts at 270 degrees and shows the same
   angle as -90; it cut at 180 before. The number boxes of the clipping panel show the
   applied value once you leave them or press Enter (#204).
-- The navigation hint no longer covers the scale bar in narrow windows and comparisons
-  (#204).
+- The navigation hint no longer covers the scale bar in narrow windows and comparisons,
+  and the bar is shorter in very narrow views, where it was cut off (#204).
 
 ## [2026.12.0] - 2026-12-23
 
