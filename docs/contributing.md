@@ -93,7 +93,9 @@ uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/ht
 Warnings are errors, also in CI: a link to a missing file or heading fails. Write
 links as for GitHub, in the form `[text](path)`; `docs/conf.py` adapts those to files
 outside the site. Copy the form of an existing `<picture>` for a new one. Add a new
-page to `docs/index.md` and to `docs/README.md`, the index on GitHub.
+page to `docs/index.md` and to `docs/README.md`, the index on GitHub. The README links
+to `https://gdml-inspector.readthedocs.io/page/<name>.html`, which leads to the default
+version of the site.
 
 ## Updating dependencies
 

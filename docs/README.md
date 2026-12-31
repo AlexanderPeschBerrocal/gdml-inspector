@@ -1,5 +1,8 @@
 # Documentation
 
+These guides are also on [gdml-inspector.readthedocs.io](https://gdml-inspector.readthedocs.io/),
+with a search.
+
 Start with the project README to [install GDML Inspector](../README.md#installation)
 and [open the bundled detector example](../README.md#quick-start).
 

@@ -10,6 +10,7 @@ pytest.importorskip("sphinx", reason="the site needs the docs dependency group")
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
 REPOSITORY = "https://github.com/AlexanderPeschBerrocal/gdml-inspector"
+SITE = "https://gdml-inspector.readthedocs.io"
 
 
 @pytest.fixture
@@ -38,6 +39,9 @@ def for_site(monkeypatch):
             f"{REPOSITORY}/blob/main/docs/scripts/README.md",
             f"{REPOSITORY}/blob/main/docs/scripts/README.md",
         ),
+        # Pages of the site, as the README names them.
+        ("roadmap/README.md", f"{SITE}/page/api.html#errors", "../api.md#errors"),
+        ("api.md", f"{SITE}/", f"{SITE}/"),
         ("api.md", f"{REPOSITORY}/releases/latest", f"{REPOSITORY}/releases/latest"),
         # In docs/, but not a page of the site.
         (
