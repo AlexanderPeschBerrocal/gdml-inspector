@@ -105,7 +105,7 @@ Exports:
 `--diff`:
 
 - **`--diff` finds more changes**, so it can return 1 for two files that gave 0 before
-  (#194, #195). See "Comparing two files" below.
+  (#194, #195, #245). See "Comparing two files" below.
 - **Exit code 0 does not mean that everything was compared.** Also check `complete` in
   the report: it is `false` in more cases than before, and the new field
   `incompleteReasons` says why (#195).
@@ -171,6 +171,8 @@ Saved views:
   `section` that differs from it gives a warning (#243).
 - With `--backend pyg4ometry`, `tessellated` solids whose facets have a `lunit` have the
   right size (#243).
+- Spaces in the brackets of a name, such as `box[i, 2]`, and an empty index are read
+  as in Geant4. A `<loop>` with such a name was left out (#245).
 - An undefined material and a missing world in `<setup>` give a warning (#169).
 - Error messages name the setup whose world is missing, and external files by their
   path below the input directory (#198).
@@ -237,6 +239,8 @@ Fixed in the lazy viewer (#202, #205):
   - copy numbers and auxiliary entries such as `SensDet` (#195);
   - materials in external files, numbers in property tables, and densities given by
     name (#195);
+  - optical surfaces: the skin surface of a volume and the border surfaces between
+    placements, with all properties of the `opticalsurface` (#245);
   - the solid that a `reflectedSolid` refers to, and values that use the variable of a
     `<loop>` (#195).
 - Units are applied to the same values as in Geant4. Some angles and numbers without a

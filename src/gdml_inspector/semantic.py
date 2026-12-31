@@ -20,7 +20,9 @@ referenced solid and material by content (issue #88):
   own description, so declaration order and names do not matter. A property
   table is described by the numbers of the matrix that it names. References
   and expressions in an external file use that file's definitions.
-- A placement has its copy number, and its volume's auxiliary entries as text.
+- A placement has its copy number, and its volume's auxiliary entries as text. It also
+  has the skin surface of its volume and the border surfaces between it and others.
+  An optical surface is described by what Geant4 makes of it (``surfaces.py``).
 - Whatever cannot be described -- a dangling or cyclic reference, a value that
   cannot be evaluated -- is recorded as an issue, so a comparison can say it is
   incomplete instead of reporting "no difference".
@@ -31,6 +33,7 @@ from __future__ import annotations
 import hashlib
 import math
 import xml.etree.ElementTree as ET
+from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -39,7 +42,7 @@ from pathlib import Path
 from typing import cast
 
 from . import geometry as base
-from . import materials
+from . import materials, surfaces
 
 # A matrix: the number of columns and the values, row by row.
 Table = tuple[int, tuple[float, ...]]
@@ -153,6 +156,49 @@ class Description:
         return hashlib.sha256(self.text().encode()).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class Surface:
+    name: str  # of the optical surface
+    volume: str  # of a skin surface
+    description: Description
+
+
+class Partners:
+    """All placements of a <physvol> that a border surface names. In Geant4 it is one
+    placement, but if its mother is placed several times, each copy has it."""
+
+    def __init__(self, placements: list[Placement]) -> None:
+        self.paths = sorted(base.semantic_path(p.path) for p in placements)
+        self._different = list(dict.fromkeys(self.paths))
+
+    def closest(self, path: str) -> list[str]:
+        """The different paths in the smallest part of the tree around ``path`` that
+        has any."""
+        paths = self._different
+        branch = path
+        while branch:
+            start = bisect_left(paths, branch)
+            if paths[start : start + 1] == [branch]:
+                return [branch]
+            # "0" is the character after "/".
+            start = bisect_left(paths, f"{branch}/")
+            end = bisect_left(paths, f"{branch}0")
+            if start < end:
+                return paths[start:end]
+            branch = branch.rpartition("/")[0]
+        return paths
+
+
+@dataclass(frozen=True, slots=True)
+class Border:
+    """A border surface, for the placements of one of its two <physvol>s."""
+
+    first: bool  # whether light that leaves these placements meets the surface
+    partners: Partners
+    surface: Surface
+    to_itself: bool  # whether both are the same <physvol>
+
+
 @dataclass(slots=True)
 class Placement:
     path: str
@@ -174,6 +220,8 @@ class Placement:
     # itself, so they have 0 here.
     copynumber: int | str
     auxiliary: tuple[Auxiliary, ...]
+    skin: Surface | None
+    borders: tuple[Border, ...] = ()  # the same object for all copies
 
     def __getitem__(self, key: str) -> object:
         # Lets diff.match_objects treat placements like its other records.
@@ -192,6 +240,8 @@ class SemanticModel:
     uncertain_scales: set[str]
     userinfo: tuple[Auxiliary, ...]  # belongs to the file, not to a volume
     referenced: set[Path]  # the other files that the source names
+    # Skin and border surfaces whose volume or placements were not found, by kind.
+    lost_surfaces: dict[str, list[str]]
 
 
 class _StructureWalker(base.GDMLSceneBuilder):
@@ -217,6 +267,10 @@ class _StructureWalker(base.GDMLSceneBuilder):
         self._per_volume: dict[
             str, tuple[str, str, str, Description, tuple[Auxiliary, ...]]
         ] = {}
+        self.skins: dict[int, Surface] = {}  # by the identity of the volume
+        # The placements of each <physvol> that a border surface names, and whether
+        # Geant4 puts the volume there in a mirrored copy of its mother.
+        self._border_ends: dict[int, list[Placement]] = {}
         # Shared by the placements, of which there can be millions.
         self._copynumbers: dict[str, int | str] = {}
 
@@ -230,6 +284,9 @@ class _StructureWalker(base.GDMLSceneBuilder):
         copynumber = self._copynumbers.get(text)
         if copynumber is None:
             copynumber = self._copynumbers[text] = _copynumber(text)
+        skin = self.skins.get(id(volume.element))
+        if skin is not None and _mirrored(matrix):
+            skin = None  # Geant4 makes another volume for it, without the surface
         self.placements.append(
             Placement(
                 path=path,
@@ -243,8 +300,20 @@ class _StructureWalker(base.GDMLSceneBuilder):
                 content=content,
                 copynumber=copynumber,
                 auxiliary=auxiliary,
+                skin=skin,
             )
         )
+        ends = self._border_ends.get(id(physvol))
+        if ends is not None and physvol is not None:
+            if _mirrored(matrix) == self._mirrors(physvol):
+                ends.append(self.placements[-1])  # else its mother is a mirrored copy
+
+    def _mirrors(self, physvol: ET.Element) -> bool:
+        try:
+            scale = base.transform_element(physvol, "scale", self.scales)
+        except ValueError:
+            return False  # an error if the mother is placed
+        return base.scale_handedness(base.parse_scale(scale)) < 0
 
     def _describe_volume(
         self, volume: base.VolumeDef
@@ -277,7 +346,59 @@ class _StructureWalker(base.GDMLSceneBuilder):
     def walk(self) -> None:
         self.parse()
         self.describer = _Describer(self)
+        reader = surfaces.Reader(
+            self.scopes,
+            self.reading_order,
+            self.assemblies,
+            self.placement_names,
+            self._mirrors,
+        )
+        self.lost_surfaces = reader.lost
+        self.skins = {
+            volume: self.describer.surface(use) for volume, use in reader.skins.items()
+        }
+        pairs = [
+            (
+                [id(pv) for pv in self.expanded.get(first, ())] or [first],
+                [id(pv) for pv in self.expanded.get(second, ())] or [second],
+                self.describer.surface(use),
+            )
+            for (first, second), use in reader.borders.items()
+        ]
+        for first, second, _ in pairs:
+            for end in *first, *second:
+                self._border_ends[end] = []
         self.traverse(self.world_volume(), base.identity(), self.world)
+        self._add_borders(pairs)
+
+    def _add_borders(self, pairs: list[tuple[list[int], list[int], Surface]]) -> None:
+        borders: dict[int, list[Border]] = {}
+        partners: dict[int, Partners] = {}  # by the identity of the first <physvol>
+        for first, second, surface in pairs:
+            for ends in first, second:
+                if ends[0] not in partners:
+                    partners[ends[0]] = Partners(
+                        [p for end in ends for p in self._border_ends[end]]
+                    )
+            if not partners[first[0]].paths or not partners[second[0]].paths:
+                continue  # one of the two is not in the geometry
+            itself = first[0] == second[0]
+            for is_first, ends, others in (True, first, second), (False, second, first):
+                border = Border(is_first, partners[others[0]], surface, itself)
+                for end in ends:
+                    borders.setdefault(end, []).append(border)
+        for end, own in borders.items():
+            shared = tuple(own)
+            for placement in self._border_ends[end]:
+                placement.borders = shared
+
+
+def _mirrored(m: base.Mat4) -> bool:
+    return (
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+    ) < 0
 
 
 # Never numbers, although some values are also names of units in expressions:
@@ -531,6 +652,51 @@ class _Describer:
                 if isinstance(origin, float) and isinstance(offset, float):
                     out.values[f"{key}.{axis}"] = ("length", origin + offset)
 
+    # --- optical surfaces ------------------------------------------------
+
+    def surface(self, use: surfaces.Use) -> Surface:
+        described = self._optical(use)
+        if use.issues:
+            issues = [*use.issues, *described.issues]
+            described = Description(described.values, issues)
+        return Surface(base.semantic_name(use.surface), use.volume, described)
+
+    def _optical(self, use: surfaces.Use) -> Description:
+        el, scope = use.element, self.scopes[use.prefix]
+        if el is None:  # Geant4 also accepts a surface without properties
+            kind = "missing" if use.issues else "none"
+            return Description({"opticalsurface": ("text", kind)})
+        cached = self.definition_cache.get(id(el))
+        if cached is not None:
+            return cached
+        out = self.definition_cache[id(el)] = Description()
+        # What is left out stays left out: its default depends on whether Geant4
+        # validates the file.
+        for key, names in surfaces.ENUMERATIONS.items():
+            if key in el.attrib:
+                out.values[key] = ("text", surfaces.enumerator(el.attrib[key], names))
+        text = el.get("value")
+        if text is not None:
+            value = scope.number(text) if text else 0.0
+            out.values["value"] = ("text", text) if value is None else ("number", value)
+            if value is None:
+                out.issues.append(
+                    f"value={base.quoted(text)} of opticalsurface {use.surface!r} "
+                    "is not a number"
+                )
+        for child_el in base.children(el, "property"):
+            name = materials.plain_name(child_el.get("name", ""))
+            columns, _ = scope.names.matrices.get(child_el.get("ref", ""), (0, []))
+            if columns == 1:
+                key = f"constantProperty[{name}]"
+            else:
+                key = f"property[{name}]"
+            self._property(child_el, key, scope, out)
+            table = _table(out.values[key])
+            if table is not None:
+                out.values[key] = _as_read(table)
+        return out
+
     # --- materials -------------------------------------------------------
 
     def volume_material(self, volume: base.VolumeDef) -> materials.Definition | None:
@@ -716,6 +882,22 @@ class _Describer:
         out.values[key] = ("table", (columns, tuple(entries)))
 
 
+def _as_read(table: Table) -> Value:
+    """What Geant4 keeps of a matrix: the first value, or two columns in the order of
+    the first one."""
+    columns, entries = table
+    if columns == 1:
+        return "number", entries[0]
+    energies: list[float] = []
+    values: list[float] = []
+    for index in range(0, len(entries), columns):
+        place = bisect_left(energies, entries[index])
+        energies.insert(place, entries[index])
+        values.insert(place, entries[index + 1])
+    rows = zip(energies, values, strict=True)
+    return "table", (2, tuple(number for row in rows for number in row))
+
+
 def _unknown_unit(tag: str, kind: str, ref: str, unit: str | None) -> str:
     return f"{tag} of {kind} {ref!r} has the unknown unit {base.quoted(unit)}"
 
@@ -787,6 +969,7 @@ def build_model(path: Path) -> SemanticModel:
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
         uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,
+        lost_surfaces=walker.lost_surfaces,
     )
 
 

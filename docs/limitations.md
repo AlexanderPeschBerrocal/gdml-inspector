@@ -338,8 +338,32 @@ containers are all included and no budget applies. Remaining limits:
   the file has the usual `Z` and, within 1 %, the usual molar mass.
 - Copy numbers in an `assembly`, and of an assembly, are not compared: Geant4 ignores
   them and numbers the volumes of an assembly by their order.
-- Optical surfaces (`opticalsurface`, `skinsurface`, `bordersurface`) are not
-  compared, and the report does not mention them.
+- Optical surfaces are compared as Geant4 reads them without validation, which is its
+  default. An unknown `model`, `finish` or `type` equals the one that Geant4 takes
+  instead (`dichroic`, `Detector_LUT` or `x_ray`). An attribute that is left out
+  differs from one that is written, because its default depends on the validation.
+- A border surface of a placement that Geant4 creates for an `assembly`
+  (`av_1_impr_1_...`) is not compared and makes the comparison incomplete.
+- After an `assembly` has been placed, the list in which Geant4 11.4 looks up the names
+  of placements can be out of date. A border surface that is read then can stop Geant4
+  with `Referenced physvol ... was not found`, or get another placement than the one
+  with this name. The comparison does not imitate this and uses the first placement of
+  the name.
+- In Geant4, the border surface of a volume that is placed several times also applies
+  between its different copies, such as from `m0/crystal` to `m1/wrapping`. All these
+  pairs are compared, but only changes between a placement and its closest partners are
+  listed. If the whole comparison finds no other difference, a change between different
+  copies is listed too, with one example for each placement. Otherwise the
+  `limitations` of the report give the number of placements that only have such
+  changes. For a placement that is listed for another change of its border surfaces,
+  they are not mentioned.
+- The partner of a border surface is identified by its path. If none of its paths exists
+  in the other file, only its name is compared.
+- Placements whose paths are equal except for the addresses in the names, such as
+  `wrap0x3` and `wrap0x4` in the same volume, cannot be told apart as the partner of a
+  border surface. If two such partners are swapped, the comparison does not find it.
+- Geant4 mirrors a volume by making another one without its skin surface and without
+  the border surfaces inside it. Such copies have no surfaces in the comparison.
 - Solid attributes are classified by name as lengths, angles or dimensionless
   numbers. An attribute of a solid type the classifier does not know is treated
   as a length; this only matters when the two files use different units.

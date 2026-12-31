@@ -16,7 +16,11 @@ import argparse
 import json
 import math
 import sys
-from collections.abc import Callable, Hashable, Sequence
+from bisect import bisect_left
+from collections import Counter
+from collections.abc import Callable, Hashable, Iterator, Sequence
+from functools import cached_property
+from itertools import zip_longest
 from pathlib import Path
 from typing import Protocol, TypedDict, TypeVar, cast
 
@@ -25,9 +29,13 @@ from . import geometry as base
 from ._options import HelpFormatter, tolerance
 from ._outputs import check_outputs
 from .semantic import (
+    Border,
     Description,
+    Partners,
     Placement,
     SemanticModel,
+    Surface,
+    Table,
     build_model,
     compare_auxiliary,
     compare_values,
@@ -230,6 +238,48 @@ def _placement_fingerprint(obj: Placement) -> Hashable:
     return _position_fingerprint(obj), obj.content
 
 
+Borders = tuple[Border, ...]
+# The <physvol>s that have a placement at one path, in A and in B, by the identity of
+# their Partners. The surfaces between a placement and all paths of a kind are the same.
+_Kind = tuple[tuple[int, ...], tuple[int, ...]]
+# For each kind, as an index, the first path and the number of paths.
+_Groups = dict[int, tuple[str, int]]
+_Changes = list[tuple[dict[str, object], int]]  # and how often each occurs
+
+
+def _by_digest(surfaces: list[Surface]) -> dict[str, list[Surface]]:
+    groups: dict[str, list[Surface]] = {}
+    for surface in surfaces:
+        groups.setdefault(surface.description.digest, []).append(surface)
+    return groups
+
+
+def _ordered(groups: dict[str, list[Surface]]) -> list[Surface]:
+    surfaces = [surface for group in groups.values() for surface in group]
+    return sorted(surfaces, key=lambda surface: surface.description.signature)
+
+
+def _drop_equal(a: list[Surface], b: list[Surface]) -> None:
+    same = min(len(a), len(b))
+    del a[:same], b[:same]
+
+
+def _sums(groups: dict[str, list[Surface]]) -> list[tuple[float, str]]:
+    """A sum of the absolute numbers of each surface, in ascending order. The weights
+    make it differ if the numbers of a table are only exchanged."""
+    result = []
+    for digest, group in groups.items():
+        numbers: list[float] = []
+        for _, (kind, value) in sorted(group[0].description.values.items()):
+            if kind == "number":
+                numbers.append(cast(float, value))
+            elif kind == "table":
+                numbers.extend(cast(Table, value)[1])
+        total = sum(weight * abs(x) for weight, x in enumerate(numbers, 1))
+        result.append((total, digest))
+    return sorted(result)
+
+
 class _Comparator:
     """Compares matched placements, caching per pair of solid and material
     references since many placements share them."""
@@ -242,8 +292,19 @@ class _Comparator:
     ) -> None:
         self.a, self.b = model_a, model_b
         self.tolerances = tolerances
+        # Whether to list one change of a placement if none is to a closest partner, and
+        # the number of placements for which this was not done.
+        self.all_copies = False
+        self.unlisted = 0
+        self._all_groups: dict[Partners, _Groups] = {}
+        # By the identity of the borders, which copies share.
+        self._connections: dict[int, dict[tuple[bool, int], list[Surface]]] = {}
+        self._kind_changes: dict[tuple[int, int, bool, int], _Changes] = {}
+        self._any_changes: dict[tuple[int, int], tuple[bool, str, _Changes] | None] = {}
+        self._in_both: dict[Partners, bool] = {}
         self._solids: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
         self._materials: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
+        self._surfaces: dict[tuple[str, str], dict[str, dict[str, object]]] = {}
 
     def solid(self, ref_a: str, ref_b: str) -> tuple[dict[str, object], list[str]]:
         key = (ref_a, ref_b)
@@ -310,6 +371,209 @@ class _Comparator:
             return {"material": {**renamed, "properties": properties}}, issues
         return {}, issues
 
+    def surface(self, a: Surface | None, b: Surface | None) -> dict[str, object] | None:
+        """What differs between two surfaces, of which one can be absent."""
+        desc_a = a.description if a else Description()
+        desc_b = b.description if b else Description()
+        key = desc_a.digest, desc_b.digest
+        if key not in self._surfaces:
+            self._surfaces[key] = compare_values(
+                desc_a.values, desc_b.values, self.tolerances
+            )
+        properties = self._surfaces[key]
+        if not properties and (a is None) == (b is None):
+            return None
+        return {
+            "from": a.name if a else None,
+            "to": b.name if b else None,
+            "properties": properties,
+        }
+
+    def skin(self, a: Surface | None, b: Surface | None) -> dict[str, object] | None:
+        change = self.surface(a, b)
+        if change is None:
+            return None
+        volume = a.volume if a else b.volume if b else ""
+        return {"volume": base.semantic_name(volume), **change}
+
+    @cached_property
+    def _shared_paths(self) -> set[str]:
+        paths_a, paths_b = (
+            {base.semantic_path(obj.path) for obj in model.placements}
+            for model in (self.a, self.b)
+        )
+        return paths_a & paths_b
+
+    @cached_property
+    def _kinds(self) -> tuple[dict[str, int], list[tuple[Counter[int], Counter[int]]]]:
+        """The kind of each place, as an index in the list of all kinds."""
+        owners: dict[str, tuple[list[int], list[int]]] = {}
+        for side, model in enumerate((self.a, self.b)):
+            borders = {id(obj.borders): obj.borders for obj in model.placements}
+            for partners in {b.partners: None for own in borders.values() for b in own}:
+                for place, _ in self._places(partners, partners.paths):
+                    owners.setdefault(place, ([], []))[side].append(id(partners))
+        numbers: dict[_Kind, int] = {}
+        kinds = {
+            place: numbers.setdefault((tuple(a), tuple(b)), len(numbers))
+            for place, (a, b) in owners.items()
+        }
+        # Thousands of <physvol>s can have the same path apart from their address.
+        return kinds, [(Counter(a), Counter(b)) for a, b in numbers]
+
+    def _places(self, partners: Partners, paths: list[str]) -> list[tuple[str, str]]:
+        """Those of the paths that both files have, as a place and the path to show. If
+        all copies were added, removed or renamed, the place is only the name."""
+        if partners not in self._in_both:
+            shared = not self._shared_paths.isdisjoint(partners.paths)
+            self._in_both[partners] = shared
+        if not self._in_both[partners]:
+            return [("/" + partners.paths[0].rpartition("/")[2], paths[0])]
+        return [(path, path) for path in paths if path in self._shared_paths]
+
+    def _groups(self, partners: Partners, paths: list[str]) -> _Groups:
+        groups: _Groups = {}
+        for place, path in dict.fromkeys(self._places(partners, paths)):
+            kind = self._kinds[0][place]
+            first, count = groups.get(kind, (path, 0))
+            groups[kind] = first, count + 1
+        return groups
+
+    def _connected(self, borders: Borders) -> dict[tuple[bool, int], list[Surface]]:
+        """The surfaces of a placement by Border.first and the identity of Partners."""
+        connected = self._connections.get(id(borders))
+        if connected is None:
+            connected = self._connections[id(borders)] = {}
+            for border in borders:
+                key = border.first, id(border.partners)
+                connected.setdefault(key, []).append(border.surface)
+        return connected
+
+    def _changes_to(self, a: Borders, b: Borders, first: bool, kind: int) -> _Changes:
+        """What changed between a placement and the paths of a kind."""
+        key = id(a), id(b), first, kind
+        if key not in self._kind_changes:
+            old, new = (
+                self._surfaces_to(own, first, ids)
+                for own, ids in zip((a, b), self._kinds[1][kind], strict=True)
+            )
+            self._kind_changes[key] = self._surface_changes(old, new)
+        return self._kind_changes[key]
+
+    def _surfaces_to(
+        self, borders: Borders, first: bool, ids: Counter[int]
+    ) -> list[Surface]:
+        connected = self._connected(borders)
+        # Either can be long, but seldom both.
+        if len(ids) <= len(connected):
+            keys = [(first, i) for i in ids if (first, i) in connected]
+        else:
+            keys = [key for key in connected if key[0] == first and key[1] in ids]
+        return [x for key in keys for x in connected[key] * ids[key[1]]]
+
+    def _any_change(self, a: Borders, b: Borders) -> tuple[bool, str, _Changes] | None:
+        """One change between a placement and any copy of its partners."""
+        key = id(a), id(b)
+        if key not in self._any_changes:
+            self._any_changes[key] = next(self._all_changes(a, b), None)
+        return self._any_changes[key]
+
+    def _all_changes(
+        self, a: Borders, b: Borders
+    ) -> Iterator[tuple[bool, str, _Changes]]:
+        seen = set()
+        for border in *a, *b:
+            groups = self._all_groups.get(border.partners)
+            if groups is None:
+                groups = self._groups(border.partners, border.partners.paths)
+                self._all_groups[border.partners] = groups
+            for kind, (path, _) in groups.items():
+                if (border.first, kind) not in seen:
+                    seen.add((border.first, kind))
+                    changes = self._changes_to(a, b, border.first, kind)
+                    if changes:
+                        yield border.first, path, changes
+
+    def borders(self, obj_a: Placement, obj_b: Placement) -> list[dict[str, object]]:
+        """The border surfaces that changed. Each connects all copies of one <physvol>
+        with all copies of the other, but only the closest partners are listed."""
+        a, b = obj_a.borders, obj_b.borders
+        example = self._any_change(a, b)
+        if example is None:
+            return []
+        own = base.semantic_path(obj_a.path)
+        found: list[tuple[bool, str, int, _Changes]] = []
+        if self.all_copies:
+            first, path, changes = example
+            found.append((first, path, 1, changes))
+        else:
+            closest: dict[tuple[bool, int], tuple[int, str]] = {}
+            to_others = set()
+            for border in *a, *b:
+                groups = self._groups(border.partners, border.partners.closest(own))
+                for kind, (path, count) in groups.items():
+                    key = border.first, kind
+                    closest[key] = max(closest.get(key, (0, "")), (count, path))
+                    if not border.to_itself:
+                        to_others.add(key)
+            for (first, kind), (count, path) in closest.items():
+                changes = self._changes_to(a, b, first, kind)
+                # A surface of a placement with itself is listed for one direction.
+                if (
+                    first
+                    or path != own
+                    or (first, kind) in to_others
+                    or changes != self._changes_to(a, b, True, kind)
+                ):
+                    found.append((first, path, count, changes))
+        entries = []
+        for first, path, copies, changes in sorted(found, key=lambda f: f[:2]):
+            paths = (own, path) if first else (path, own)
+            for change, count in changes:
+                entry = {"first": paths[0], "second": paths[1], **change}
+                if count * copies > 1:
+                    entry["count"] = count * copies
+                entries.append(entry)
+        self.unlisted += not entries
+        return entries
+
+    def _surface_changes(self, a: list[Surface], b: list[Surface]) -> _Changes:
+        """The changes between two lists without order, and how often each occurs.
+        Several placements can have the same path apart from their address."""
+        by_a, by_b = _by_digest(a), _by_digest(b)
+        for key in by_a.keys() & by_b.keys():
+            _drop_equal(by_a[key], by_b[key])
+        if not any(by_a.values()) and not any(by_b.values()):
+            return []
+        by_a = {key: group for key, group in by_a.items() if group}
+        by_b = {key: group for key, group in by_b.items() if group}
+        # Only surfaces with nearly the same sum of numbers can be equal.
+        relative = self.tolerances["relative"]
+        margin = (1 + relative) / (1 - relative) + 1e-9 if relative < 1 else math.inf
+        sums = _sums(by_b)
+        for total, key_a in _sums(by_a):
+            group_a = by_a[key_a]
+            for value, key_b in sums[bisect_left(sums, (total / margin, "")) :]:
+                if value > total * margin or not group_a:
+                    break
+                group_b = by_b[key_b]
+                if group_b and not self.surface(group_a[0], group_b[0]):
+                    _drop_equal(group_a, group_b)
+        changes: dict[tuple[str, str], dict[str, object]] = {}
+        counts: Counter[tuple[str, str]] = Counter()
+        for old, new in zip_longest(_ordered(by_a), _ordered(by_b)):
+            pair = (
+                old.description.digest if old else "",
+                new.description.digest if new else "",
+            )
+            if pair not in changes:
+                change = self.surface(old, new)
+                if change is None:
+                    continue
+                changes[pair] = change
+            counts[pair] += 1
+        return [(changes[pair], count) for pair, count in counts.items()]
+
     def pair(
         self, obj_a: Placement, obj_b: Placement
     ) -> tuple[dict[str, object], list[str]]:
@@ -340,6 +604,23 @@ class _Comparator:
                 )
         if obj_a.auxiliary != obj_b.auxiliary:
             changes["auxiliary"] = compare_auxiliary(obj_a.auxiliary, obj_b.auxiliary)
+
+        if obj_a.skin is not obj_b.skin:
+            skin = self.skin(obj_a.skin, obj_b.skin)
+            if skin is not None:
+                changes["skinSurface"] = skin
+        if obj_a.borders or obj_b.borders:
+            borders = self.borders(obj_a, obj_b)
+            if borders:
+                changes["borderSurfaces"] = borders
+        for label, obj in ("A", obj_a), ("B", obj_b):
+            own = [obj.skin] if obj.skin else []
+            texts = (
+                issue
+                for surface in (*own, *(border.surface for border in obj.borders))
+                for issue in surface.description.issues
+            )
+            issues.extend(f"{label}: {text}" for text in dict.fromkeys(texts))
 
         if obj_a.matrix == obj_b.matrix:
             return changes, issues
@@ -405,25 +686,29 @@ def build_report(
     )
     comparator = _Comparator(model_a, model_b, tolerances)
 
-    changed: list[dict[str, object]] = []
-    uncomparable: list[dict[str, object]] = []
-    unchanged = 0
-    for obj_a, obj_b in matched:
-        changes, issues = comparator.pair(obj_a, obj_b)
-        identity = {
-            "pathA": obj_a.path,
-            "pathB": obj_b.path,
-            "semanticPath": base.semantic_path(obj_a.path),
-        }
-        if changes:
-            entry = {**identity, **changes}
-            if issues:
-                entry["incomplete"] = issues
-            changed.append(entry)
-        elif issues:
-            uncomparable.append({**identity, "reasons": issues})
-        else:
-            unchanged += 1
+    for all_copies in False, True:
+        comparator.all_copies = all_copies
+        changed: list[dict[str, object]] = []
+        uncomparable: list[dict[str, object]] = []
+        unchanged = 0
+        for obj_a, obj_b in matched:
+            changes, issues = comparator.pair(obj_a, obj_b)
+            identity = {
+                "pathA": obj_a.path,
+                "pathB": obj_b.path,
+                "semanticPath": base.semantic_path(obj_a.path),
+            }
+            if changes:
+                entry = {**identity, **changes}
+                if issues:
+                    entry["incomplete"] = issues
+                changed.append(entry)
+            elif issues:
+                uncomparable.append({**identity, "reasons": issues})
+            else:
+                unchanged += 1
+        if changed or added or removed or not comparator.unlisted:
+            break  # else the only changes are between different copies of a volume
 
     reasons: list[str] = []
     if ambiguous:
@@ -434,6 +719,11 @@ def build_report(
             f"{partial} placement(s) could not be fully compared, see their entries"
         )
     limitations: list[str] = []
+    if comparator.unlisted and not comparator.all_copies:
+        limitations.append(
+            f"The border surfaces of {comparator.unlisted} placement(s) changed only "
+            "between different copies of a volume. These changes are not listed."
+        )
     userinfo = compare_auxiliary(model_a.userinfo, model_b.userinfo)
     if userinfo:
         # Regions and cuts, for example: a real difference, but not one of a placement.
@@ -464,7 +754,21 @@ def build_report(
                 base.semantic_name(m) for m in model.external_materials
             ),
             "unexpandedConstructs": unexpanded,
+            # Placements whose volume has a skin surface, or that are the first side
+            # of a border surface.
+            "skinSurfaces": sum(obj.skin is not None for obj in objects),
+            "borderSurfaces": sum(b.first for obj in objects for b in obj.borders),
         }
+        for kind, lost in sorted(model.lost_surfaces.items()):
+            named = "a volume" if kind == "skinsurface" else "a placement"
+            text = (
+                f"Source {label}: {len(lost)} {kind} element(s) name {named} that was "
+                f"not found and were not compared, for example {lost[0]}. Check the "
+                "names; the placements of an assembly cannot be compared here, and "
+                "Geant4 cannot load the file if the name does not exist."
+            )
+            reasons.append(text)
+            limitations.append(text)
         if incomplete:
             limitations.append(
                 f"Source {label}: {len(incomplete)} solid(s) could not be fully "
@@ -560,6 +864,18 @@ def _print_bucket(
         print(f"  - ... {len(items) - 8} more")
 
 
+def _aspect(key: str, change: object) -> str:
+    """The name of a change; of a surface, also what it belongs to."""
+    if key == "skinSurface":
+        return f"{key} of volume {cast(dict, change)['volume']}"
+    if key == "borderSurfaces":
+        pairs = [f"{b['first']} -> {b['second']}" for b in cast(list[dict], change)]
+        pairs = list(dict.fromkeys(pairs))
+        more = f" and {len(pairs) - 2} more" if len(pairs) > 2 else ""
+        return f"{key} {', '.join(pairs[:2])}{more}"
+    return key
+
+
 def print_summary(report: dict[str, object]) -> None:
     # The report stays a plain JSON-shaped dict; casts bridge that boundary
     # for this purely cosmetic printing.
@@ -582,7 +898,7 @@ def print_summary(report: dict[str, object]) -> None:
         lambda o: (
             f"{cast(dict, o)['semanticPath']}: "
             + ", ".join(
-                k
+                _aspect(k, cast(dict, o)[k])
                 for k in cast(dict, o)
                 if k not in {"pathA", "pathB", "semanticPath", "incomplete"}
             )

@@ -52,7 +52,8 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 | `lazy.py` | Builds chunk parts, spills geometry arrays, writes manifests/metadata, bundles and checks reused assets |
 | `materials.py` | Finds the material, element or isotope definition that Geant4 uses for each reference |
 | `nist.py` | Names in Geant4's database of elements and materials |
-| `semantic.py` | Records every placement without meshing and describes solids and materials by content |
+| `semantic.py` | Records every placement without meshing and describes solids, materials and optical surfaces by content |
+| `surfaces.py` | Finds the optical surface that Geant4 uses for each volume and pair of placements |
 | `diff.py` | Matches placements of two semantic models and classifies differences |
 | `compare.py` | Comparison page: two standalone viewers side by side or one overlay viewer, reading the two scenes the page carries once (`assets/overlay.js` merges them for the overlay) |
 | `gltf.py` | Emits nested nodes, shared meshes and metre-based glTF/GLB output |

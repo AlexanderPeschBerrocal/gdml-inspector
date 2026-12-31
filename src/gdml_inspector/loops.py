@@ -18,7 +18,8 @@ from . import geometry as g
 LOOP_PARENTS = {"solids", "structure", "volume"}
 # Copies of loop bodies made for one document, nested loops included.
 MAX_LOOP_COPIES = 1_000_000
-_NAME_KEYS = ("name", "ref", "solid", "vertex1", "vertex2", "vertex3", "vertex4")
+_VERTEX_KEYS = ("vertex1", "vertex2", "vertex3", "vertex4")
+_NAME_KEYS = ("name", "ref", "solid", "surfaceproperty", *_VERTEX_KEYS)
 # Sections with values that only a comparison reads, and their attributes that are
 # texts, not expressions.
 _COMPARED_SECTIONS = {"materials", "solids"}
@@ -51,6 +52,7 @@ def resolve(builder: g.GDMLSceneBuilder) -> None:
     for el in builder.root.iter():
         if g.tag_name(el) == "define" and el is not first:
             builder.read_define(el)
+        record_names(builder, el)
         builder.bind_transforms(el)
         builder._resolve_expression_attributes(el)
 
@@ -76,6 +78,32 @@ def _leave_out_misplaced_defines(builder: g.GDMLSceneBuilder) -> None:
                 )
 
 
+def record_names(builder: g.GDMLSceneBuilder, el: ET.Element) -> None:
+    """Remember the names with brackets outside loops. Geant4 solves these only in the
+    names of placements, with the values that the variables have here."""
+    for key in ("name", "ref"):
+        if "[" in (text := el.get(key, "")):
+            try:
+                builder.placement_names[el] = _solve_brackets(builder, text)
+            except ValueError:
+                pass  # Geant4 cannot load the file
+
+
+def _solve_brackets(builder: g.GDMLSceneBuilder, text: str) -> str:
+    def solve(match: re.Match[str]) -> str:
+        indices = match[1].split(",")
+        return "".join(f"_{_integer(builder, index) - 1}" for index in indices)
+
+    return _BRACKETS.sub(solve, text)
+
+
+def _integer(builder: g.GDMLSceneBuilder, text: str) -> int:
+    value = g.evaluate_expression(text, builder.constants, builder.matrices)
+    if value is None or not value.is_integer():
+        raise ValueError(f"{g.quoted(text)} is not an integer")
+    return int(value)
+
+
 class _Expander:
     def __init__(self, builder: g.GDMLSceneBuilder, first: ET.Element | None) -> None:
         self.builder = builder
@@ -95,6 +123,8 @@ class _Expander:
     def _walk(self, el: ET.Element) -> None:
         if self.running:
             self._solve_names(el)
+        else:
+            record_names(self.builder, el)
         if self.compared:
             self._solve_numbers(el)
         if g.tag_name(el) == "define" and el is not self.first_define:
@@ -129,7 +159,7 @@ class _Expander:
                 solid.attrib["name"] for solid in generated if "name" in solid.attrib
             )
         elif parent == "volume":
-            _number_repeated_names(expanded, generated)
+            _number_repeated_names(expanded, generated, self.builder.placement_names)
 
     def _expand(self, loop: ET.Element, parent: ET.Element) -> list[ET.Element] | None:
         """The loop's copies, or None (with a diagnostic) if it cannot run."""
@@ -165,10 +195,10 @@ class _Expander:
         variable = loop.get("for", "")
         if variable not in builder.variables:
             raise ValueError(f"{g.quoted(variable)} is not a <variable>")
-        first = self._integer(loop.get("from") or "0")
-        last = self._integer(loop.get("to") or "0")
-        step = self._integer(loop.get("step") or "0")
-        value = first if loop.get("from") else self._integer(variable)
+        first = _integer(builder, loop.get("from") or "0")
+        last = _integer(builder, loop.get("to") or "0")
+        step = _integer(builder, loop.get("step") or "0")
+        value = first if loop.get("from") else _integer(builder, variable)
         if (first < last and step <= 0) or (first > last and step >= 0):
             raise ValueError(f"from {first} to {last} in steps of {step} never ends")
         if value <= last and step <= 0:
@@ -199,23 +229,10 @@ class _Expander:
             value += step
         return result
 
-    def _integer(self, text: str) -> int:
-        value = g.evaluate_expression(
-            text, self.builder.constants, self.builder.matrices
-        )
-        if value is None or not value.is_integer():
-            raise ValueError(f"{g.quoted(text)} is not an integer")
-        return int(value)
-
     def _solve_names(self, el: ET.Element) -> None:
-        def solve(match: re.Match[str]) -> str:
-            return "".join(
-                f"_{self._integer(index) - 1}" for index in match[1].split(",")
-            )
-
         for key in _NAME_KEYS:
             if "[" in el.get(key, ""):
-                el.set(key, _BRACKETS.sub(solve, el.attrib[key]))
+                el.set(key, _solve_brackets(self.builder, el.attrib[key]))
 
     def _solve_numbers(self, el: ET.Element) -> None:
         """Evaluate the attributes that only a comparison reads, such as PhiTwist or
@@ -232,10 +249,13 @@ class _Expander:
 
 
 def _number_repeated_names(
-    daughters: list[ET.Element], generated: list[ET.Element]
+    daughters: list[ET.Element],
+    generated: list[ET.Element],
+    originals: dict[ET.Element, str],
 ) -> None:
     """Number loop placements whose name is not unique in their mother, like
-    replica copies: placement paths identify them in every output."""
+    replica copies: placement paths identify them in every output. ``originals`` keeps
+    the names that Geant4 uses."""
 
     def name(pv: ET.Element) -> str:
         ref = g.child(pv, "volumeref")
@@ -250,4 +270,5 @@ def _number_repeated_names(
         while (numbered := f"{base}[{following[base]}]") in used:
             following[base] += 1
         used.add(numbered)
+        originals[pv] = pv.get("name", "")
         pv.set("name", numbered)

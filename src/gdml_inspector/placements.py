@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from . import geometry as g
-from . import xmlfile
+from . import loops, xmlfile
 
 
 def _required(el: ET.Element, tag: str) -> ET.Element:
@@ -213,6 +213,7 @@ def expand(builder: g.GDMLSceneBuilder) -> None:
                 )
                 continue
             variants: dict[tuple[tuple[str, str], ...], str] = {}
+            builder.expanded[id(el)] = [pv for pv, _ in copies]
             volume.element.remove(el)
             for i, (pv, solid) in enumerate(copies):
                 pv.set("name", f"{el.get('name', ref)}[{i}]")
@@ -373,19 +374,40 @@ class _SharedNames:
         )
 
 
+_SURFACES = {"skinsurface", "bordersurface"}
+_PLACEMENTS = {"physvol", "replicavol", "divisionvol", "paramvol"}
+
+
+def _read_optical_surfaces(
+    builder: g.GDMLSceneBuilder, prefix: str, solids: ET.Element
+) -> None:
+    builder.reading_order.extend(
+        (prefix, surface) for surface in g.children(solids, "opticalsurface")
+    )
+
+
 def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
     materials: set[str] = set()  # those read so far
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
         own = g.material_names(*g.children(builder.root, "materials"))
         for section in builder.root:
-            if g.tag_name(section) == "materials":
+            tag = g.tag_name(section)
+            if tag == "materials":
                 builder.reading_order.append(("", section))
                 materials |= g.material_names(section)
-            elif g.tag_name(section) == "structure":
-                for volume in g.children(section, "volume"):
-                    builder.reading_order.append(("", volume))
-                    builder.check_material(volume, materials, own)
+            elif tag == "solids":
+                _read_optical_surfaces(builder, "", section)
+            elif tag == "structure":
+                for el in section:
+                    if g.tag_name(el) in _SURFACES:
+                        builder.reading_order.append(("", el))
+                    elif g.tag_name(el) == "volume":
+                        builder.reading_order.append(("", el))
+                        builder.check_material(el, materials, own)
+                        builder.reading_order.extend(
+                            ("", pv) for pv in el if g.tag_name(pv) in _PLACEMENTS
+                        )
                 builder.check_scales(section)
         return
     root = builder.gdml.resolve()
@@ -406,6 +428,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 # Geant4 shares materials between files, in reading order.
                 materials.update(g.material_names(section))
             elif tag == "solids":
+                _read_optical_surfaces(builder, prefix, section)
                 names.read_solids(document, prefix, section)
             elif tag == "structure":
                 read_structure(document, prefix, stack, section, own)
@@ -423,14 +446,16 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                 builder.reading_order.append((prefix, parent))
                 names.read_volume(document, prefix, parent)
                 builder.check_material(parent, materials, own)
+            elif g.tag_name(parent) in _SURFACES:
+                builder.reading_order.append((prefix, parent))
             for pv in parent:
                 ref = g.child(pv, "volumeref")
                 if ref is not None and "ref" in ref.attrib:
                     ref.set("ref", names.volume(document, prefix, ref.attrib["ref"]))
-                if g.tag_name(pv) != "physvol":
-                    continue
-                file = g.child(pv, "file")
+                file = g.child(pv, "file") if g.tag_name(pv) == "physvol" else None
                 if file is None:
+                    if is_volume and g.tag_name(pv) in _PLACEMENTS:
+                        builder.reading_order.append((prefix, pv))
                     continue
                 builder.has_files = True
                 name = file.get("name", "")
@@ -464,6 +489,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             referenced=builder.referenced,
                         )
                         nested.scene = builder.scene
+                        nested.placement_names = builder.placement_names
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
                         loaded[path] = (file_prefix, nested)
                         builder.dependencies[path] = g.source_digest(path).split(":")[1]
@@ -517,7 +543,9 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                     )
                     continue
                 pv.remove(file)
-                ET.SubElement(pv, "volumeref", ref=target)
+                loops.record_names(document, ET.SubElement(pv, "volumeref", ref=target))
+                if is_volume:
+                    builder.reading_order.append((prefix, pv))
             if is_volume:
                 names.open.pop()
         builder.check_scales(structure)

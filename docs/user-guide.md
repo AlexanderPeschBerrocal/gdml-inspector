@@ -409,10 +409,16 @@ prints and writes a summary of additions and removals and of changes to:
 - translation and orientation;
 - the copy number (`copynumber`, 0 if the file gives none) and the auxiliary entries
   of the volume, such as `SensDet` (`auxiliary`);
+- the optical surfaces: the `skinsurface` of the volume (`skinSurface`) and each
+  `bordersurface` between the placement and another one (`borderSurfaces`), with the
+  model, finish, type, value and properties of the `opticalsurface`. A changed border
+  surface is a change of both placements. Between volumes that are placed several
+  times, the [closest copies](limitations.md#geometry-comparison) are listed. Surfaces that nothing in the geometry uses
+  are ignored;
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 
 Named definitions are inlined and compared by content: renaming a solid, material,
-matrix or position, reordering definitions, composition or auxiliary entries, or
+optical surface, matrix or position, reordering definitions, composition or auxiliary entries, or
 writing lengths and angles in other units does not create a difference. The vertices
 of a `tet` or `tessellated` solid are compared where Geant4 places them, so the
 `lunit` and `type="RELATIVE"` of a facet are part of its vertices. The text of
@@ -435,7 +441,7 @@ reasons in `incompleteReasons` and at the end of the text summary, when
 - something had to be guessed or left out in either file, even if it is the same in
   both: an external file that cannot be read, an unknown unit, an expression that
   cannot be evaluated, a loop that cannot run, a misplaced `define`, a missing volume, an undefined
-  material, no world in `<setup>` or several setups without one named `Default`,
+  material, a skin or border surface of an unknown volume or placement, no world in `<setup>` or several setups without one named `Default`,
   or a scale whose effect in Geant4 is [not certain](limitations.md#geometry-comparison). Most of these also
   count in definitions that no placed volume uses. Of an unused material, solid or
   volume, the comparison does not check the values that only it reads: densities and

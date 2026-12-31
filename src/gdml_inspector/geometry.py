@@ -1674,9 +1674,15 @@ class GDMLSceneBuilder:
         self.matrices: MatrixValues = {}
         # External files by the prefix of their names.
         self.scopes: dict[str, FileScope] = {}
-        # The <materials> sections and volumes of all files, with the prefix of their
-        # file, in the order in which Geant4 reads them.
+        # The order in which Geant4 reads the <materials> sections, volumes, placements,
+        # and optical, skin and border surfaces of all files, with the prefix of their
+        # file.
         self.reading_order: list[tuple[str, ET.Element]] = []
+        # The placements that replace a replica, division or parameterised volume.
+        self.expanded: dict[int, list[ET.Element]] = {}
+        # Names in Geant4 of <physvol>s and volume references, where they differ from
+        # the attribute: with a literal [index], or numbered by loops.py.
+        self.placement_names: dict[ET.Element, str] = {}
         # Identifiers of the invalid scales whose effect in Geant4 is not certain.
         self.uncertain_scales: set[str] = set()
         self.variables: set[str] = set()  # names a <loop> may count with

@@ -325,3 +325,36 @@ def test_a_changed_property_table_is_summarised(page, tmp_path, write_gdml):
     assert [cell.strip() for cell in rows[2]][:3] == ["row 1, column 2", "1", "2"]
     assert rows[-1] == ["97 more values differ"]
     assert errors == []
+
+
+def test_changed_optical_surfaces_are_shown(page, tmp_path, write_gdml):
+    def write(value):
+        surfaces = (
+            '<skinsurface name="k" surfaceproperty="foil"><volumeref ref="big"/>'
+            '</skinsurface><bordersurface name="b" surfaceproperty="foil">'
+            '<physvolref ref="steady"/><physvolref ref="moved"/></bordersurface>'
+        )
+        foil = f'<opticalsurface name="foil" model="unified" value="{value}"/>'
+        return write_gdml(
+            solids=SOLIDS + foil,
+            materials=MATERIALS,
+            structure=structure(True) + surfaces,
+        )
+
+    errors = open_compare(page, tmp_path, write("0.8"), write("0.1"))
+    rows = page.eval_on_selector_all(
+        "#changeList li", "rows => rows.map(r => r.innerText)"
+    )
+    assert len(rows) == 3
+    page.click("#changeList li:has-text('world/resized')")
+    assert "skin surface of volume big" in page.inner_text("#details").lower()
+    assert page.inner_text("#details table:nth-of-type(2) tr:nth-child(2)").split() == [
+        "value",
+        "0.8",
+        "0.1",
+    ]
+    page.click("#changeList li:has-text('world/steady')")
+    assert "world/steady → world/moved" in page.inner_text("#details")
+    assert "3 changed" in page.inner_text("#result")
+    assert not page.query_selector("#noDifferences")
+    assert errors == []
