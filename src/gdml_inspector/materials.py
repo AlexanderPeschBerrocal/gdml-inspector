@@ -41,12 +41,14 @@ class Scope:
                 self.stores[kind].setdefault(name, definition)
 
     def number(self, text: str) -> float | None:
-        try:
-            return float(text)
-        except ValueError:
-            return base.evaluate_expression(
+        if not text:
+            return None  # 0 in Geant4, but here also what stands for a missing value
+        value = base.plain_number(text)
+        if value is None:
+            value = base.evaluate_expression(
                 text, self.names.constants, self.names.matrices
             )
+        return value
 
 
 class Definition(NamedTuple):

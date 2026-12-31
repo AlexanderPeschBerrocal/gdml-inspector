@@ -20,9 +20,9 @@ def _required(el: ET.Element, tag: str) -> ET.Element:
 
 
 def _number(text: str) -> float:
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError("non-finite dimension")
+    value = g.plain_number(text)
+    if value is None:
+        raise ValueError(f"{g.quoted(text)} is not a number")
     return value
 
 

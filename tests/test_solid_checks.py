@@ -278,8 +278,6 @@ def test_an_unusual_solid_geant4_loads_is_drawn(build, solid):
         '<polyhedra name="shape" aunit="mrad" lunit="m" startphi="-523.5987755982989" '
         'numsides="1"><zplane z="75" rmin="75" rmax="75"/>'
         '<zplane z="177.5" rmin="0" rmax="182.5"/></polyhedra>',
-        # An unknown length counts as 0.
-        '<box name="shape" x="unknown_name" y="4" z="6"/>',
     ],
 )
 def test_a_mesh_without_volume_is_not_represented(build, solid):
@@ -291,22 +289,34 @@ def test_a_mesh_without_volume_is_not_represented(build, solid):
 
 
 def test_an_unevaluable_number_is_not_called_missing(build):
-    # Without deltaphi, Geant4 rejects the tube; here the file has one.
+    # Without deltaphi, Geant4 rejects the tube too, but here the file has one.
     _, meta = build('<tube name="shape" rmax="5" z="10" deltaphi="unknown_name"/>')
-    assert [d["code"] for d in meta["diagnostics"]] == ["unevaluable-expression"]
-    assert meta["objects"] == 1
+    codes = [d["code"] for d in meta["diagnostics"]]
+    assert codes == ["invalid-solid", "unevaluable-expression"]
+    message = meta["diagnostics"][0]["message"]
+    assert message.endswith("deltaphi='unknown_name' could not be evaluated.")
 
 
-def test_a_tet_with_an_unevaluable_vertex_is_not_checked(single_volume):
+def test_a_tet_names_its_unevaluable_vertex(single_volume):
     # The default value 0 would put the four vertices in one plane.
     path = single_volume(
         tet("top"),
         define=DEFINE.replace('name="v2" x="0" y="1"', 'name="v2" y="unknown_name"'),
     )
     builder = scene_builder(path)
-    messages = [d["message"] for d in builder.build()["meta"]["diagnostics"]]
-    assert builder.rejected_solids == {}
-    assert not any("Geant4 cannot load" in message for message in messages)
+    builder.build()
+    assert builder.rejected_solids == {
+        "shape": "in the position 'v2', y='unknown_name' could not be evaluated"
+    }
+
+
+def test_a_define_among_the_solids_is_not_called_a_solid(build):
+    _, meta = build(
+        '<define><position name="p" x="unknown_name"/></define>'
+        '<box name="shape" x="2" y="4" z="6"/>'
+    )
+    assert "invalid-solid" not in {d["code"] for d in meta["diagnostics"]}
+    assert meta["objects"] == 1
 
 
 def moved(triangles, *offset):

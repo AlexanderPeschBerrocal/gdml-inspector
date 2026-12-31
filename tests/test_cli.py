@@ -224,11 +224,9 @@ def test_report_writes_the_structured_diagnostics_json(
 
 @pytest.mark.parametrize("mode", [[], ["--lazy"]])
 def test_fail_on_extends_strict_beyond_error_severity(mode, single_volume, tmp_path):
-    # An unresolvable expression is only a warning/numeric diagnostic, so
+    # An unresolvable expression outside a solid is only a warning/numeric diagnostic, so
     # --strict alone should pass; --fail-on numeric should also catch it.
-    path = single_volume(
-        '<ellipsoid name="shape" ax="2" by="4" cz="6" zcut1="unknown_name"/>'
-    )
+    path = single_volume(placement='<position x="unknown_name"/>')
     base_args = [
         *mode,
         str(path),
