@@ -228,7 +228,9 @@ def test_a_corrupt_mesh_table_fails_only_its_layer(
     shutil.copytree(lazy_scene_instanced_dir, export)
     html = export / "v.html"
     text = html.read_text(encoding="utf-8")
-    match = re.search(r"const MANIFEST = (.*?);\nconst canvas = ", text, re.DOTALL)
+    match = re.search(
+        r'<script type="application/json" id="manifest">(.*?)</script>', text, re.DOTALL
+    )
     manifest = json.loads(match.group(1))
     for entry in manifest["chunks"]:
         entry.pop("sha256", None)  # so the structural check, not the digest, fires

@@ -244,6 +244,7 @@ input[type=range] { width: 100%; }
   <div id="scaleBar" aria-label="Length scale"><div id="scaleBarLine"></div><span id="scaleBarLabel"></span></div>
   <div id="overlay">Drag: rotate · Shift+drag: pan · Wheel: zoom</div>
 </main>
+<script type="application/json" id="manifest">__MANIFEST__</script>
 <script>
 __CLIPPING_JS__
 __CAMERA_JS__
@@ -260,8 +261,8 @@ __TREE_JS__
 __INSPECTOR_JS__
 __COMMON_JS__
 __VIEWSTATE_JS__
-const MANIFEST = __MANIFEST__;
-const canvas = document.getElementById('canvas'); // must follow the manifest line: read_existing_manifest() locates its end by `;\nconst canvas = `
+const MANIFEST = JSON.parse(document.getElementById('manifest').textContent);
+const canvas = document.getElementById('canvas');
 {
   const status = showSchemaStatus(schemaStatus(MANIFEST.schemaVersion));
   if (status.level === 'future') throw new Error(status.message);

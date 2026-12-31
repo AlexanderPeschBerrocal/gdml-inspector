@@ -57,6 +57,9 @@ process.
 
 ## [Unreleased]
 
+- Lazy exports now store the manifest as JSON. `--reuse-assets` also reads
+  older exports with a material named `__proto__` (#213).
+
 ## [2026.12.1] - 2026-12-30
 
 This release makes the results more reliable: units, angles, solids and setups follow
