@@ -28,7 +28,7 @@ class Scope:
     def __init__(self, prefix: str, names: base.FileScope) -> None:
         self.prefix = prefix
         self.names = names
-        self.elements = list(names.materials) if names.materials is not None else []
+        self.elements = [el for section in names.materials for el in section]
         self.stores: dict[str, dict[str, Definition]] = {
             "isotope": {},
             "element": {},
@@ -78,7 +78,7 @@ class ReadingOrder:
     def __init__(
         self,
         scopes: dict[str, Scope],
-        order: Iterable[tuple[str, ET.Element | None]],
+        order: Iterable[tuple[str, ET.Element]],
     ) -> None:
         self._tables: dict[str, dict[str, Definition]] = {
             "isotope": {},
@@ -87,19 +87,19 @@ class ReadingOrder:
         }
         self._symbols: dict[str, Definition] = {}
         self._found: dict[int, Definition | None] = {}
-        for prefix, volume in order:
-            if volume is None:
-                self._read_materials(scopes[prefix])
-            elif (ref := base.child(volume, "materialref")) is not None:
-                self._found[id(volume)] = self._material(ref.get("ref", ""))
+        for prefix, el in order:
+            if base.tag_name(el) == "materials":
+                self._read_materials(scopes[prefix], el)
+            elif (ref := base.child(el, "materialref")) is not None:
+                self._found[id(el)] = self._material(ref.get("ref", ""))
 
     def found(self, el: ET.Element) -> Definition | None:
         """What Geant4 uses for a <volume>, or for a <fraction> or <composite>. None if
         it finds nothing at that point, and cannot load the file."""
         return self._found.get(id(el))
 
-    def _read_materials(self, scope: Scope) -> None:
-        for el in scope.elements:
+    def _read_materials(self, scope: Scope, section: ET.Element) -> None:
+        for el in section:
             kind, name = base.tag_name(el), el.get("name", "")
             if kind not in self._tables:
                 continue

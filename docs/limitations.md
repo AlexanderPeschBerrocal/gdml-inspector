@@ -17,6 +17,7 @@ raise rather than silently using identity transforms.
 
 | Construct | Current behaviour |
 | --- | --- |
+| Several `define`, `materials`, `solids`, `structure` or `userinfo` sections | All are read in document order, as in Geant4; see [sections](#sections) |
 | `replicavol`, `divisionvol` | Box along x/y/z and tube along z/rho/phi, with a matching daughter solid type |
 | `paramvol` | Consecutive `parameters` entries with `box_dimensions` under `parameterised_position_size` |
 | `loop` | Expanded in `solids`, `structure` and `volume`, as in Geant4; see [loops](#loops) |
@@ -26,10 +27,10 @@ raise rather than silently using identity transforms.
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
 | Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
-| Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
+| Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4. If the definitions are in different `define` sections, each reference uses the last one before it |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
 | `scale` of a placement | Reflections (components of 1 and -1). Other values give an `invalid-scale` error; see [below](#placement-scales) |
-| Undefined material | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
+| Undefined material, or one that is defined after a volume that uses it | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
 | No `<setup>` with a world | Warning; the last volume is used as the world. Geant4 finds no world in such a file. An external file only needs one if it is placed without `volname` |
 | Several `<setup>` elements | The one named `Default` is used, as in Geant4, or the only one that names a world. If they name different worlds, a `several-worlds` warning names the one used and the others. If several names are given and none is `Default`, Geant4 finds no world by default: a `missing-setup` warning, and the first is used. The last world of a repeated name counts. The same holds for external files without `volname`. If the world used does not exist, the export stops; an external file gives an `external-file` error and is left out |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
@@ -38,6 +39,24 @@ Geometry lengths normalize to mm. Unitless angles default to radians. Physical
 placement rotations use Geant4's inverse convention, with scale applied before
 rotation. Boolean operand rotations are used as supplied, not inverted. The
 [reference comparison](reference-validation.md) checks a subset of these conventions.
+
+### Sections
+
+A file can have several sections of each kind, in any order, and `define` can also
+be inside `materials` and `solids`. Geant4 reads them from top to bottom, and
+something must be defined before it is used. The inspector follows the same order.
+Some files that Geant4 cannot load because of the order are still drawn:
+
+- The first `define` is read before everything else. An expression that needs a
+  constant from a later one gives an `unevaluable-expression` warning.
+- Solids, volumes and named transforms are found wherever they are defined, without
+  a warning.
+- A `define` in another place, such as inside `structure`, is ignored with an
+  `ignored-define` warning.
+
+With `--backend pyg4ometry`, pyg4ometry gets one section of each kind with the
+contents of all. If a name is defined twice, or a `define` comes after a `loop`, the
+Python mesher is used, with a `pyg4ometry-fallback` warning.
 
 ### Placement scales
 

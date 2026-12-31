@@ -77,7 +77,8 @@ Exports:
   `scale` with components other than 1 and -1, which no longer stretches the volume
   (#197). So is a solid with a number that cannot be evaluated: it is no longer drawn
   with a default value (#208). With `--fail-on warning` or `--fail-on reference`,
-  undefined materials (#169) and unclear `<setup>` elements (#198) can fail too.
+  undefined materials (#169), materials that are defined after their use (#209) and
+  unclear `<setup>` elements (#198) can fail too.
 - **Expressions follow Geant4, so some results change.** `2^3^2` is now 64 and not 512.
   `7%4` and `1_0` are rejected, and so are two indices for a matrix with one row or one
   column: write `M[2]` and not `M[1,2]` (#208).
@@ -152,6 +153,11 @@ Saved views:
 - Files that include parts of themselves as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can be read. The included files must
   be `.xml` or `.gdml` files in the input directory, and not hidden (#119, #206).
+- All `<define>`, `<materials>`, `<solids>`, `<structure>` and `<userinfo>` sections of
+  a file are read, in their order. Only the first of each kind was used before, so
+  solids and volumes were missing. This includes a `<define>` inside `<materials>` or
+  `<solids>`. If a later `<define>` repeats the name of a position, rotation or scale,
+  each reference uses the last definition before it (#209).
 - Solids are checked as in Geant4, for example for zero or negative lengths, `rmin`
   above `rmax`, or a `tube` without `deltaphi`. A solid that fails gives an
   `invalid-solid` error, also if no volume uses it (#196).

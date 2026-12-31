@@ -434,7 +434,7 @@ reasons in `incompleteReasons` and at the end of the text summary, when
 - a group is ambiguous or a placement is uncomparable;
 - something had to be guessed or left out in either file, even if it is the same in
   both: an external file that cannot be read, an unknown unit, an expression that
-  cannot be evaluated, a loop that cannot run, a missing volume, an undefined
+  cannot be evaluated, a loop that cannot run, a misplaced `define`, a missing volume, an undefined
   material, no world in `<setup>` or several setups without one named `Default`,
   or a scale whose effect in Geant4 is [not certain](limitations.md#geometry-comparison). Most of these also
   count in definitions that no placed volume uses. Of an unused material, solid or

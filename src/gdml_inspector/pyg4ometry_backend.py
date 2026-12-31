@@ -377,6 +377,34 @@ def _refuse_misread_numbers(element: ET.Element, in_solid: bool) -> None:
             raise ValueError(f"its reader does not calculate {quoted(text)} correctly")
 
 
+def _merge_sections(root: ET.Element) -> None:
+    """pyg4ometry's reader takes only the first section of each kind, so give it one
+    with the contents of all, in document order. It evaluates everything in <define>
+    first, and stops at a name that is defined again."""
+    looped = False
+    defines: list[ET.Element] = []
+    for element in root.iter():
+        looped = looped or element.tag == "loop"
+        if element.tag == "define":
+            if looped and defines:
+                # Its values can depend on the last value of the loop variable.
+                raise ValueError(
+                    "a <define> after a <loop> requires the shared GDML reader"
+                )
+            defines.append(element)
+    for section in children(root, "materials") + children(root, "solids"):
+        for define in children(section, "define"):
+            section.remove(define)
+            root.append(define)
+    if len(defines) != len(children(root, "define")):
+        raise ValueError("a misplaced <define> requires the shared GDML reader")
+    kinds = [children(root, tag) for tag in ("materials", "solids", "structure")]
+    for sections in (defines, *kinds):
+        for section in sections[1:]:
+            sections[0].extend(section)
+            root.remove(section)
+
+
 @contextmanager
 def _checked_copy(gdml: Path) -> Iterator[Path]:
     """A private temporary file for pyg4ometry's reader, written from our own tree.
@@ -407,6 +435,7 @@ def _checked_copy(gdml: Path) -> Iterator[Path]:
         # with "&" for entities, so the copy has no line breaks or indentation.
         element.text = " ".join((element.text or "").split()) or None
         element.tail = None
+    _merge_sections(document.root)
     # The reader takes the first setup and its first world, whatever their names are.
     used = Setups.read(document.root).used
     if used is not None:

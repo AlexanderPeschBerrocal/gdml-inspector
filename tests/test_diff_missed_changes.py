@@ -299,6 +299,7 @@ def test_every_diagnostic_code_has_a_decision():
     }
     incomplete = {
         "external-file",
+        "ignored-define",
         "invalid-scale",
         "missing-setup",
         "undefined-material",

@@ -568,3 +568,60 @@ def test_a_solid_with_an_unevaluable_number_is_not_drawn(single_volume, x):
     assert meta["objects"] == 0
     assert meta["completeness"]["placements"]["notMeshed"] == 1
     assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}
+
+
+LOOP = (
+    '<loop for="i" from="1" to="3" step="1"><box name="q[i]" x="i" y="1" z="1"/></loop>'
+)
+
+
+@pytest.mark.parametrize(
+    "solids, more, read, size",
+    [
+        # Its own reader takes the first section of a kind only.
+        ("", '<define><constant name="n" value="2*a"/></define>', True, 2),
+        ('<define><constant name="n" value="2*a"/></define>', "", True, 2),
+        # Its own reader does not know the last value of the loop variable.
+        (LOOP, '<define><constant name="n" value="2*i"/></define>', False, 6),
+        # Its own reader stops at a repeated name.
+        (
+            '<box name="part" x="1" y="1" z="1"/>',
+            '<define><constant name="n" value="2"/><position name="p"/></define>',
+            False,
+            2,
+        ),
+    ],
+)
+def test_repeated_sections(write_gdml, solids, more, read, size):
+    leaf = (
+        '<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>'
+    )
+    path = write_gdml(
+        define='<constant name="a" value="1"/><variable name="i" value="1"/>'
+        '<position name="p" x="3"/>',
+        solids=f'{solids}</solids>{more}<solids><box name="shape" x="n" y="4" z="6"/>',
+        structure=f"""{leaf}</structure><structure>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+<physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+    )
+    builder = pyg4ometry_builder(path)
+    meta = builder.build()["meta"]
+    assert meta["bbox"] == pytest.approx([-size / 2, -2, -3, size / 2, 2, 3])
+    assert ("shape" in builder.pyg4ometry_solids) == read
+    codes = {d["code"] for d in meta["diagnostics"]}
+    assert ("pyg4ometry-fallback" in codes) == (not read)
+
+
+def test_a_misplaced_define_falls_back(write_gdml):
+    path = write_gdml(
+        solids='<box name="shape" x="2" y="4" z="6"/>',
+        structure="""<define/><volume name="leaf"><materialref ref="G4_Si"/>
+<solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+<physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    messages = {d["code"]: d["message"] for d in meta["diagnostics"]}
+    assert messages.keys() == {"ignored-define", "pyg4ometry-fallback"}
+    assert "a misplaced <define>" in messages["pyg4ometry-fallback"]
+    assert meta["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])

@@ -28,17 +28,58 @@ _BRACKETS = re.compile(r"\[([^\[\]]*)\]")
 
 
 def resolve(builder: g.GDMLSceneBuilder) -> None:
-    """Evaluate every expression attribute, expanding loops on the way."""
-    if not any(g.tag_name(el) == "loop" for el in builder.root.iter()):
-        for el in builder.root.iter():
-            builder._resolve_expression_attributes(el)
+    """Read every <define> and evaluate every expression attribute in document order,
+    expanding loops on the way.
+
+    The first <define> is read before everything else. This makes no difference to
+    files that Geant4 can load, and shows others in which it comes too late."""
+    _leave_out_misplaced_defines(builder)
+    first = next(
+        (
+            el
+            for section in builder.root
+            for el in (section, *section)
+            if g.tag_name(el) == "define"
+        ),
+        None,
+    )
+    if first is not None:
+        builder.read_define(first)
+    if any(g.tag_name(el) == "loop" for el in builder.root.iter()):
+        _Expander(builder, first).walk(builder.root)
         return
-    _Expander(builder).walk(builder.root)
+    for el in builder.root.iter():
+        if g.tag_name(el) == "define" and el is not first:
+            builder.read_define(el)
+        builder.bind_transforms(el)
+        builder._resolve_expression_attributes(el)
+
+
+def _leave_out_misplaced_defines(builder: g.GDMLSceneBuilder) -> None:
+    for section in builder.root:
+        where = g.tag_name(section)
+        if where in {"define", "materials", "solids"} or all(
+            g.tag_name(el) != "define" for el in section.iter()
+        ):
+            continue
+        for el in list(section.iter()):
+            for define in g.children(el, "define"):
+                el.remove(define)
+                builder.scene.diagnose(
+                    "ignored-define",
+                    "warning",
+                    "geometry",
+                    "define",
+                    f"GDML <define> inside <{where}> ignored; Geant4 cannot load this "
+                    "file. Move it before the section, or into <materials> or <solids>.",
+                    identifier=where,
+                )
 
 
 class _Expander:
-    def __init__(self, builder: g.GDMLSceneBuilder) -> None:
+    def __init__(self, builder: g.GDMLSceneBuilder, first: ET.Element | None) -> None:
         self.builder = builder
+        self.first_define = first  # which is read already
         self.copies = 0
         self.running = 0  # nested loops around the current element
         self.compared = False  # whether it is in one of _COMPARED_SECTIONS
@@ -56,6 +97,12 @@ class _Expander:
             self._solve_names(el)
         if self.compared:
             self._solve_numbers(el)
+        if g.tag_name(el) == "define" and el is not self.first_define:
+            if self.running:
+                for definition in el:
+                    self._solve_names(definition)
+            self.builder.read_define(el)
+        self.builder.bind_transforms(el)
         self.builder._resolve_expression_attributes(el)
         if all(g.tag_name(daughter) != "loop" for daughter in el):
             for daughter in el:
