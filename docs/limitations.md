@@ -25,7 +25,8 @@ raise rather than silently using identity transforms.
 | `<!ENTITY ... SYSTEM "file">` | Local files; see [below](#repeated-placements-and-dependencies) |
 | Constants, variables and numeric expressions | The same as in Geant4: arithmetic, comparisons, `&&` and `\|\|`, functions, units (`2*cm`) and constants; see [below](#expressions) |
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
-| Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
+| Unknown units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback (for a `scale`, no unit); strict export returns failure |
+| `lunit` or `unit` on a `zplane`, `rzpoint`, `twoDimVertex` or `section` | Ignored, as in Geant4: the `lunit` of the solid counts. An `ignored-unit` warning if the two differ |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4. If the definitions are in different `define` sections, each reference uses the last one before it |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
@@ -88,9 +89,16 @@ volume is in another place too. The inspector uses the given rotation. Rotations
 multiples of 90 degrees about the axes are not affected, nor is a scale of
 `(2, 2, 1)` with any rotation about z.
 
-A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
-have no scale, and `scaledSolid` and `reflectedSolid` are
-[unsupported solids](#solid-support-and-fidelity).
+Geant4 multiplies the components of an inline `scale` by its `unit`, which can be of
+any kind, and the inspector does the same: `-1` with `unit="cm"` is a scale of `-10`,
+with an `invalid-scale` error, while `unit="mm"` changes nothing. An unknown unit gives
+an `unknown-unit` error, and Geant4 cannot load the file. Both ignore the unit of a
+`scale` in `<define>` and of a `scaleref`.
+
+`paramvol` parameters, replicas and divisions have no scale, and `scaledSolid` and
+`reflectedSolid` are [unsupported solids](#solid-support-and-fidelity). With
+`--backend pyg4ometry`, a `scaledSolid` is drawn, but not if its scale has a unit such
+as `cm`, which pyg4ometry ignores.
 
 ### Repeated placements and dependencies
 
@@ -196,7 +204,8 @@ out with an `unsupported-loop` error, which fails `--strict`.
 All curved shapes are tessellations. `--quality` controls polygon resolution,
 not a physical error tolerance. It sets the segments per full turn; pyg4ometry
 also uses that number of stacks. No pyg4ometry version is a guarantee of complete
-support.
+support. Its reader ignores the `lunit` of the facets of a `tessellated` solid, which
+is then taken from the Python mesher, with a `pyg4ometry-fallback` diagnostic.
 
 Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths (`z`,
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side

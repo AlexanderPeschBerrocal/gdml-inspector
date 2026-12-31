@@ -147,6 +147,70 @@ def test_missing_components_expressions_and_named_scales(nested, placed, define)
     assert "(2, 1, 1)" in meta["diagnostics"][0]["message"]
 
 
+def with_unit(unit, x=-1, y=1, z=1):
+    return f'<scale x="{x}" y="{y}" z="{z}" unit="{unit}"/>'
+
+
+@pytest.mark.parametrize(
+    ("placed", "bounds", "given"),
+    [
+        (with_unit("cm"), FLIPPED_X, "-10, 10, 10"),
+        (with_unit("deg"), FLIPPED_X, "-0.0174532925199, 0.0174532925199, "),
+        (with_unit("g/cm3"), FLIPPED_X, "-6.24150907446e+18, 6.24150907446e+18, "),
+        (with_unit("cm", 1), PLAIN, "10, 10, 10"),
+        # A missing component is 1 before the unit is applied.
+        ('<scale x="1" unit="cm"/>', PLAIN, "10, 10, 10"),
+    ],
+)
+def test_the_unit_of_a_scale_is_applied(nested, placed, bounds, given):
+    meta = scene_builder(nested(placed)).build()["meta"]
+    assert meta["bbox"] == pytest.approx(bounds)
+    (found,) = meta["diagnostics"]
+    assert (found["code"], found["severity"]) == ("invalid-scale", "error")
+    assert f"has the scale ({given}" in found["message"]
+    unit = placed.split('"')[-2]
+    assert found["message"].endswith(
+        f" Geant4 multiplies the components by the unit {unit!r}; remove the unit."
+    )
+    assert ("cannot load this file" in found["message"]) is (bounds is FLIPPED_X)
+
+
+@pytest.mark.parametrize(
+    "placed",
+    [
+        # Geant4 takes a unit of any kind. These have the value 1.
+        *(with_unit(unit) for unit in ("mm", "rad", "ns", "kelvin")),
+        with_unit("cm", -0.1, 0.1, 0.1),
+        # It ignores the unit of a reference.
+        '<scaleref ref="flip" unit="cm"/>',
+    ],
+)
+def test_a_reflection_with_a_unit_is_not_reported(nested, placed):
+    define = '<scale name="flip" x="-1"/>'
+    meta = scene_builder(nested(placed, define=define)).build()["meta"]
+    assert meta["bbox"] == pytest.approx(FLIPPED_X)
+    assert meta["diagnostics"] == []
+
+
+@pytest.mark.parametrize("unit", ["cm", "nonsense"])
+def test_the_unit_of_a_named_scale_is_ignored(nested, unit):
+    define = f'<scale name="flip" x="-1" unit="{unit}"/>'
+    meta = scene_builder(nested('<scaleref ref="flip"/>', define=define)).build()[
+        "meta"
+    ]
+    assert meta["bbox"] == pytest.approx(FLIPPED_X)
+    assert meta["diagnostics"] == []
+
+
+def test_an_unknown_unit_of_a_scale_is_an_error(nested):
+    # Geant4 cannot load this file.
+    meta = scene_builder(nested(with_unit("micron"))).build()["meta"]
+    assert meta["bbox"] == pytest.approx(FLIPPED_X)
+    (found,) = meta["diagnostics"]
+    assert (found["code"], found["severity"]) == ("unknown-unit", "error")
+    assert "unit='micron' on <scale>; assuming a factor of 1." in found["message"]
+
+
 def test_a_scale_inside_a_reflected_volume(nested):
     meta = scene_builder(nested(scale(-1), inner=scale(2))).build()["meta"]
     assert meta["bbox"] == pytest.approx(FLIPPED_X)
@@ -160,6 +224,7 @@ def test_a_scale_inside_a_reflected_volume(nested):
         ({"placed": "asm", "scale": scale(2)}, [19, 21, -3, 21, 25, 3]),
         ({"placed": "asm", "scale": scale(-1, -1, 2)}, [4, 15, -3, 6, 19, 3]),
         ({"scale": scale(2)}, [21, 21, -3, 23, 25, 3]),
+        ({"placed": "asm", "scale": with_unit("cm", 1)}, [59, 48, -3, 61, 52, 3]),
         (
             {"scale": scale(2), "middle": '<rotation z="90" unit="deg"/>'},
             [16, 14, -3, 20, 16, 3],
@@ -384,3 +449,4 @@ def test_strict_fails(nested, tmp_path):
     out = str(tmp_path / "out.html")
     assert cli.main([str(nested(scale(-1))), "--out", out, "--strict"]) == 0
     assert cli.main([str(nested(scale(2))), "--out", out, "--strict"]) != 0
+    assert cli.main([str(nested(with_unit("cm"))), "--out", out, "--strict"]) != 0

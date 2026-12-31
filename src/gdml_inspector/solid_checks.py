@@ -243,12 +243,12 @@ def _tet(el: ET.Element, positions: Mapping[str, ET.Element]) -> None:
 def _z_planes(
     el: ET.Element,
 ) -> tuple[list[float], list[float], list[float]]:
-    unit = el.get("lunit") or el.get("unit") or ""
-    planes = [{"lunit": unit, **plane.attrib} for plane in g.children(el, "zplane")]
+    planes = g.children(el, "zplane")
     if len(planes) < 2:
         raise _Rejected("it needs at least two zplanes")
     zs, rmins, rmaxs = (
-        [_length(plane, key) for plane in planes] for key in ("z", "rmin", "rmax")
+        [_length_of(plane, key, el) for plane in planes]
+        for key in ("z", "rmin", "rmax")
     )
     for i, (rmin, rmax) in enumerate(zip(rmins, rmaxs, strict=True)):
         if min(rmin, rmax) < 0:
@@ -409,8 +409,8 @@ def _distinct_corners(corners: Sequence[Point]) -> list[Point]:
 
 
 def _length_of(part: ET.Element, key: str, solid: ET.Element) -> float:
-    unit = solid.get("lunit") or solid.get("unit")
-    return g.f(part.attrib, key) * g.LEN_UNITS.get(unit, 1.0)
+    """A length on a part of a solid: only the solid's lunit counts, as in Geant4."""
+    return g.f(part.attrib, key) * g.LEN_UNITS.get(solid.get("lunit"), 1.0)
 
 
 def _minus(a: Sequence[float], b: Sequence[float]) -> g.Vec3:

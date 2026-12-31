@@ -625,3 +625,59 @@ def test_a_misplaced_define_falls_back(write_gdml):
     assert messages.keys() == {"ignored-define", "pyg4ometry-fallback"}
     assert "a misplaced <define>" in messages["pyg4ometry-fallback"]
     assert meta["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_scale_with_a_unit_is_not_drawn_without_it(single_volume, nested):
+    # Geant4 11.4.0 builds a box of 20 x 40 x 120 mm.
+    name = "part" if nested else "shape"
+    solids = f"""<box name="b" x="2" y="4" z="6"/>
+<scaledSolid name="{name}"><solidref ref="b"/>
+  <scale x="1" y="1" z="2" unit="cm"/></scaledSolid>"""
+    if nested:
+        solids += (
+            '<union name="shape"><first ref="part"/><second ref="b"/>'
+            '<position x="1"/></union>'
+        )
+    meta = pyg4ometry_builder(single_volume(solids)).build()["meta"]
+    assert (
+        "pyg4ometry ignores the unit of a scale in shape; using the Python mesher."
+        in meta["warnings"]
+    )
+    same = solids.replace('unit="cm"', 'unit="mm"')
+    meta = pyg4ometry_builder(single_volume(same)).build()["meta"]
+    assert meta["warnings"] == []
+
+
+def test_the_unit_of_a_facet_is_applied(single_volume):
+    # Geant4 11.4.0 builds a tetrahedron with edges of 10 mm.
+    define = "".join(
+        f'<position name="{name}" x="{x}" y="{y}" z="{z}"/>'
+        for name, x, y, z in (("a", 0, 0, 0), ("b", 1, 0, 0), ("c", 0, 1, 0))
+    )
+    define += '<position name="d" x="0" y="0" z="1"/>'
+    facets = "".join(
+        f'<triangular vertex1="{a}" vertex2="{b}" vertex3="{c}" lunit="cm"/>'
+        for a, b, c in ("acb", "abd", "bcd", "adc")
+    )
+    solid = f'<tessellated name="shape">{facets}</tessellated>'
+    meta = pyg4ometry_builder(single_volume(solid, define=define)).build()["meta"]
+    assert meta["bbox"] == pytest.approx([0, 0, 0, 10, 10, 10])
+    assert meta["warnings"] == [
+        "pyg4ometry ignores the unit of a facet in shape; using the Python mesher."
+    ]
+
+
+@pytest.mark.parametrize("kind", ["polycone", "polyhedra"])
+def test_the_unit_of_a_zplane_is_ignored_like_in_geant4(single_volume, kind):
+    solid = (
+        f'<{kind} name="shape" numsides="4" startphi="0" deltaphi="360" aunit="deg">'
+        '<zplane rmin="0" rmax="1" z="0" lunit="cm"/>'
+        f'<zplane rmin="0" rmax="1" z="5"/></{kind}>'
+    )
+    path = single_volume(solid)
+    meta = pyg4ometry_builder(path).build()["meta"]
+    expected = scene_builder(path).build()["meta"]["bbox"]
+    assert meta["bbox"] == pytest.approx(expected, rel=1e-5)
+    assert meta["bbox"][5] == pytest.approx(5)
+    assert [d["code"] for d in meta["diagnostics"]] == ["ignored-unit"]

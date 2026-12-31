@@ -75,10 +75,12 @@ Exports:
 - **`--strict` can fail for files that passed before.** These are now errors: solids
   that Geant4 cannot load, which are also no longer drawn (#196), and a placement
   `scale` with components other than 1 and -1, which no longer stretches the volume
-  (#197). So is a solid with a number that cannot be evaluated: it is no longer drawn
-  with a default value (#208). With `--fail-on warning` or `--fail-on reference`,
-  undefined materials (#169), materials that are defined after their use (#209) and
-  unclear `<setup>` elements (#198) can fail too.
+  (#197). The `unit` of an inline `scale` counts too, as in Geant4: `-1` with
+  `unit="cm"` is -10 (#230). So is a solid with a number that cannot be evaluated: it
+  is no longer drawn with a default value (#208). With `--fail-on warning` or
+  `--fail-on reference`, undefined materials (#169), materials that are defined after
+  their use (#209), unclear `<setup>` elements (#198) and ignored units (#243) can fail
+  too.
 - **Expressions follow Geant4, so some results change.** `2^3^2` is now 64 and not 512.
   `7%4` and `1_0` are rejected, and so are two indices for a matrix with one row or one
   column: write `M[2]` and not `M[1,2]` (#208).
@@ -164,6 +166,11 @@ Saved views:
 - A `deltaphi` above 360 degrees is drawn as one full turn, and so is a zero or
   negative one of a `polycone` or `polyhedra`. These cases, and theta ranges beyond
   180 degrees, give a warning. Sweeps just below 360 degrees have end faces (#121).
+- A `lunit` on a `zplane` no longer changes the size of a `polycone` or `polyhedra`:
+  Geant4 uses the unit of the solid. A unit on a `zplane`, `rzpoint`, `twoDimVertex` or
+  `section` that differs from it gives a warning (#243).
+- With `--backend pyg4ometry`, `tessellated` solids whose facets have a `lunit` have the
+  right size (#243).
 - An undefined material and a missing world in `<setup>` give a warning (#169).
 - Error messages name the setup whose world is missing, and external files by their
   path below the input directory (#198).

@@ -376,7 +376,11 @@ def parse_vec(el: ET.Element | None, unit_map: dict[str | None, float]) -> Vec3:
 def parse_scale(el: ET.Element | None) -> Vec3:
     if el is None:
         return (1.0, 1.0, 1.0)
-    return (f(el.attrib, "x", 1.0), f(el.attrib, "y", 1.0), f(el.attrib, "z", 1.0))
+    # Geant4 accepts a unit of any kind here, and multiplies by it. It ignores the
+    # unit of a named scale, which _parse_local() removes.
+    unit = QUANTITY_UNITS.get(el.attrib.get("unit"), 1.0)
+    x, y, z = (f(el.attrib, axis, 1.0) * unit for axis in "xyz")
+    return (x, y, z)
 
 
 def scale_signs(scale: Vec3) -> Vec3:
@@ -894,7 +898,7 @@ def _mesh_tessellated(
 
 def _mesh_xtru(el: ET.Element) -> list[Triangle]:
     """Ear-clip a simple polygon once, then connect corresponding section edges."""
-    unit = LEN_UNITS.get(el.get("lunit") or el.get("unit"), 1.0)
+    unit = LEN_UNITS.get(el.get("lunit"), 1.0)
     try:
         polygon = [
             (float(v.attrib["x"]), float(v.attrib["y"]))
@@ -1054,17 +1058,14 @@ def _mesh_primitive(
         if len(planes) < 2:
             return []
         start, delta = _phi_sweep(attrs, kind)
+        plane_unit = LEN_UNITS.get(attrs.get("lunit"), 1.0)
         zs: list[float] = []
         rmins: list[float] = []
         rmaxs: list[float] = []
         for plane in planes:
-            plane_attrs = dict(plane.attrib)
-            plane_attrs.setdefault(
-                "lunit", attrs.get("lunit") or attrs.get("unit") or ""
-            )
-            zs.append(length(plane_attrs, "z"))
-            rmins.append(length(plane_attrs, "rmin"))
-            rmaxs.append(length(plane_attrs, "rmax"))
+            zs.append(f(plane.attrib, "z") * plane_unit)
+            rmins.append(f(plane.attrib, "rmin") * plane_unit)
+            rmaxs.append(f(plane.attrib, "rmax") * plane_unit)
         if kind == "polyhedra":
             # Like G4Polyhedra, numsides counts the sides within deltaphi and
             # the radii are distances to the side faces, not to the corners.
@@ -1270,6 +1271,8 @@ _SOLID_ANGLE_PARAM_KEYS = {
     "alpha2",
 }
 _SOLID_LENGTH_PARAM_KEYS -= _SOLID_ANGLE_PARAM_KEYS | {"numsides"}
+# Parts of solids whose lengths are in the unit of the solid, whatever they say.
+_PARTS_WITHOUT_UNIT = {"zplane", "rzpoint", "twoDimVertex", "section"}
 
 
 def solid_params(el: ET.Element) -> dict[str, float]:
@@ -1767,10 +1770,16 @@ class GDMLSceneBuilder:
         dimensions and transforms whose units cannot be trusted.
         """
         solid_elements = {el for section in solids for el in section.iter()}
+        named_scales = {
+            el
+            for define in self.root.iter()
+            if tag_name(define) == "define"
+            for el in children(define, "scale")
+        }
         for element in self.root.iter():
             construct = tag_name(element)
             checks: list[tuple[str, dict[str | None, float], str]] = []
-            if element in solid_elements:
+            if element in solid_elements and construct not in _PARTS_WITHOUT_UNIT:
                 checks.extend(
                     [("lunit", LEN_UNITS, "mm"), ("aunit", ANGLE_UNITS, "rad")]
                 )
@@ -1786,6 +1795,12 @@ class GDMLSceneBuilder:
                 checks = [("unit", ANGLE_UNITS, "rad")]
             elif construct == "quantity":  # read_define checks its unit
                 checks = []
+            elif construct == "scale":
+                checks = (
+                    []
+                    if element in named_scales
+                    else [("unit", QUANTITY_UNITS, "a factor of 1")]
+                )
             for attribute, units, fallback in checks:
                 unit = element.attrib.get(attribute)
                 if unit in units:
@@ -1803,6 +1818,31 @@ class GDMLSceneBuilder:
                     identifier=f"{identifier}:{attribute}:"
                     f"{unit and shorten(unit)}:{fallback}",
                 )
+
+    def _diagnose_ignored_units(self, solids: ET.Element) -> None:
+        """Report units on the parts of a solid that would change its size. Geant4
+        and the inspector use the unit of the solid instead."""
+        for solid in solids.iter():
+            own = solid.get("lunit") or "mm"
+            name = solid.get("name", "")
+            for part in solid:
+                construct = tag_name(part)
+                if construct not in _PARTS_WITHOUT_UNIT:
+                    continue
+                for attribute in ("lunit", "unit"):
+                    unit = part.get(attribute)
+                    if not unit or LEN_UNITS.get(unit) == LEN_UNITS.get(own, 1.0):
+                        continue
+                    self.scene.diagnose(
+                        "ignored-unit",
+                        "warning",
+                        "numeric",
+                        construct,
+                        f"Geant4 ignores {attribute}={quoted(unit)} on a <{construct}>; "
+                        f"using the unit of the solid {name!r}, {quoted(own)}. "
+                        "Write the values in that unit and remove the attribute.",
+                        identifier=f"{name}:{attribute}:{shorten(unit)}",
+                    )
 
     def parse(self) -> None:
         self._parse_local()
@@ -1914,9 +1954,10 @@ class GDMLSceneBuilder:
                 continue
             for pv in children(owner, "physvol"):
                 try:
-                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                    scale_el = transform_element(pv, "scale", self.scales)
                 except ValueError:
                     continue  # a missing definition, raised if this is placed
+                scale = parse_scale(scale_el)
                 if is_reflection_scale(scale):
                     continue
                 target = child(pv, "volumeref")
@@ -1956,6 +1997,12 @@ class GDMLSceneBuilder:
                 if 0 in scale:
                     effect += (
                         " 0 is taken as 1; in Geant4 it gives an invalid rotation."
+                    )
+                unit = scale_el.get("unit") if scale_el is not None else None
+                if QUANTITY_UNITS.get(unit, 1.0) != 1:
+                    effect += (
+                        f" Geant4 multiplies the components by the unit {unit!r}; "
+                        "remove the unit."
                     )
                 identifier = f"{parent}/{name}:{given}"
                 if ref in self.assemblies or min(scale) <= 0:
@@ -2070,6 +2117,8 @@ class GDMLSceneBuilder:
         for kind, store in self._transforms.items():
             here: set[str] = set()
             for el in children(define, kind):
+                if kind == "scale":
+                    el.attrib.pop("unit", None)  # Geant4 ignores it here
                 name = el.attrib.get("name")
                 if name is None:
                     continue
@@ -2127,6 +2176,8 @@ class GDMLSceneBuilder:
                 identifier=f"{self.gdml.name}/{file}",
             )
         self._diagnose_units(solids)
+        for section in solids:
+            self._diagnose_ignored_units(section)
         loops.resolve(self)
         for section in solids:
             for el in section:
