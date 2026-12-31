@@ -171,10 +171,12 @@ The keys are `model`, `finish`, `type`, `value`, `property[NAME]` for a table an
 `constantProperty[NAME]` for a matrix with one column. A skin or border surface without
 an `opticalsurface` has only the key `opticalsurface`: `none` if it has no
 `surfaceproperty`, or `missing` if that names an undefined one. Tables have the rows in the order
-of the first column, as in Geant4. `count` gives the number of equal changes if several
-placements have the same path apart from their address. The change is listed for both
-placements. If the volume that contains the other placement is placed several times,
-`first` or `second` is the path of one of the closest copies.
+of the first column, as in Geant4. If the volume that contains the other placement is
+placed several times, only the closest copies are listed; see
+[which changes are listed](limitations.md#geometry-comparison). If the same change
+applies to several placements, such as equally close copies or placements with the same
+path apart from their address, `first` or `second` is one of them and `count` is their
+number.
 
 A changed property table is one entry of the `properties` of a material or surface, however many
 values it has. `from` and `to` are its numbers of rows and columns (`null` if the

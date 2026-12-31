@@ -412,7 +412,8 @@ prints and writes a summary of additions and removals and of changes to:
 - the optical surfaces: the `skinsurface` of the volume (`skinSurface`) and each
   `bordersurface` between the placement and another one (`borderSurfaces`), with the
   model, finish, type, value and properties of the `opticalsurface`. A changed border
-  surface is a change of both placements. Surfaces that nothing in the geometry uses
+  surface is a change of both placements. Between volumes that are placed several
+  times, the [closest copies](limitations.md#geometry-comparison) are listed. Surfaces that nothing in the geometry uses
   are ignored;
 - declared parameters of unexpanded replica/division/parameterised/file daughters.
 

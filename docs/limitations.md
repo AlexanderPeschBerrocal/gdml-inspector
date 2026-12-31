@@ -299,6 +299,16 @@ containers are all included and no budget applies. Remaining limits:
   with `Referenced physvol ... was not found`, or get another placement than the one
   with this name. The comparison does not imitate this and uses the first placement of
   the name.
+- In Geant4, the border surface of a volume that is placed several times also applies
+  between its different copies, such as from `m0/crystal` to `m1/wrapping`. All these
+  pairs are compared, but only changes between a placement and its closest partners are
+  listed. If the whole comparison finds no other difference, a change between different
+  copies is listed too, with one example for each placement. Otherwise the
+  `limitations` of the report give the number of placements that only have such
+  changes. For a placement that is listed for another change of its border surfaces,
+  they are not mentioned.
+- The partner of a border surface is identified by its path. If none of its paths exists
+  in the other file, only its name is compared.
 - Placements whose paths are equal except for the addresses in the names, such as
   `wrap0x3` and `wrap0x4` in the same volume, cannot be told apart as the partner of a
   border surface. If two such partners are swapped, the comparison does not find it.

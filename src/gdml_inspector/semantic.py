@@ -163,13 +163,35 @@ class Surface:
     description: Description
 
 
+class Partners:
+    """All placements of a <physvol> that a border surface names. In Geant4 it is one
+    placement, but if its mother is placed several times, each copy has it."""
+
+    def __init__(self, placements: list[Placement]) -> None:
+        self.paths = sorted(base.semantic_path(p.path) for p in placements)
+
+    def closest(self, path: str) -> list[str]:
+        """Those in the smallest part of the tree around ``path`` that has any."""
+        branch = path
+        while branch:
+            start = bisect_left(self.paths, branch)
+            if self.paths[start : start + 1] == [branch]:
+                return [branch]
+            # "0" is the character after "/".
+            start = bisect_left(self.paths, f"{branch}/")
+            end = bisect_left(self.paths, f"{branch}0")
+            if start < end:
+                return self.paths[start:end]
+            branch = branch.rpartition("/")[0]
+        return self.paths
+
+
 @dataclass(frozen=True, slots=True)
 class Border:
-    """A border surface, for one of its two placements."""
+    """A border surface, for the placements of one of its two <physvol>s."""
 
-    first: bool  # whether light that leaves this placement meets the surface
-    path: str  # semantic path of the other placement, of the closest if it has several
-    copies: frozenset[str]  # all paths of the other placement
+    first: bool  # whether light that leaves these placements meets the surface
+    partners: Partners
     surface: Surface
 
 
@@ -195,7 +217,7 @@ class Placement:
     copynumber: int | str
     auxiliary: tuple[Auxiliary, ...]
     skin: Surface | None
-    borders: tuple[Border, ...] = ()
+    borders: tuple[Border, ...] = ()  # the same object for all copies
 
     def __getitem__(self, key: str) -> object:
         # Lets diff.match_objects treat placements like its other records.
@@ -347,29 +369,23 @@ class _StructureWalker(base.GDMLSceneBuilder):
 
     def _add_borders(self, pairs: list[tuple[list[int], list[int], Surface]]) -> None:
         borders: dict[int, list[Border]] = {}
-        nearest: dict[int, _Nearest] = {}  # by the identity of the first <physvol>
+        partners: dict[int, Partners] = {}  # by the identity of the first <physvol>
         for first, second, surface in pairs:
-            sides = [
-                [placement for end in side for placement in self._border_ends[end]]
-                for side in (first, second)
-            ]
-            if not all(sides):
+            for ends in first, second:
+                if ends[0] not in partners:
+                    partners[ends[0]] = Partners(
+                        [p for end in ends for p in self._border_ends[end]]
+                    )
+            if not partners[first[0]].paths or not partners[second[0]].paths:
                 continue  # one of the two is not in the geometry
-            for is_first, side, others, end in (
-                (True, sides[0], sides[1], second[0]),
-                (False, sides[1], sides[0], first[0]),
-            ):
-                if end not in nearest:
-                    nearest[end] = _Nearest(others)
-                copies = nearest[end].paths
-                for placement in side:
-                    path = nearest[end].path(placement)
-                    border = Border(is_first, path, copies, surface)
-                    borders.setdefault(id(placement), []).append(border)
-        for placements in self._border_ends.values():
-            for placement in placements:
-                if id(placement) in borders:
-                    placement.borders = tuple(borders.pop(id(placement)))
+            for is_first, ends, others in (True, first, second), (False, second, first):
+                border = Border(is_first, partners[others[0]], surface)
+                for end in ends:
+                    borders.setdefault(end, []).append(border)
+        for end, own in borders.items():
+            shared = tuple(own)
+            for placement in self._border_ends[end]:
+                placement.borders = shared
 
 
 def _mirrored(m: base.Mat4) -> bool:
@@ -378,29 +394,6 @@ def _mirrored(m: base.Mat4) -> bool:
         - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
     ) < 0
-
-
-class _Nearest:
-    """Finds the placement that is closest in the tree. The two sides of a border
-    surface are single placements in Geant4, but if their mother is placed several
-    times, each of its copies has both."""
-
-    def __init__(self, placements: list[Placement]) -> None:
-        self.paths = frozenset(base.semantic_path(p.path) for p in placements)
-        self._first: dict[str, str] = {}  # the first path in each branch
-        for path in self.paths:
-            branch = path
-            while True:
-                self._first[branch] = min(path, self._first.get(branch, path))
-                if not branch:
-                    break
-                branch = branch.rpartition("/")[0]
-
-    def path(self, placement: Placement) -> str:
-        branch = base.semantic_path(placement.path)
-        while branch not in self._first:
-            branch = branch.rpartition("/")[0]
-        return self._first[branch]
 
 
 # Never numbers, although some values are also names of units in expressions:

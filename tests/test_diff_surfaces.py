@@ -90,6 +90,12 @@ def changes(a, b, complete=True):
     }
 
 
+def partners(placement):
+    """The closest second placement of each border surface that starts here."""
+    borders = [border for border in placement.borders if border.first]
+    return [border.partners.closest(placement.path)[0] for border in borders]
+
+
 # --- What an optical surface is ------------------------------------------------
 
 
@@ -241,7 +247,9 @@ def test_placement_names_as_in_geant4(model):
     placed = place("a", -5) + place("a", 5) + place("", 15) + place("c", 0)
     b = model(border("a", "c") + border("S_PV", "a", name="b2"), placed=placed)
     borders = {
-        (p.path, p.matrix[11]): [(b.first, b.path) for b in p.borders]
+        (p.path, p.matrix[11]): [
+            (b.first, b.partners.closest(p.path)[0]) for b in p.borders
+        ]
         for p in b.placements
     }
     assert borders == {
@@ -270,7 +278,7 @@ def test_names_with_brackets_outside_loops(model):
         placed=placed.replace('"T"', '"S[2]"') + place("a", 25),
     )
     assert not b.lost_surfaces
-    found = {p.path: [x.path for x in p.borders if x.first] for p in b.placements}
+    found = {p.path: partners(p) for p in b.placements}
     assert found == {
         "world": [],
         "world/a[1]": ["world/a[2]"],
@@ -296,7 +304,7 @@ def test_spaces_in_the_brackets_of_names(model):
         **options,
     )
     assert not b.lost_surfaces and not b.diagnostics
-    found = {p.path: [x.path for x in p.borders if x.first] for p in b.placements}
+    found = {p.path: partners(p) for p in b.placements}
     assert found == {
         "world": [],
         "world/a[1, q]": ["world/a[ 2 ]"],
@@ -319,10 +327,7 @@ def test_names_with_brackets_next_to_loops(model):
         + loop.format(place("p", "10*i") + place("", "100*i"))
         + place("a[i]", 50),
     )
-    found = {
-        p.matrix[11]: (p.path, [x.path for x in p.borders if x.first])
-        for p in b.placements
-    }
+    found = {p.matrix[11]: (p.path, partners(p)) for p in b.placements}
     assert found == {
         0: ("world", []),
         5: ("world/a[i]", ["world/p[0]"]),
@@ -351,7 +356,7 @@ def test_names_with_brackets_in_external_files(write_gdml, tmp_path):
         + border("f_1", "l_2"),
     )
     built = {p.path: p for p in build_model(main).placements}
-    assert [b.path for b in built["world/f[2]"].borders] == ["world/f[2]/l[q]"]
+    assert partners(built["world/f[2]"]) == ["world/f[2]/l[q]"]
 
 
 def test_an_unnamed_external_file_whose_world_has_brackets(write_gdml, tmp_path):
@@ -439,8 +444,113 @@ def test_copies_of_the_mother_of_the_other_placement(model, reverse):
     assert pairs(build(added, "")) == {("world/m1/l1", "o", None)}
     assert pairs(build(added, daughter="l2")) == {
         ("world/m1/l1", "o", None),
-        ("world/m0/l2", None, "o"),
+        ("world/m1/l2", None, "o"),
     }
+
+
+def module(name, address="", shift=0):
+    parts = place(f"c{address}", shift) + place(f"w{address}", 5)
+    return volume(name, parts, "mother_box")
+
+
+def modules(*names):
+    return "".join(place(f"m{i}", 50 * i, name) for i, name in enumerate(names))
+
+
+@pytest.fixture
+def shared(model):
+    """Three copies of one volume, with a surface between its two parts."""
+    return model(
+        border("c", "w"),
+        volumes=volume("S") + module("M"),
+        placed=modules("M", "M", "M"),
+    )
+
+
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_a_copy_that_is_replaced_by_a_variant(model, shared, position):
+    names = ["M", "M", "M"]
+    names[position] = "V"
+
+    def build(surfaces, shift=0):
+        return model(
+            border("c", "w") + surfaces,
+            volumes=volume("S") + module("M") + module("V", "0x1", shift),
+            placed=modules(*names),
+            opticals=optical() + optical("p", METAL.replace("0.8", "0.1")),
+        )
+
+    # Only what moved, and not the surfaces, which are the same in each copy.
+    moved = build(border("c0x1", "w0x1"), 1)
+    for a, b in ((shared, moved), (moved, shared)):
+        (entry,) = changes(a, b).items()
+        assert entry[0] == f"world/m{position}/c"
+        assert "borderSurfaces" not in entry[1]
+        # Between the variant and the other copies, Geant4 has no surface any more.
+        (text,) = diff.build_report(a, b)["limitations"]
+        assert text.startswith("The border surfaces of 6 placement(s) changed only")
+    pair = {"first": f"world/m{position}/c", "second": f"world/m{position}/w"}
+    for surfaces, new in (("", None), (border("c0x1", "w0x1", "p"), "p")):
+        found = changes(shared, build(surfaces))
+        assert set(found) == set(pair.values())
+        for change in found.values():
+            (entry,) = change["borderSurfaces"]
+            assert entry.items() >= {**pair, "from": "o", "to": new}.items()
+            assert "count" not in entry
+
+
+def test_a_shared_volume_written_as_separate_volumes(model, shared):
+    ends = ["", "0x1", "0x2"]
+    volumes = volume("S") + "".join(module(f"M{end}", end) for end in ends)
+    placed = modules(*(f"M{end}" for end in ends))
+    pairs = [border(f"c{i}", f"w{j}") for i in ends for j in ends]
+    separate = model("".join(pairs), volumes=volumes, placed=placed)
+    assert_same(shared, separate)
+    assert_same(separate, shared)
+
+    # Without the pairs between different copies, these are the only change. It is
+    # listed, with one example for each placement.
+    own = model("".join(pairs[::4]), volumes=volumes, placed=placed)
+    for a, b in ((shared, own), (own, shared)):
+        report = diff.build_report(a, b)
+        assert report["summary"]["changed"] == 6
+        assert not report["limitations"]
+        for entry in report["changed"]:
+            (surface,) = entry["borderSurfaces"]
+            first, second = surface["first"], surface["second"]
+            assert entry["semanticPath"] in (first, second)
+            assert first.rpartition("/")[0] != second.rpartition("/")[0]
+            assert {surface["from"], surface["to"]} == {"o", None}
+    assert diff.main([str(shared.source), str(own.source)]) == 1
+
+
+def test_equally_close_copies_are_counted(model):
+    def build(surface):
+        return model(
+            border("p", "w", surface),
+            opticals=optical() + optical("q", METAL.replace("0.8", "0.1")),
+            volumes=volume("S") + module("M"),
+            placed=place("p", 0) + modules("M", "M", "M"),
+        )
+
+    found = changes(build("o"), build("q"))
+    assert set(found) == {"world/p", "world/m0/w", "world/m1/w", "world/m2/w"}
+    (entry,) = found["world/p"]["borderSurfaces"]
+    assert (entry["second"], entry["count"]) == ("world/m0/w", 3)
+    assert "count" not in found["world/m1/w"]["borderSurfaces"][0]
+
+
+def test_copies_with_the_same_path_written_as_separate_volumes(model):
+    def build(names, surfaces, volumes):
+        placed = place("p", 0) + place("m0x1", 50, names[0])
+        placed += place("m0x2", 100, names[1])
+        return model(surfaces, volumes=volume("S") + volumes, placed=placed)
+
+    a = build("MM", border("p", "w"), module("M"))
+    surfaces = border("p", "w") + border("p", "w0x1", name="b2")
+    b = build("MN", surfaces, module("M") + module("N", "0x1"))
+    assert_same(a, b)
+    assert_same(b, a)
 
 
 def test_a_surface_that_moves_to_another_mother(model):
@@ -692,7 +802,7 @@ def test_external_files_share_all_names(write_gdml, tmp_path):
     for path in ("world/a", "world/e", "world/f/e", "world/f/n"):
         assert built[path].skin.name == "o"
         assert built[path].skin.description.values["value"] == ("number", 0.8)
-    assert [(b.path, b.surface.name) for b in built["world/a"].borders] == [
+    assert [(*b.partners.paths, b.surface.name) for b in built["world/a"].borders] == [
         ("world/f/e", "m")
     ]
     assert not built["world/e"].borders
