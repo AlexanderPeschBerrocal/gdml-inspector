@@ -1147,17 +1147,14 @@ def _mesh_primitive(
         if len(planes) < 2:
             return []
         start, delta = _phi_sweep(attrs, kind)
+        plane_unit = LEN_UNITS.get(attrs.get("lunit") or attrs.get("unit"), 1.0)
         zs: list[float] = []
         rmins: list[float] = []
         rmaxs: list[float] = []
         for plane in planes:
-            plane_attrs = dict(plane.attrib)
-            plane_attrs.setdefault(
-                "lunit", attrs.get("lunit") or attrs.get("unit") or ""
-            )
-            zs.append(length(plane_attrs, "z"))
-            rmins.append(length(plane_attrs, "rmin"))
-            rmaxs.append(length(plane_attrs, "rmax"))
+            zs.append(f(plane.attrib, "z") * plane_unit)
+            rmins.append(f(plane.attrib, "rmin") * plane_unit)
+            rmaxs.append(f(plane.attrib, "rmax") * plane_unit)
         if kind == "polyhedra":
             # Like G4Polyhedra, numsides counts the sides within deltaphi and
             # the radii are distances to the side faces, not to the corners.
@@ -1364,6 +1361,8 @@ _SOLID_ANGLE_PARAM_KEYS = {
     "alpha2",
 }
 _SOLID_LENGTH_PARAM_KEYS -= _SOLID_ANGLE_PARAM_KEYS | {"numsides"}
+# Parts of solids whose lengths are in the unit of the solid, whatever they say.
+_PARTS_WITHOUT_UNIT = {"zplane", "rzpoint", "twoDimVertex", "section"}
 
 
 def solid_params(el: ET.Element) -> dict[str, float]:
@@ -1869,7 +1868,7 @@ class GDMLSceneBuilder:
         for element in self.root.iter():
             construct = tag_name(element)
             checks: list[tuple[str, dict[str | None, float], str]] = []
-            if element in solid_elements:
+            if element in solid_elements and construct not in _PARTS_WITHOUT_UNIT:
                 checks.extend(
                     [("lunit", LEN_UNITS, "mm"), ("aunit", ANGLE_UNITS, "rad")]
                 )
@@ -1906,6 +1905,31 @@ class GDMLSceneBuilder:
                     identifier=f"{identifier}:{attribute}:"
                     f"{unit and shorten(unit)}:{fallback}",
                 )
+
+    def _diagnose_ignored_units(self, solids: ET.Element) -> None:
+        """Report units on the parts of a solid that would change its size. Geant4
+        and the inspector use the unit of the solid instead."""
+        for solid in solids.iter():
+            own = solid.get("lunit") or solid.get("unit") or "mm"
+            name = solid.get("name", "")
+            for part in solid:
+                construct = tag_name(part)
+                if construct not in _PARTS_WITHOUT_UNIT:
+                    continue
+                for attribute in ("lunit", "unit"):
+                    unit = part.get(attribute)
+                    if not unit or LEN_UNITS.get(unit) == LEN_UNITS.get(own, 1.0):
+                        continue
+                    self.scene.diagnose(
+                        "ignored-unit",
+                        "warning",
+                        "numeric",
+                        construct,
+                        f"Geant4 ignores {attribute}={quoted(unit)} on a <{construct}>; "
+                        f"using the unit of the solid {name!r}, {quoted(own)}. "
+                        "Write the values in that unit and remove the attribute.",
+                        identifier=f"{name}:{attribute}:{shorten(unit)}",
+                    )
 
     def parse(self) -> None:
         self._parse_local()
@@ -2098,6 +2122,7 @@ class GDMLSceneBuilder:
                 identifier=f"{self.gdml.name}/{file}",
             )
         self._diagnose_units(solids_el)
+        self._diagnose_ignored_units(solids_el)
         define = child(self.root, "define")
         if define is not None:
             # Evaluated in document order: a constant/variable's value may

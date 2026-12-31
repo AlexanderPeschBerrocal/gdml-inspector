@@ -26,7 +26,7 @@ from .geometry import (
     shorten,
     tag_name,
 )
-from .units import QUANTITY_UNITS
+from .units import LEN_UNITS, QUANTITY_UNITS
 
 
 def maybe_call(obj: object, names: Sequence[str]) -> object | None:
@@ -612,15 +612,21 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             name in self.rejected_solids for name, _ in self._solid_and_parts(ref)
         )
 
-    def _has_scale_with_unit(self, ref: str) -> bool:
-        """Whether a scaledSolid in this solid has a scale with a unit, by which
-        Geant4 multiplies and which pyg4ometry's reader ignores."""
-        return any(
-            QUANTITY_UNITS.get(scale.get("unit"), 1.0) != 1
-            for _, el in self._solid_and_parts(ref)
-            if tag_name(el) == "scaledSolid"
-            for scale in children(el, "scale")
-        )
+    def _missed_unit(self, ref: str) -> str:
+        """What in this solid, or one that it is made of, has a unit that Geant4
+        applies but pyg4ometry's reader ignores; empty if nothing."""
+        for _, el in self._solid_and_parts(ref):
+            kind = tag_name(el)
+            if kind == "scaledSolid" and any(
+                QUANTITY_UNITS.get(scale.get("unit"), 1.0) != 1
+                for scale in children(el, "scale")
+            ):
+                return "scale"
+            if kind == "tessellated" and any(
+                LEN_UNITS.get(facet.get("lunit"), 1.0) != 1 for facet in el
+            ):
+                return "facet"
+        return ""
 
     def _moves_first_operand(self, ref: str) -> bool:
         """Whether a Boolean, or one it is made of, transforms its first
@@ -685,8 +691,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             reason = f"pyg4ometry missing solid reference: {ref}"
         elif self._moves_first_operand(ref):
             reason = f"pyg4ometry ignores the first operand's transform in {ref}"
-        elif self._has_scale_with_unit(ref):
-            reason = f"pyg4ometry ignores the unit of a scale in {ref}"
+        elif part := self._missed_unit(ref):
+            reason = f"pyg4ometry ignores the unit of a {part} in {ref}"
         elif not callable(getattr(solid, "mesh", None)):
             reason = f"pyg4ometry solid has no mesh() method: {ref}"
         else:

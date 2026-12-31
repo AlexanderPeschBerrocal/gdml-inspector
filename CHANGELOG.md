@@ -77,7 +77,8 @@ Exports:
   `scale` with components other than 1 and -1, which no longer stretches the volume
   (#197). The `unit` of an inline `scale` counts too, as in Geant4: `-1` with
   `unit="cm"` is -10 (#230). With `--fail-on warning` or `--fail-on reference`,
-  undefined materials (#169) and unclear `<setup>` elements (#198) can fail too.
+  undefined materials (#169), unclear `<setup>` elements (#198) and ignored units
+  (#243) can fail too.
 - **A file with several `<setup>` elements can show another world.** The setup named
   `Default` is used, as in Geant4, and no longer the first one. If its world does not
   exist, the export fails. Export such files again: `--reuse-assets` keeps the old
@@ -144,6 +145,11 @@ Saved views:
 - A `deltaphi` above 360 degrees is drawn as one full turn, and so is a zero or
   negative one of a `polycone` or `polyhedra`. These cases, and theta ranges beyond
   180 degrees, give a warning. Sweeps just below 360 degrees have end faces (#121).
+- A `lunit` on a `zplane` no longer changes the size of a `polycone` or `polyhedra`:
+  Geant4 uses the unit of the solid. A unit on a part of a solid that Geant4 ignores
+  gives a warning (#243).
+- With `--backend pyg4ometry`, `tessellated` solids whose facets have a `lunit` have the
+  right size (#243).
 - An undefined material and a missing world in `<setup>` give a warning (#169).
 - Error messages name the setup whose world is missing, and external files by their
   path below the input directory (#198).

@@ -274,9 +274,12 @@ def test_units_apply_to_the_values_geant4_applies_them_to(report, tag):
         assert changes == {name: (1, 1e-3, "rad") for name in angles}
 
 
-@pytest.mark.parametrize("tag", ["xtru", "genericPolycone", "genericPolyhedra"])
-def test_a_unit_on_a_nested_element_has_no_effect(report, tag):
-    nested = _solid(tag, "mm", "rad", child_attributes='lunit="cm"')
+@pytest.mark.parametrize("unit", ['lunit="cm"', 'unit="cm"', 'lunit="nonsense"'])
+@pytest.mark.parametrize(
+    "tag", ["polycone", "polyhedra", "xtru", "genericPolycone", "genericPolyhedra"]
+)
+def test_a_unit_on_a_nested_element_has_no_effect(report, tag, unit):
+    nested = _solid(tag, "mm", "rad", child_attributes=unit)
     assert report(_solid(tag, "mm", "rad"), nested)["changed"] == []
 
 

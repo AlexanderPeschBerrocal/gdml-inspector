@@ -451,17 +451,10 @@ class _Describer:
             index = counts.get(tag, 0)
             counts[tag] = index + 1
             child_prefix = f"{prefix}{tag}[{index}]."
-            # Geant4 reads the units of a nested element from the solid. Only the
-            # mesher also accepts them on a zplane. See _vertices for facets.
-            child_lunit, child_aunit = (
-                self._units(child_el.attrib, lunit, aunit)
-                if tag == "zplane"
-                else (lunit, aunit)
-            )
-            self._attributes(child_el, child_prefix, out, child_lunit, child_aunit)
-            self._children(
-                child_el, child_prefix, out, child_lunit, child_aunit, ancestors
-            )
+            # Geant4 reads the units of a nested element from the solid. See
+            # _vertices for facets.
+            self._attributes(child_el, child_prefix, out, lunit, aunit)
+            self._children(child_el, child_prefix, out, lunit, aunit, ancestors)
 
     def _transform(
         self, el: ET.Element, tag: str, kind: str, prefix: str, out: Description
