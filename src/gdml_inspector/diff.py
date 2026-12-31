@@ -298,7 +298,9 @@ class _Comparator:
         self._all_groups: dict[Partners, _Groups] = {}
         # By the identity of the borders, which copies share.
         self._connections: dict[int, dict[tuple[bool, int], list[Surface]]] = {}
+        self._kind_changes: dict[tuple[int, int, bool, int], _Changes] = {}
         self._any_changes: dict[tuple[int, int], tuple[bool, str, _Changes] | None] = {}
+        self._in_both: dict[Partners, bool] = {}
         self._solids: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
         self._materials: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
         self._surfaces: dict[tuple[str, str], dict[str, dict[str, object]]] = {}
@@ -402,7 +404,7 @@ class _Comparator:
         return paths_a & paths_b
 
     @cached_property
-    def _kinds(self) -> tuple[dict[str, int], list[_Kind]]:
+    def _kinds(self) -> tuple[dict[str, int], list[tuple[Counter[int], Counter[int]]]]:
         """The kind of each place, as an index in the list of all kinds."""
         owners: dict[str, tuple[list[int], list[int]]] = {}
         for side, model in enumerate((self.a, self.b)):
@@ -415,12 +417,16 @@ class _Comparator:
             place: numbers.setdefault((tuple(a), tuple(b)), len(numbers))
             for place, (a, b) in owners.items()
         }
-        return kinds, list(numbers)
+        # Thousands of <physvol>s can have the same path apart from their address.
+        return kinds, [(Counter(a), Counter(b)) for a, b in numbers]
 
     def _places(self, partners: Partners, paths: list[str]) -> list[tuple[str, str]]:
         """Those of the paths that both files have, as a place and the path to show. If
         all copies were added, removed or renamed, the place is only the name."""
-        if self._shared_paths.isdisjoint(partners.paths):
+        if partners not in self._in_both:
+            shared = not self._shared_paths.isdisjoint(partners.paths)
+            self._in_both[partners] = shared
+        if not self._in_both[partners]:
             return [("/" + partners.paths[0].rpartition("/")[2], paths[0])]
         return [(path, path) for path in paths if path in self._shared_paths]
 
@@ -444,11 +450,25 @@ class _Comparator:
 
     def _changes_to(self, a: Borders, b: Borders, first: bool, kind: int) -> _Changes:
         """What changed between a placement and the paths of a kind."""
-        old, new = (
-            [x for i in ids for x in self._connected(own).get((first, i), ())]
-            for own, ids in zip((a, b), self._kinds[1][kind], strict=True)
-        )
-        return self._surface_changes(old, new)
+        key = id(a), id(b), first, kind
+        if key not in self._kind_changes:
+            old, new = (
+                self._surfaces_to(own, first, ids)
+                for own, ids in zip((a, b), self._kinds[1][kind], strict=True)
+            )
+            self._kind_changes[key] = self._surface_changes(old, new)
+        return self._kind_changes[key]
+
+    def _surfaces_to(
+        self, borders: Borders, first: bool, ids: Counter[int]
+    ) -> list[Surface]:
+        connected = self._connected(borders)
+        # Either can be long, but seldom both.
+        if len(ids) <= len(connected):
+            keys = [(first, i) for i in ids if (first, i) in connected]
+        else:
+            keys = [key for key in connected if key[0] == first and key[1] in ids]
+        return [x for key in keys for x in connected[key] * ids[key[1]]]
 
     def _any_change(self, a: Borders, b: Borders) -> tuple[bool, str, _Changes] | None:
         """One change between a placement and any copy of its partners."""
@@ -487,13 +507,24 @@ class _Comparator:
             found.append((first, path, 1, changes))
         else:
             closest: dict[tuple[bool, int], tuple[int, str]] = {}
+            to_others = set()
             for border in *a, *b:
                 groups = self._groups(border.partners, border.partners.closest(own))
                 for kind, (path, count) in groups.items():
                     key = border.first, kind
                     closest[key] = max(closest.get(key, (0, "")), (count, path))
+                    if not border.to_itself:
+                        to_others.add(key)
             for (first, kind), (count, path) in closest.items():
-                found.append((first, path, count, self._changes_to(a, b, first, kind)))
+                changes = self._changes_to(a, b, first, kind)
+                # A surface of a placement with itself is listed for one direction.
+                if (
+                    first
+                    or path != own
+                    or (first, kind) in to_others
+                    or changes != self._changes_to(a, b, True, kind)
+                ):
+                    found.append((first, path, count, changes))
         entries = []
         for first, path, copies, changes in sorted(found, key=lambda f: f[:2]):
             paths = (own, path) if first else (path, own)

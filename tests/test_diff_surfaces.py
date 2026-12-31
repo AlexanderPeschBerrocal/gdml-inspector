@@ -5,6 +5,7 @@ after reading it, and the surfaces of every placed volume.
 """
 
 import json
+from collections import Counter
 
 import pytest
 
@@ -704,6 +705,104 @@ def test_many_surfaces_to_placements_that_differ_in_their_address(model):
     (entry,) = changes(build("0.8"), build("0.1"))["world/water"]["borderSurfaces"]
     assert entry["count"] == 50
     assert entry["properties"]["value"]["to"] == 0.1
+
+
+class CountingSurfaces(list):
+    """Counts the surfaces that are compared."""
+
+    def __init__(self, monkeypatch):
+        original = diff._Comparator._surface_changes
+
+        def counted(comparator, a, b):
+            self.append(len(a) + len(b))
+            return original(comparator, a, b)
+
+        monkeypatch.setattr(diff._Comparator, "_surface_changes", counted)
+
+
+def test_many_pairs_that_differ_in_their_address(model, monkeypatch):
+    count = 100
+    compared = CountingSurfaces(monkeypatch)
+    looked_up = []
+
+    class Kind(Counter):
+        def __iter__(self):
+            looked_up.append(len(self))
+            return super().__iter__()
+
+    def build(value, start):
+        names = [f"0x{i:x}" for i in range(start, start + count)]
+        return model(
+            "".join(border(f"c{n}", f"w{n}", name=f"b{n}") for n in names),
+            placed="".join(
+                place(f"c{n}", 5 * i) + place(f"w{n}", 5 * i + 1)
+                for i, n in enumerate(names)
+            ),
+            opticals=optical(attributes=METAL.replace("0.8", value)),
+        )
+
+    monkeypatch.setattr(diff, "Counter", Kind)
+    a = build("0.8", 16)
+    assert_same(a, build("0.8", 5000))
+    report = diff.build_report(a, build("0.1", 5000))
+    assert report["summary"]["changed"] == 2 * count
+    # Each placement has one surface, so nothing goes through those of all others.
+    assert sum(compared) <= 10 * count
+    assert count not in looked_up
+
+
+def test_many_copies_that_differ_in_their_address(model, monkeypatch):
+    count = 100
+    compared = CountingSurfaces(monkeypatch)
+
+    def build(value, start):
+        return model(
+            border("c", "w"),
+            volumes=volume("S") + module("M"),
+            placed="".join(place(f"m0x{start + i}", 50 * i, "M") for i in range(count)),
+            opticals=optical(attributes=METAL.replace("0.8", value)),
+        )
+
+    a, b = build("0.8", 1000), build("0.1", 5000)
+    borders = next(p.borders for p in a.placements if p.volume == "S")
+    assert borders[0].partners.closest("world/m/c") == ["world/m/w"]
+    report = diff.build_report(a, b)
+    assert report["summary"]["changed"] == 2 * count
+    assert all(
+        entry["borderSurfaces"][0]["count"] == count for entry in report["changed"]
+    )
+    assert len(compared) <= 4  # all copies share their surfaces
+
+
+def test_a_surface_of_a_placement_with_itself_is_listed_once(model):
+    def build(surface, *ends):
+        return model(
+            border(*ends, surface),
+            opticals=optical() + optical("q", METAL.replace("0.8", "0.1")),
+            volumes=volume("S") + module("M"),
+            placed=modules("M", "M"),
+        )
+
+    found = changes(build("o", "c", "c"), build("q", "c", "c"))
+    assert set(found) == {"world/m0/c", "world/m1/c"}
+    (entry,) = found["world/m0/c"]["borderSurfaces"]
+    assert (entry["first"], entry["second"]) == ("world/m0/c", "world/m0/c")
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_surfaces_between_two_placements_with_the_same_path(model, both):
+    def build(surface):
+        back = border("c0x2", "c0x1", surface, name="b2") if both else ""
+        return model(
+            border("c0x1", "c0x2", surface) + back,
+            opticals=optical() + optical("q", METAL.replace("0.8", "0.1")),
+            placed=place("c0x1", 0) + place("c0x2", 5),
+        )
+
+    # These are different placements, so nothing is left out as a double.
+    report = diff.build_report(build("o"), build("q"))
+    listed = [len(entry["borderSurfaces"]) for entry in report["changed"]]
+    assert listed == ([2, 2] if both else [1, 1])
 
 
 def test_mirrored_copies_have_no_surfaces(model):

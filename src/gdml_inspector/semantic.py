@@ -169,21 +169,24 @@ class Partners:
 
     def __init__(self, placements: list[Placement]) -> None:
         self.paths = sorted(base.semantic_path(p.path) for p in placements)
+        self._different = list(dict.fromkeys(self.paths))
 
     def closest(self, path: str) -> list[str]:
-        """Those in the smallest part of the tree around ``path`` that has any."""
+        """The different paths in the smallest part of the tree around ``path`` that
+        has any."""
+        paths = self._different
         branch = path
         while branch:
-            start = bisect_left(self.paths, branch)
-            if self.paths[start : start + 1] == [branch]:
+            start = bisect_left(paths, branch)
+            if paths[start : start + 1] == [branch]:
                 return [branch]
             # "0" is the character after "/".
-            start = bisect_left(self.paths, f"{branch}/")
-            end = bisect_left(self.paths, f"{branch}0")
+            start = bisect_left(paths, f"{branch}/")
+            end = bisect_left(paths, f"{branch}0")
             if start < end:
-                return self.paths[start:end]
+                return paths[start:end]
             branch = branch.rpartition("/")[0]
-        return self.paths
+        return paths
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +196,7 @@ class Border:
     first: bool  # whether light that leaves these placements meets the surface
     partners: Partners
     surface: Surface
+    to_itself: bool  # whether both are the same <physvol>
 
 
 @dataclass(slots=True)
@@ -378,8 +382,9 @@ class _StructureWalker(base.GDMLSceneBuilder):
                     )
             if not partners[first[0]].paths or not partners[second[0]].paths:
                 continue  # one of the two is not in the geometry
+            itself = first[0] == second[0]
             for is_first, ends, others in (True, first, second), (False, second, first):
-                border = Border(is_first, partners[others[0]], surface)
+                border = Border(is_first, partners[others[0]], surface, itself)
                 for end in ends:
                     borders.setdefault(end, []).append(border)
         for end, own in borders.items():
