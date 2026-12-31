@@ -517,6 +517,37 @@ def test_ordinary_expressions_are_left_to_pyg4ometry(single_volume, x, size):
     assert meta["bbox"][3] == pytest.approx(size / 2)
 
 
+def test_the_values_of_a_matrix_are_separate_expressions(single_volume):
+    path = single_volume(
+        '<box name="shape" x="N[2]" y="4" z="6"/>',
+        define='<matrix name="N" coldim="1" values="-1 2^2"/>',
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert (meta["bbox"][3], meta["diagnostics"]) == (pytest.approx(2), [])
+
+
+# pyg4ometry's reader takes 1_0 as 1. Geant4 cannot load any of these.
+@pytest.mark.parametrize(
+    "solid",
+    [
+        TWISTED.format("1_0*0.1"),
+        '<hype name="shape" rmin="1" rmax="2" inst="1_0*0.01" outst="0.2" z="9"/>',
+        '<paraboloid name="shape" rlo="1_0*0.1" rhi="2" dz="3"/>',
+        '<elcone name="shape" dx="1" dy="1" zmax="1_0" zcut="2"/>',
+        '<twistedtubs name="shape" twistedangle="1_0*0.1" endinnerrad="1" '
+        'endouterrad="2" zlen="4" phi="1"/>',
+        '<arb8 name="shape" v1x="-1_0" v1y="-1" v2x="-1" v2y="1" v3x="1" v3y="1" '
+        'v4x="1" v4y="-1" v5x="-1" v5y="-1" v6x="-1" v6y="1" v7x="1" v7y="1" '
+        'v8x="1" v8y="-1" dz="2"/>',
+    ],
+    ids=lambda solid: solid.split()[0][1:],
+)
+def test_bad_numbers_of_solids_only_pyg4ometry_has(single_volume, solid):
+    meta = pyg4ometry_builder(single_volume(solid)).build()["meta"]
+    assert meta["objects"] == 0
+    assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}
+
+
 def test_a_scale_that_cannot_be_evaluated(single_volume):
     # pyg4ometry's reader takes 1_0 as 1.
     path = single_volume(

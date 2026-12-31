@@ -147,6 +147,8 @@ Saved views:
   hexadecimal numbers, constants named like Python keywords (`lambda`), comparisons
   and logic (`(a>2)*5`, `&&`, `||`), and one index for a matrix with one row. Very long
   expressions no longer fail (#208).
+- The sections of an `xtru` are used in the order of the file, as in Geant4. A solid with
+  a missing or descending `zOrder` was not drawn (#208).
 - Files that include parts of themselves as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can be read. The included files must
   be `.xml` or `.gdml` files in the input directory, and not hidden (#119, #206).

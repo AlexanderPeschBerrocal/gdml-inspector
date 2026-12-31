@@ -369,7 +369,7 @@ def _refuse_misread_numbers(element: ET.Element, in_solid: bool) -> None:
         keys = numeric_keys(element) | {"value", "values", "coldim"}
     texts = [element.attrib[key] for key in element.attrib if key in keys]
     if element.tag == "matrix":  # each value is an expression
-        texts += element.get("values", "").split()
+        texts = [element.get("coldim", ""), *element.get("values", "").split()]
     if element.tag == "expression":
         texts.append(element.text or "")
     for text in texts:

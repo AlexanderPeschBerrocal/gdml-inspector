@@ -215,8 +215,9 @@ all facets in one plane, and a `cone` with `rmin` equal to `rmax` at both ends. 
 is also an `invalid-solid` error, reported when the solid would be drawn. So is a
 valid solid smaller than about 0.1 µm, because triangles up to 5e-9 mm² are left out.
 
-The dimensions of solid types that only pyg4ometry can mesh are not checked, nor are
-expressions in attributes that only these types have, such as `PhiTwist`. An `xtru`
+The dimensions of solid types that only pyg4ometry can mesh are not checked, only
+whether their numbers can be evaluated. The sections of an `xtru` are used in the order
+of the file: Geant4 does not read `zOrder`. An `xtru`
 outline that crosses itself is only found if it cannot be meshed or has four corners. Replicas and
 divisions are not expanded if the solid of the mother or the daughter is invalid, and
 a `paramvol` if that of the daughter is.

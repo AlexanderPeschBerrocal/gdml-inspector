@@ -114,7 +114,18 @@ NUMERIC_EXPRESSION_KEYS = {
     "zcut2",
 }
 _EXTRA_KEYS = {
-    "section": {"scalingFactor", "xOffset", "yOffset", "zOrder", "zPosition"},
+    "section": {"scalingFactor", "xOffset", "yOffset", "zPosition"},
+    # Solids that only pyg4ometry can mesh
+    "arb8": {f"v{corner}{axis}" for corner in range(1, 9) for axis in "xy"},
+    "elcone": {"zmax", "zcut"},
+    "hype": {"inst", "outst"},
+    "paraboloid": {"rlo", "rhi"},
+    "reflectedSolid": {"sx", "sy", "sz", "rx", "ry", "rz"},
+    "twistedbox": {"PhiTwist"},
+    "twistedtrap": {"PhiTwist", "Theta", "Phi", "Alph"},
+    "twistedtrd": {"PhiTwist"},
+    "twistedtubs": {"twistedangle", "totphi", "nseg", "zlen", "negativeEndz"}
+    | {"positiveEndz", "endinnerrad", "endouterrad", "midinnerrad", "midouterrad"},
     "direction": {"rho"},
     "width": {"value"},
     "offset": {"value"},
@@ -887,11 +898,9 @@ def _mesh_xtru(el: ET.Element) -> list[Triangle]:
             (float(v.attrib["x"]), float(v.attrib["y"]))
             for v in children(el, "twoDimVertex")
         ]
-        sections = sorted(
-            children(el, "section"), key=lambda s: float(s.attrib["zOrder"])
-        )
         rings: list[list[Vec3]] = []
-        for section in sections:
+        # Geant4 takes them in document order and does not read zOrder.
+        for section in children(el, "section"):
             scale = float(section.get("scalingFactor", "1"))
             dx = float(section.get("xOffset", "0"))
             dy = float(section.get("yOffset", "0"))
