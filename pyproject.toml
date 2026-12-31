@@ -71,6 +71,7 @@ typing = [
 ]
 release = ["bump-my-version==1.8.8"]
 hooks = [{ include-group = "lint" }, "pre-commit>=4,<5"]
+docs = ["sphinx>=8,<10", "myst-parser>=4,<6", "furo", "sphinxcontrib-mermaid"]
 build = ["build>=1.2", "setuptools==84.2.1", "wheel==0.48.0"]
 dev = [
     { include-group = "test" },
@@ -79,6 +80,7 @@ dev = [
     { include-group = "typing" },
     { include-group = "release" },
     { include-group = "build" },
+    { include-group = "docs" },
     { include-group = "hooks" },
 ]
 

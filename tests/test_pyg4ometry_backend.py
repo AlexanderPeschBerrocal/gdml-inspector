@@ -428,6 +428,205 @@ def test_solids_made_of_valid_ones_are_still_drawn(single_volume):
     assert meta["completeness"]["placements"]["represented"] == 1
 
 
+MATRIX = '<constant name="a" value="2"/><constant name="b-c" value="1"/>'
+MATRIX += '<matrix name="M" coldim="2" values="1 2 3 4 5 6"/>'
+UNION_AT = '<box name="p" x="2" y="4" z="6"/><union name="shape"><first ref="p"/>'
+UNION_AT += '<second ref="p"/><position name="at" x="{}"/></union>'
+
+
+# The sizes are those of Geant4 11.4.0.
+@pytest.mark.parametrize(
+    ("x", "size"),
+    [
+        ("(3&gt;2)*5", 5),
+        ("2**3**2", 64),
+        ("0x1F", 31),
+        ("-2^2+10", 6),
+        ("10+(- a ^2)", 6),
+        ("20-10*-1^2", 30),
+        ("2^-2^3*1024", 4),
+        ("-(a+1)^2+10", 1),
+        ("-abs(a)^2+10", 6),
+        ("-1e0^2+10", 9),
+        ("M[2,1]", 3),
+        ("M[ a , 1 ]", 3),
+    ],
+)
+def test_a_file_with_expressions_that_pyg4ometry_misreads(single_volume, x, size):
+    path = single_volume(f'<box name="shape" x="{x}" y="4" z="6"/>', define=MATRIX)
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["bbox"] == pytest.approx([-size / 2, -2, -3, size / 2, 2, 3])
+    assert [d["code"] for d in meta["diagnostics"]] == ["pyg4ometry-fallback"]
+
+
+@pytest.mark.parametrize(
+    ("solid", "define", "x"),
+    [
+        (UNION_AT.format("-a^2"), "", -5),
+        (UNION_AT.format("q"), '<constant name="q" value="-a^2"/>', -5),
+        (UNION_AT.format("q"), '<expression name="q">-a^2</expression>', -5),
+        (
+            UNION_AT.format("N[2]"),
+            '<matrix name="N" coldim="1" values="3 -a^2"/>',
+            -5,
+        ),
+    ],
+    ids=["position", "constant", "expression", "matrix"],
+)
+def test_expressions_outside_of_dimensions(single_volume, solid, define, x):
+    path = single_volume(solid, define=MATRIX + define)
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["bbox"][0] == pytest.approx(x)
+    assert [d["code"] for d in meta["diagnostics"]] == ["pyg4ometry-fallback"]
+
+
+TWISTED = '<twistedbox name="shape" PhiTwist="{}" x="20" y="20" z="20"/>'
+
+
+def test_misread_numbers_of_solids_only_pyg4ometry_has(single_volume):
+    meta = pyg4ometry_builder(single_volume(TWISTED.format("0.3"))).build()["meta"]
+    assert (meta["objects"], meta["diagnostics"]) == (1, [])
+    path = single_volume(TWISTED.format("(0.3&gt;0.2)*0.3"))
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["objects"] == 0
+    codes = {d["code"] for d in meta["diagnostics"]}
+    assert codes == {"pyg4ometry-fallback", "unsupported-solid-type"}
+
+
+@pytest.mark.parametrize(
+    ("x", "size"),
+    [
+        ("1e-5*2e5", 2),
+        ("10-a", 8),
+        ("10-a^2", 6),
+        ("-a+10", 8),
+        ("-a*-1+a^2", 6),
+        ("(-a)^2", 4),
+        ("2^-1", 0.5),
+        ("min(a,3)", 2),
+    ],
+)
+def test_ordinary_expressions_are_left_to_pyg4ometry(single_volume, x, size):
+    path = single_volume(
+        f'<box name="b-1^2=[1,2]" x="{x}" y="4" z="6"/><union name="shape">'
+        '<first ref="b-1^2=[1,2]"/><second ref="b-1^2=[1,2]"/></union>',
+        define=MATRIX,
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["diagnostics"] == []
+    assert meta["bbox"][3] == pytest.approx(size / 2)
+
+
+def test_the_values_of_a_matrix_are_separate_expressions(single_volume):
+    path = single_volume(
+        '<box name="shape" x="N[2]" y="4" z="6"/>',
+        define='<matrix name="N" coldim="1" values="-1 2^2"/>',
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert (meta["bbox"][3], meta["diagnostics"]) == (pytest.approx(2), [])
+
+
+# pyg4ometry's reader takes 1_0 as 1. Geant4 cannot load any of these.
+@pytest.mark.parametrize(
+    "solid",
+    [
+        TWISTED.format("1_0*0.1"),
+        '<hype name="shape" rmin="1" rmax="2" inst="1_0*0.01" outst="0.2" z="9"/>',
+        '<paraboloid name="shape" rlo="1_0*0.1" rhi="2" dz="3"/>',
+        '<elcone name="shape" dx="1" dy="1" zmax="1_0" zcut="2"/>',
+        '<twistedtubs name="shape" twistedangle="1_0*0.1" endinnerrad="1" '
+        'endouterrad="2" zlen="4" phi="1"/>',
+        '<arb8 name="shape" v1x="-1_0" v1y="-1" v2x="-1" v2y="1" v3x="1" v3y="1" '
+        'v4x="1" v4y="-1" v5x="-1" v5y="-1" v6x="-1" v6y="1" v7x="1" v7y="1" '
+        'v8x="1" v8y="-1" dz="2"/>',
+    ],
+    ids=lambda solid: solid.split()[0][1:],
+)
+def test_bad_numbers_of_solids_only_pyg4ometry_has(single_volume, solid):
+    meta = pyg4ometry_builder(single_volume(solid)).build()["meta"]
+    assert meta["objects"] == 0
+    assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}
+
+
+def test_a_scale_that_cannot_be_evaluated(single_volume):
+    # pyg4ometry's reader takes 1_0 as 1.
+    path = single_volume(
+        '<box name="part" x="2" y="4" z="6"/><scaledSolid name="shape">'
+        '<solidref ref="part"/><scaleref ref="s"/></scaledSolid>',
+        define='<scale name="s" x="1_0" y="1" z="1"/>',
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["objects"] == 0
+    assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}
+
+
+# pyg4ometry's reader takes 1_0 as 1.
+@pytest.mark.parametrize("x", ["nope", "1_0"])
+def test_a_solid_with_an_unevaluable_number_is_not_drawn(single_volume, x):
+    path = single_volume(f'<box name="shape" x="{x}" y="4" z="6"/>')
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["objects"] == 0
+    assert meta["completeness"]["placements"]["notMeshed"] == 1
+    assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}
+
+
+LOOP = (
+    '<loop for="i" from="1" to="3" step="1"><box name="q[i]" x="i" y="1" z="1"/></loop>'
+)
+
+
+@pytest.mark.parametrize(
+    "solids, more, read, size",
+    [
+        # Its own reader takes the first section of a kind only.
+        ("", '<define><constant name="n" value="2*a"/></define>', True, 2),
+        ('<define><constant name="n" value="2*a"/></define>', "", True, 2),
+        # Its own reader does not know the last value of the loop variable.
+        (LOOP, '<define><constant name="n" value="2*i"/></define>', False, 6),
+        # Its own reader stops at a repeated name.
+        (
+            '<box name="part" x="1" y="1" z="1"/>',
+            '<define><constant name="n" value="2"/><position name="p"/></define>',
+            False,
+            2,
+        ),
+    ],
+)
+def test_repeated_sections(write_gdml, solids, more, read, size):
+    leaf = (
+        '<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>'
+    )
+    path = write_gdml(
+        define='<constant name="a" value="1"/><variable name="i" value="1"/>'
+        '<position name="p" x="3"/>',
+        solids=f'{solids}</solids>{more}<solids><box name="shape" x="n" y="4" z="6"/>',
+        structure=f"""{leaf}</structure><structure>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+<physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+    )
+    builder = pyg4ometry_builder(path)
+    meta = builder.build()["meta"]
+    assert meta["bbox"] == pytest.approx([-size / 2, -2, -3, size / 2, 2, 3])
+    assert ("shape" in builder.pyg4ometry_solids) == read
+    codes = {d["code"] for d in meta["diagnostics"]}
+    assert ("pyg4ometry-fallback" in codes) == (not read)
+
+
+def test_a_misplaced_define_falls_back(write_gdml):
+    path = write_gdml(
+        solids='<box name="shape" x="2" y="4" z="6"/>',
+        structure="""<define/><volume name="leaf"><materialref ref="G4_Si"/>
+<solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+<physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    messages = {d["code"]: d["message"] for d in meta["diagnostics"]}
+    assert messages.keys() == {"ignored-define", "pyg4ometry-fallback"}
+    assert "a misplaced <define>" in messages["pyg4ometry-fallback"]
+    assert meta["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])
+
+
 @pytest.mark.parametrize("nested", [False, True])
 def test_a_scale_with_a_unit_is_not_drawn_without_it(single_volume, nested):
     # Geant4 11.4.0 builds a box of 20 x 40 x 120 mm.

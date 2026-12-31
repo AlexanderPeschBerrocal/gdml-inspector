@@ -39,7 +39,7 @@ def test_replica_transforms_and_exports(write_gdml, axis):
     )
     path = fixture(
         write_gdml,
-        replica(axis, "sizes[1,2]", "cm"),
+        replica(axis, "sizes[2]", "cm"),
         box,
         define="""
     <quantity name="pitch" type="length" value="2.5" unit="cm"/>

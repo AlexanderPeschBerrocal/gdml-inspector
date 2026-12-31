@@ -36,7 +36,8 @@ declared solid and material, so mesh omissions and budgets don't affect it.
 
 | Module | Responsibility |
 | --- | --- |
-| `geometry.py` | Definitions, numeric expressions, units, transforms, primitive meshing, cached meshes, shared traversal, diagnostics and scene records |
+| `geometry.py` | Definitions, units, transforms, primitive meshing, cached meshes, shared traversal, diagnostics and scene records |
+| `expressions.py` | Evaluates numeric expressions with the grammar of Geant4's evaluator |
 | `loops.py` | Expands `<loop>` elements while evaluating expression attributes in document order |
 | `placements.py` | Expands replicas, divisions, parameterised volumes and external files into ordinary placements before traversal |
 | `csg.py` | Union, subtraction and intersection of closed meshes for the Python mesher |

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import base64
 import hashlib
 import math
-import operator
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -21,6 +19,7 @@ from pathlib import Path
 from typing import NamedTuple, TypedDict, cast
 
 from . import __version__, csg, loops, placements, solid_checks, xmlfile
+from .expressions import MatrixValues, evaluate_expression, plain_number
 from .feature_edges import feature_edge_masks
 from .units import ANGLE_UNITS, LEN_UNITS, PREDEFINED, QUANTITY_UNITS
 
@@ -115,7 +114,18 @@ NUMERIC_EXPRESSION_KEYS = {
     "zcut2",
 }
 _EXTRA_KEYS = {
-    "section": {"scalingFactor", "xOffset", "yOffset", "zOrder", "zPosition"},
+    "section": {"scalingFactor", "xOffset", "yOffset", "zPosition"},
+    # Solids that only pyg4ometry can mesh
+    "arb8": {f"v{corner}{axis}" for corner in range(1, 9) for axis in "xy"},
+    "elcone": {"zmax", "zcut"},
+    "hype": {"inst", "outst"},
+    "paraboloid": {"rlo", "rhi"},
+    "reflectedSolid": {"sx", "sy", "sz", "rx", "ry", "rz"},
+    "twistedbox": {"PhiTwist"},
+    "twistedtrap": {"PhiTwist", "Theta", "Phi", "Alph"},
+    "twistedtrd": {"PhiTwist"},
+    "twistedtubs": {"twistedangle", "totphi", "nseg", "zlen", "negativeEndz"}
+    | {"positiveEndz", "endinnerrad", "endouterrad", "midinnerrad", "midouterrad"},
     "direction": {"rho"},
     "width": {"value"},
     "offset": {"value"},
@@ -125,41 +135,6 @@ _EXTRA_KEYS = {
     "parameters": {"number"},
     "physvol": {"copynumber"},
 }
-_EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-    ast.Mod: operator.mod,
-}
-_EXPRESSION_UNARY_OPS: dict[type[ast.unaryop], Callable[[float], float]] = {
-    ast.UAdd: operator.pos,
-    ast.USub: operator.neg,
-}
-_EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
-    "sin": math.sin,
-    "cos": math.cos,
-    "tan": math.tan,
-    "asin": math.asin,
-    "acos": math.acos,
-    "atan": math.atan,
-    "atan2": math.atan2,
-    "sqrt": math.sqrt,
-    "sinh": math.sinh,
-    "cosh": math.cosh,
-    "tanh": math.tanh,
-    "abs": abs,
-    "min": lambda a, b: min(a, b),  # exactly two arguments, as in Geant4
-    "max": lambda a, b: max(a, b),
-    "pow": pow,
-    "exp": math.exp,
-    "log": lambda a: math.log(a),
-    "log10": math.log10,
-}
-
-
-MatrixValues = dict[str, tuple[int, list[float]]]
 
 
 class FileScope(NamedTuple):
@@ -167,77 +142,7 @@ class FileScope(NamedTuple):
 
     constants: dict[str, float]
     matrices: MatrixValues
-    materials: ET.Element | None
-
-
-def evaluate_expression(
-    text: str, constants: dict[str, float], matrices: MatrixValues | None = None
-) -> float | None:
-    """Safely evaluate a GDML numeric expression without Python's ``eval``.
-
-    Supports named constants/variables, ``+ - * / % **`` (and GDML's ``^`` as
-    an alias for ``**``), parentheses, unary +/-, and the math functions, units
-    and constants Geant4 predefines. A name in ``constants`` wins over a
-    predefined one. Returns ``None`` for anything outside that subset -- a
-    disallowed node, an unknown name, or invalid syntax -- so callers fall
-    back to their existing default rather than guessing at an unsupported or
-    malformed expression.
-    """
-
-    def visit(node: ast.AST) -> float:
-        if isinstance(node, ast.Expression):
-            return visit(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-            return float(node.value)
-        if (
-            isinstance(node, ast.Subscript)
-            and isinstance(node.value, ast.Name)
-            and matrices
-            and node.value.id in matrices
-        ):
-            columns, values = matrices[node.value.id]
-            indices = (
-                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-            )
-            if len(indices) == 1 and columns == 1:
-                indices = [*indices, ast.Constant(1)]
-            if len(indices) != 2:
-                raise ValueError
-            row, col = (float(visit(index)) for index in indices)
-            if not (
-                row.is_integer()
-                and col.is_integer()
-                and 1 <= row <= len(values) // columns
-                and 1 <= col <= columns
-            ):
-                raise ValueError
-            return values[(int(row) - 1) * columns + int(col) - 1]
-        if isinstance(node, ast.Name):
-            if node.id in constants:
-                return constants[node.id]
-            if node.id in PREDEFINED:
-                return PREDEFINED[node.id]
-            raise ValueError(f"Unknown GDML constant or variable: {node.id}")
-        if isinstance(node, ast.BinOp) and type(node.op) in _EXPRESSION_BINARY_OPS:
-            op = _EXPRESSION_BINARY_OPS[type(node.op)]
-            return op(visit(node.left), visit(node.right))
-        if isinstance(node, ast.UnaryOp) and type(node.op) in _EXPRESSION_UNARY_OPS:
-            return _EXPRESSION_UNARY_OPS[type(node.op)](visit(node.operand))
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in _EXPRESSION_FUNCTIONS
-            and not node.keywords
-        ):
-            return _EXPRESSION_FUNCTIONS[node.func.id](*(visit(a) for a in node.args))
-        raise ValueError(f"Unsupported GDML expression syntax: {ast.dump(node)}")
-
-    try:
-        tree = ast.parse(text.replace("^", "**"), mode="eval")
-        result = float(visit(tree))
-        return result if math.isfinite(result) else None
-    except (SyntaxError, ValueError, TypeError, ArithmeticError, RecursionError):
-        return None
+    materials: list[ET.Element]  # the <materials> sections
 
 
 def shorten(text: str, limit: int = 80) -> str:
@@ -277,7 +182,18 @@ def child(el: ET.Element, name: str) -> ET.Element | None:
 
 
 def children(el: ET.Element, name: str) -> list[ET.Element]:
+    """All children with this tag. A file can have several sections of each kind,
+    which Geant4 reads in document order."""
     return [item for item in list(el) if tag_name(item) == name]
+
+
+def numeric_keys(el: ET.Element) -> set[str]:
+    """The attributes of an element that hold a number or an expression."""
+    keys = NUMERIC_EXPRESSION_KEYS.intersection(el.attrib)
+    extra = _EXTRA_KEYS.get(tag_name(el))
+    if extra:
+        keys.update(extra.intersection(el.attrib))
+    return keys
 
 
 @dataclass(frozen=True)
@@ -351,11 +267,9 @@ class Setups:
         return text
 
 
-def f(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
-    try:
-        return float(attrs.get(key, default))
-    except (TypeError, ValueError):
-        return default
+def f(attrs: Mapping[str, str], key: str, default: float = 0.0) -> float:
+    value = plain_number(attrs[key]) if key in attrs else None
+    return default if value is None else value
 
 
 def length(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
@@ -370,9 +284,8 @@ def angle(attrs: dict[str, str], key: str, default_deg: float = 0.0) -> float:
     A missing or unparseable attribute uses ``default_deg`` degrees; a present
     value without an aunit/unit falls back to radians, per the GDML schema.
     """
-    try:
-        value = float(attrs[key])
-    except (KeyError, TypeError, ValueError):
+    value = plain_number(attrs[key]) if key in attrs else None
+    if value is None:
         return math.radians(default_deg)
     return value * ANGLE_UNITS.get(attrs.get("aunit") or attrs.get("unit"), 1.0)
 
@@ -991,11 +904,9 @@ def _mesh_xtru(el: ET.Element) -> list[Triangle]:
             (float(v.attrib["x"]), float(v.attrib["y"]))
             for v in children(el, "twoDimVertex")
         ]
-        sections = sorted(
-            children(el, "section"), key=lambda s: float(s.attrib["zOrder"])
-        )
         rings: list[list[Vec3]] = []
-        for section in sections:
+        # Geant4 takes them in document order and does not read zOrder.
+        for section in children(el, "section"):
             scale = float(section.get("scalingFactor", "1"))
             dx = float(section.get("xOffset", "0"))
             dy = float(section.get("yOffset", "0"))
@@ -1324,13 +1235,12 @@ def color_for_material(name: str) -> tuple[int, int, int, int]:
     return (80 + (h & 127), 80 + ((h >> 8) & 127), 80 + ((h >> 16) & 127), 195)
 
 
-def material_names(root: ET.Element) -> set[str]:
-    """The materials a document defines, without Geant4's address suffixes."""
-    section = child(root, "materials")
-    if section is None:
-        return set()
+def material_names(*sections: ET.Element) -> set[str]:
+    """The materials defined in <materials> sections, without Geant4's address
+    suffixes."""
     return {
         semantic_name(el.get("name", ""))
+        for section in sections
         for el in section.iter()
         if tag_name(el) == "material"
     }
@@ -1752,12 +1662,21 @@ class GDMLSceneBuilder:
         self.positions: dict[str, ET.Element] = {}
         self.rotations: dict[str, ET.Element] = {}
         self.scales: dict[str, ET.Element] = {}
+        self._transforms = {
+            "position": self.positions,
+            "rotation": self.rotations,
+            "scale": self.scales,
+        }
+        # The key of the last definition, by kind and name, if a later <define>
+        # repeats a name.
+        self._redefined: dict[tuple[str, str], str] = {}
         self.constants: dict[str, float] = {}
         self.matrices: MatrixValues = {}
         # External files by the prefix of their names.
         self.scopes: dict[str, FileScope] = {}
-        # The order in which Geant4 reads the files (with None) and their volumes.
-        self.reading_order: list[tuple[str, ET.Element | None]] = []
+        # The <materials> sections and volumes of all files, with the prefix of their
+        # file, in the order in which Geant4 reads them.
+        self.reading_order: list[tuple[str, ET.Element]] = []
         # Identifiers of the invalid scales whose effect in Geant4 is not certain.
         self.uncertain_scales: set[str] = set()
         self.variables: set[str] = set()  # names a <loop> may count with
@@ -1806,17 +1725,13 @@ class GDMLSceneBuilder:
         self, store: dict[str, ET.Element], kind: str, el: ET.Element
     ) -> None:
         """Geant4 looks solids and assemblies up in stores that return the first
-        match, but keeps the last position, rotation or scale of a name."""
+        match."""
         name = el.attrib.get("name")
         if name is None:
             return
-        keep_first = kind in {"solid", "assembly"}
         if name in store:
-            self._diagnose_duplicate(
-                kind, name, f"using the {'first' if keep_first else 'last'}"
-            )
-            if keep_first:
-                return
+            self._diagnose_duplicate(kind, name, "using the first")
+            return
         store[name] = el
 
     def _resolve_expression_attributes(self, element: ET.Element) -> None:
@@ -1825,17 +1740,10 @@ class GDMLSceneBuilder:
         numeric literals are left untouched; everything else continues to the
         element's usual numeric parsing, which already defaults gracefully on
         unparseable input."""
-        keys = NUMERIC_EXPRESSION_KEYS.intersection(element.attrib)
-        extra = _EXTRA_KEYS.get(tag_name(element))
-        if extra:
-            keys.update(extra.intersection(element.attrib))
-        for key in keys:
+        for key in numeric_keys(element):
             value = element.attrib[key]
-            try:
-                float(value)
+            if plain_number(value) is not None:
                 continue
-            except ValueError:
-                pass
             resolved = evaluate_expression(value, self.constants, self.matrices)
             if resolved is None:
                 if key == "copynumber":
@@ -1847,22 +1755,25 @@ class GDMLSceneBuilder:
                     "numeric",
                     construct,
                     f"Could not evaluate GDML expression {key}={quoted(value)} on "
-                    f"<{construct}>; using its default value.",
+                    f"<{construct}>. A solid that needs it is not drawn; "
+                    "elsewhere its default value is used. Correct the expression or define the "
+                    "names in it.",
                     identifier=key,
                 )
                 continue
             element.attrib[key] = str(resolved)
 
-    def _diagnose_units(self, solids: ET.Element) -> None:
+    def _diagnose_units(self, solids: list[ET.Element]) -> None:
         """Report geometry-unit fallbacks, excluding material density units.
 
         Preserve inspection exports while making strict validation reject
         dimensions and transforms whose units cannot be trusted.
         """
-        solid_elements = set(solids.iter())
+        solid_elements = {el for section in solids for el in section.iter()}
         named_scales = {
             el
-            for define in children(self.root, "define")
+            for define in self.root.iter()
+            if tag_name(define) == "define"
             for el in children(define, "scale")
         }
         for element in self.root.iter():
@@ -1882,6 +1793,8 @@ class GDMLSceneBuilder:
                 checks = [("unit", LEN_UNITS, "mm")]
             elif construct in {"rotation", "firstrotation"}:
                 checks = [("unit", ANGLE_UNITS, "rad")]
+            elif construct == "quantity":  # read_define checks its unit
+                checks = []
             elif construct == "scale":
                 checks = (
                     []
@@ -1988,8 +1901,11 @@ class GDMLSceneBuilder:
                 identifier=name,
             )
 
-    def check_material(self, volume: ET.Element, known: set[str]) -> None:
-        """Report a volume's material if none of the files read so far defines it."""
+    def check_material(
+        self, volume: ET.Element, known: set[str], own: set[str]
+    ) -> None:
+        """Report a volume's material if nothing read so far defines it. ``own`` are
+        all materials of its file, also those defined later."""
         ref = child(volume, "materialref")
         name = ref.get("ref", "") if ref is not None else None
         # Geant4 builds the materials of its own database when they are used.
@@ -2000,7 +1916,10 @@ class GDMLSceneBuilder:
             "warning",
             "reference",
             "materialref",
-            f"Material {name!r} is not defined; Geant4 cannot load this file.",
+            f"Material {name!r} is not defined; Geant4 cannot load this file."
+            if semantic_name(name) not in own
+            else f"Material {name!r} is used before it is defined; Geant4 cannot load "
+            "this file. Move its <materials> before the <structure> that uses it.",
             identifier=name,
         )
 
@@ -2098,15 +2017,150 @@ class GDMLSceneBuilder:
                     identifier=identifier,
                 )
 
+    def read_define(self, define: ET.Element) -> None:
+        """Read one <define>. A file can have several of them, also in <materials>
+        and <solids>; see loops.resolve()."""
+        # Evaluated in document order: a constant/variable's value may
+        # reference any name already defined earlier in the same block.
+        for el in define:
+            tag = tag_name(el)
+            if tag not in {
+                "constant",
+                "variable",
+                "quantity",
+                "matrix",
+                "expression",
+            }:
+                continue
+            name = el.attrib.get("name")
+            if name is None:
+                continue
+            if tag == "matrix":
+                columns = evaluate_expression(
+                    el.get("coldim", ""), self.constants, self.matrices
+                )
+                entries = [
+                    evaluate_expression(token, self.constants, self.matrices)
+                    for token in el.get("values", "").split()
+                ]
+                if (
+                    not columns
+                    or not columns.is_integer()
+                    or columns < 1
+                    or not entries
+                    or len(entries) % int(columns)
+                    or None in entries
+                ):
+                    self.scene.diagnose(
+                        "unevaluable-expression",
+                        "warning",
+                        "numeric",
+                        tag,
+                        f"Invalid GDML matrix {name!r}: check coldim and values.",
+                        identifier=name,
+                    )
+                    continue
+                if name in self.matrices:
+                    self._diagnose_duplicate(tag, name, "using the last")
+                self.matrices[name] = (
+                    int(columns),
+                    [v for v in entries if v is not None],
+                )
+                continue
+            value_text = el.get("value", el.text or "")
+            if tag != "expression":  # only spaces are an error there
+                value_text = value_text.strip()
+            value = evaluate_expression(value_text, self.constants, self.matrices)
+            if tag == "quantity" and value is not None:
+                unit = el.get("unit")
+                factor = QUANTITY_UNITS.get(unit)
+                if factor is None:
+                    self.scene.diagnose(
+                        "unknown-unit",
+                        "error",
+                        "numeric",
+                        tag,
+                        f"Unsupported unit {quoted(unit)} for quantity {name!r}.",
+                        identifier=name,
+                    )
+                    continue
+                value *= factor
+            if value is None:
+                self.scene.diagnose(
+                    "unevaluable-expression",
+                    "warning",
+                    "numeric",
+                    tag,
+                    f"Could not evaluate GDML {tag} {name!r} value "
+                    f"{quoted(value_text)}; it is unavailable to other expressions.",
+                    identifier=name,
+                )
+                continue
+            if name in self.constants:
+                self._diagnose_duplicate(
+                    tag, name, "using the last; Geant4 rejects the file"
+                )
+            elif name in PREDEFINED:
+                self.scene.diagnose(
+                    "duplicate-definition",
+                    "warning",
+                    "reference",
+                    tag,
+                    f"GDML {tag} {name!r} has the name of a unit or constant "
+                    "that Geant4 predefines; using the file's value. Geant4 "
+                    "rejects the file.",
+                    identifier=name,
+                )
+            self.constants[name] = value
+            if tag == "variable":
+                self.variables.add(name)
+        for kind, store in self._transforms.items():
+            here: set[str] = set()
+            for el in children(define, kind):
+                if kind == "scale":
+                    el.attrib.pop("unit", None)  # Geant4 ignores it here
+                name = el.attrib.get("name")
+                if name is None:
+                    continue
+                if name in here:
+                    self._diagnose_duplicate(kind, name, "using the last")
+                elif name in store:
+                    # Geant4 looks a name up where it is used, so what was read
+                    # before keeps the earlier definition.
+                    self._diagnose_duplicate(
+                        kind, name, "each reference uses the last one before it"
+                    )
+                    number = 2
+                    while (key := f"{name} ({number})") in store:
+                        number += 1
+                    self._redefined[kind, name] = key
+                here.add(name)
+                store[self._redefined.get((kind, name), name)] = el
+
+    def bind_transforms(self, el: ET.Element) -> None:
+        """Make a reference to a name that several <define> sections define find the
+        last definition read so far."""
+        if not self._redefined:
+            return
+        tag = tag_name(el)
+        if tag.endswith("ref") and "ref" in el.attrib:
+            kind = tag.removesuffix("ref").removeprefix("first")
+            name = el.attrib["ref"]
+            el.set("ref", self._redefined.get((kind, name), name))
+        for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
+            if key in el.attrib:
+                name = el.attrib[key]
+                el.set(key, self._redefined.get(("position", name), name))
+
     def _parse_local(self) -> None:
         problems = [
             f"Cannot read {name!r}, included in {self.gdml.name} as an XML entity: "
             f"{reason}"
             for name, reason in self.entity_problems.items()
         ]
-        solids_el = child(self.root, "solids")
-        structure = child(self.root, "structure")
-        if solids_el is None or structure is None:
+        solids = children(self.root, "solids")
+        structures = children(self.root, "structure")
+        if not solids or not structures:
             raise ValueError(
                 " ".join(
                     ["GDML must contain <solids> and <structure> sections.", *problems]
@@ -2121,118 +2175,21 @@ class GDMLSceneBuilder:
                 message,
                 identifier=f"{self.gdml.name}/{file}",
             )
-        self._diagnose_units(solids_el)
-        self._diagnose_ignored_units(solids_el)
-        define = child(self.root, "define")
-        if define is not None:
-            # Evaluated in document order: a constant/variable's value may
-            # reference any name already defined earlier in the same block.
-            for el in list(define):
-                tag = tag_name(el)
-                if tag not in {
-                    "constant",
-                    "variable",
-                    "quantity",
-                    "matrix",
-                    "expression",
-                }:
-                    continue
-                name = el.attrib.get("name")
-                if name is None:
-                    continue
-                if tag == "matrix":
-                    columns = evaluate_expression(
-                        el.get("coldim", ""), self.constants, self.matrices
-                    )
-                    entries = [
-                        evaluate_expression(token, self.constants, self.matrices)
-                        for token in el.get("values", "").split()
-                    ]
-                    if (
-                        not columns
-                        or not columns.is_integer()
-                        or columns < 1
-                        or not entries
-                        or len(entries) % int(columns)
-                        or None in entries
-                    ):
-                        self.scene.diagnose(
-                            "unevaluable-expression",
-                            "warning",
-                            "numeric",
-                            tag,
-                            f"Invalid GDML matrix {name!r}: check coldim and values.",
-                            identifier=name,
-                        )
-                        continue
-                    if name in self.matrices:
-                        self._diagnose_duplicate(tag, name, "using the last")
-                    self.matrices[name] = (
-                        int(columns),
-                        [v for v in entries if v is not None],
-                    )
-                    continue
-                value_text = el.get("value", (el.text or "").strip())
-                value = evaluate_expression(value_text, self.constants, self.matrices)
-                if tag == "quantity" and value is not None:
-                    unit = el.get("unit")
-                    factor = QUANTITY_UNITS.get(unit)
-                    if factor is None:
-                        self.scene.diagnose(
-                            "unknown-unit",
-                            "error",
-                            "numeric",
-                            tag,
-                            f"Unsupported unit {quoted(unit)} for quantity {name!r}.",
-                            identifier=name,
-                        )
-                        continue
-                    value *= factor
-                if value is None:
-                    self.scene.diagnose(
-                        "unevaluable-expression",
-                        "warning",
-                        "numeric",
-                        tag,
-                        f"Could not evaluate GDML {tag} {name!r} value "
-                        f"{quoted(value_text)}; it is unavailable to other expressions.",
-                        identifier=name,
-                    )
-                    continue
-                if name in self.constants:
-                    self._diagnose_duplicate(
-                        tag, name, "using the last; Geant4 rejects the file"
-                    )
-                elif name in PREDEFINED:
-                    self.scene.diagnose(
-                        "duplicate-definition",
-                        "warning",
-                        "reference",
-                        tag,
-                        f"GDML {tag} {name!r} has the name of a unit or constant "
-                        "that Geant4 predefines; using the file's value. Geant4 "
-                        "rejects the file.",
-                        identifier=name,
-                    )
-                self.constants[name] = value
-                if tag == "variable":
-                    self.variables.add(name)
-            for el in children(define, "position"):
-                self._register(self.positions, "position", el)
-            for el in children(define, "rotation"):
-                self._register(self.rotations, "rotation", el)
-            for el in children(define, "scale"):
-                el.attrib.pop("unit", None)  # Geant4 ignores it here
-                self._register(self.scales, "scale", el)
+        self._diagnose_units(solids)
+        for section in solids:
+            self._diagnose_ignored_units(section)
         loops.resolve(self)
-        for el in list(solids_el):
-            self._register(self.solids, "solid", el)
+        for section in solids:
+            for el in section:
+                self._register(self.solids, "solid", el)
         self._check_boolean_references()
-        self._check_dimensions(solids_el)
-        for el in children(structure, "assembly"):
-            self._register(self.assemblies, "assembly", el)
+        for section in solids:
+            self._check_dimensions(section)
+        for section in structures:
+            for el in children(section, "assembly"):
+                self._register(self.assemblies, "assembly", el)
         counts: dict[str, int] = {}
-        for el in children(structure, "volume"):
+        for el in (v for s in structures for v in children(s, "volume")):
             name = el.attrib.get("name", f"volume_{len(counts)}")
             seq = counts.get(name, 0)
             counts[name] = seq + 1
@@ -2280,17 +2237,15 @@ class GDMLSceneBuilder:
                 f"GDML solid nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
             )
         kind = tag_name(el)
-        if kind in PRIMITIVE_SOLIDS:
-            rejected = ref in self.rejected_solids
-            tris = (
-                []
-                if rejected
-                else mesh_solid_primitive(el, self.segments, self.positions)
-            )
+        if ref in self.rejected_solids:  # reported by _check_dimensions
+            tris = []
+            self.solid_fidelity[ref] = "none"
+        elif kind in PRIMITIVE_SOLIDS:
+            tris = mesh_solid_primitive(el, self.segments, self.positions)
             if not has_volume(tris, el):
                 tris = []
             self.solid_fidelity[ref] = "exact" if tris else "none"
-            if not tris and not rejected:  # _check_dimensions reports the others
+            if not tris:
                 self.scene.diagnose(
                     "invalid-solid",
                     "error",
@@ -2301,7 +2256,7 @@ class GDMLSceneBuilder:
                     "vertices.",
                     identifier=ref,
                 )
-            elif tris and (problem := angle_problem(el)):
+            elif problem := angle_problem(el):
                 self.scene.diagnose(
                     "invalid-solid",
                     "warning",
@@ -2457,12 +2412,72 @@ class GDMLSceneBuilder:
                     identifier=operand_ref,
                 )
 
+    @staticmethod
+    def _unevaluated(el: ET.Element) -> str | None:
+        """The first number in an element that Geant4 reads and that could not be
+        evaluated, for a message."""
+        for part in el.iter():
+            keys = numeric_keys(part)
+            tag = tag_name(part)
+            for key, value in part.attrib.items():
+                if (
+                    key in keys
+                    and plain_number(value) is None
+                    and solid_checks.is_read(tag, key)
+                ):
+                    where = "" if part is el else f" on <{tag}>"
+                    return f"{key}={quoted(value)}{where} could not be evaluated"
+        return None
+
+    @staticmethod
+    def _broken_definition(
+        solid: ET.Element, broken: dict[str, dict[str, str]]
+    ) -> str | None:
+        """Like _unevaluated, for the positions, rotations and scales that a solid
+        names."""
+        if not any(broken.values()):
+            return None
+        for part in solid.iter():
+            tag = tag_name(part)
+            names = [
+                ("position", value)
+                for key, value in part.attrib.items()
+                if key.startswith("vertex")
+            ]
+            names += [
+                (kind, part.get("ref", ""))
+                for kind in broken
+                if tag in {f"{kind}ref", f"first{kind}ref"}
+            ]
+            for kind, name in names:
+                if name in broken[kind]:
+                    return f"in the {kind} {name!r}, {broken[kind][name]}"
+        return None
+
     def _check_dimensions(self, solids: ET.Element) -> None:
         """Report the solids Geant4 rejects. It creates every solid of a file,
         so this includes those of undrawn volumes, those nothing uses and further
         definitions of a name."""
+        broken = {
+            kind: {
+                name: problem
+                for name, el in store.items()
+                if (problem := self._unevaluated(el))
+            }
+            for kind, store in (
+                ("position", self.positions),
+                ("rotation", self.rotations),
+                ("scale", self.scales),
+            )
+        }
         for el in solids:
-            reason = solid_checks.rejection(el, self.positions)
+            if tag_name(el) in {"loop", "define"}:
+                continue  # no solid; what is wrong in it has its own diagnostic
+            reason = (
+                self._unevaluated(el)
+                or self._broken_definition(el, broken)
+                or solid_checks.rejection(el, self.positions)
+            )
             if reason is None:
                 continue
             name = el.get("name", "")

@@ -296,12 +296,12 @@ def _copynumber(text: str) -> int | str:
 
 
 def read_auxiliary(
-    parent: ET.Element | None, in_userinfo: bool = False
+    parent: ET.Element, in_userinfo: bool = False
 ) -> tuple[Auxiliary, ...]:
     """The auxiliary entries in an element, sorted. Geant4 passes their text on as it
     is, so only an application knows whether "1" and "1.0" mean the same."""
     entries: list[Auxiliary] = []
-    for el in () if parent is None else base.children(parent, "auxiliary"):
+    for el in base.children(parent, "auxiliary"):
         kind, value = el.get("auxtype", ""), el.get("auxvalue", "")
         if in_userinfo and kind == "volume":
             # Geant4 writes the volumes of a region with an address.
@@ -316,7 +316,7 @@ class _Describer:
     def __init__(self, walker: _StructureWalker) -> None:
         self.walker = walker
         main = base.FileScope(
-            walker.constants, walker.matrices, base.child(walker.root, "materials")
+            walker.constants, walker.matrices, base.children(walker.root, "materials")
         )
         self.scopes = {
             prefix: materials.Scope(prefix, names)
@@ -777,7 +777,13 @@ def build_model(path: Path) -> SemanticModel:
         solids=walker.solid_descriptions,
         materials=walker.material_descriptions,
         external_materials=walker.external_materials,
-        userinfo=read_auxiliary(base.child(walker.root, "userinfo"), True),
+        userinfo=tuple(
+            sorted(
+                entry
+                for section in base.children(walker.root, "userinfo")
+                for entry in read_auxiliary(section, True)
+            )
+        ),
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
         uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,

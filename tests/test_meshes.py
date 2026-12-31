@@ -11,6 +11,7 @@ from .helpers import (
     assert_closed_edges,
     assert_valid_triangles,
     bounds,
+    scene_builder,
     triangle_area,
     vertices,
 )
@@ -260,3 +261,20 @@ def test_extrusions_need_three_corners_and_rising_sections(corners, z, scale, dr
         </xtru>"""
     )
     assert bool(triangles) is drawn
+
+
+@pytest.mark.parametrize("orders", [("0", "1"), ("1", "0"), ("n/a", ""), None])
+def test_the_z_order_of_an_extrusion_does_not_matter(single_volume, orders):
+    # Geant4 11.4.0 does not read it and takes the sections as they are written.
+    names = [f'zOrder="{order}"' for order in orders or ()] or ["", ""]
+    sections = "".join(
+        f'<section {name} zPosition="{z}"/>'
+        for name, z in zip(names, (-1, 3), strict=True)
+    )
+    polygon = "".join(
+        f'<twoDimVertex x="{x}" y="{y}"/>' for x, y in [(0, 0), (0, 2), (3, 0)]
+    )
+    path = single_volume(f'<xtru name="shape">{polygon}{sections}</xtru>')
+    meta = scene_builder(path).build()["meta"]
+    assert meta["bbox"] == pytest.approx([0, 0, -1, 3, 2, 3])
+    assert meta["diagnostics"] == []

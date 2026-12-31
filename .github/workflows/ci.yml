@@ -124,6 +124,27 @@ jobs:
       - name: Check Python lint
         run: uv run --no-sync python -m ruff check --output-format=github .
 
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the project uv version
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.6'
+          enable-cache: true
+      - name: Verify project metadata and lock agree
+        run: uv lock --check
+      - name: Install the locked documentation environment
+        run: uv sync --locked --no-default-groups --group docs --group test
+      - name: Build the documentation site, with warnings as errors
+        run: uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+      - name: Test the changes made for the site
+        run: uv run --no-sync python -m pytest --fail-on-skip tests/test_documentation_site.py
+
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 10

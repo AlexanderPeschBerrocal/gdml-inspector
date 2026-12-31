@@ -20,9 +20,9 @@ def _required(el: ET.Element, tag: str) -> ET.Element:
 
 
 def _number(text: str) -> float:
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError("non-finite dimension")
+    value = g.plain_number(text)
+    if value is None:
+        raise ValueError(f"{g.quoted(text)} is not a number")
     return value
 
 
@@ -282,8 +282,13 @@ class _SharedNames:
         self.open: list[str] = []  # volumes whose daughters are being read
         self.reported: set[tuple[str, str]] = set()
 
-    def read_solids(self, document: g.GDMLSceneBuilder, prefix: str) -> None:
-        for name, solid in document.solids.items():
+    def read_solids(
+        self, document: g.GDMLSceneBuilder, prefix: str, section: ET.Element
+    ) -> None:
+        for solid in section:
+            name = solid.get("name", "")
+            if document.solids.get(name) is not solid:
+                continue
             for part, key in _solid_references(solid):
                 self.redirect_solid(document, prefix, part, key)
             self.solids.setdefault(
@@ -370,14 +375,18 @@ class _SharedNames:
 
 def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
-    materials = g.material_names(builder.root)
+    materials: set[str] = set()  # those read so far
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        structure = _required(builder.root, "structure")
-        builder.reading_order.append(("", None))
-        for volume in g.children(structure, "volume"):
-            builder.reading_order.append(("", volume))
-            builder.check_material(volume, materials)
-        builder.check_scales(structure)
+        own = g.material_names(*g.children(builder.root, "materials"))
+        for section in builder.root:
+            if g.tag_name(section) == "materials":
+                builder.reading_order.append(("", section))
+                materials |= g.material_names(section)
+            elif g.tag_name(section) == "structure":
+                for volume in g.children(section, "volume"):
+                    builder.reading_order.append(("", volume))
+                    builder.check_material(volume, materials, own)
+                builder.check_scales(section)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -389,15 +398,31 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     def visit(
         document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
     ) -> None:
-        builder.reading_order.append((prefix, None))
-        names.read_solids(document, prefix)
-        structure = _required(document.root, "structure")
+        own = g.material_names(*g.children(document.root, "materials"))
+        for section in document.root:
+            tag = g.tag_name(section)
+            if tag == "materials":
+                builder.reading_order.append((prefix, section))
+                # Geant4 shares materials between files, in reading order.
+                materials.update(g.material_names(section))
+            elif tag == "solids":
+                names.read_solids(document, prefix, section)
+            elif tag == "structure":
+                read_structure(document, prefix, stack, section, own)
+
+    def read_structure(
+        document: g.GDMLSceneBuilder,
+        prefix: str,
+        stack: tuple[Path, ...],
+        structure: ET.Element,
+        own: set[str],
+    ) -> None:
         for parent in structure:
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
                 builder.reading_order.append((prefix, parent))
                 names.read_volume(document, prefix, parent)
-                builder.check_material(parent, materials)
+                builder.check_material(parent, materials, own)
             for pv in parent:
                 ref = g.child(pv, "volumeref")
                 if ref is not None and "ref" in ref.attrib:
@@ -441,8 +466,6 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         nested.scene = builder.scene
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
                         loaded[path] = (file_prefix, nested)
-                        # Geant4 shares materials between files, in reading order.
-                        materials.update(g.material_names(nested.root))
                         builder.dependencies[path] = g.source_digest(path).split(":")[1]
                         builder.dependencies.update(nested.dependencies)
                         visit(nested, file_prefix, (*stack, path))
@@ -571,7 +594,7 @@ def _merge_document(
         for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
             if key in node.attrib:
                 node.set(key, prefix + node.attrib[key])
-    solids = list(_required(nested.root, "solids"))
+    solids = [el for section in g.children(nested.root, "solids") for el in section]
     for solid in solids:
         if g.tag_name(solid) == "loop":
             solids.extend(solid)  # its solids, once per nesting level
@@ -579,7 +602,7 @@ def _merge_document(
             solid.set("name", prefix + solid.attrib["name"])
     nested._parse_local()
     builder.scopes[prefix] = g.FileScope(
-        nested.constants, nested.matrices, g.child(nested.root, "materials")
+        nested.constants, nested.matrices, g.children(nested.root, "materials")
     )
     builder.solids.update(nested.solids)
     builder.rejected_solids.update(nested.rejected_solids)

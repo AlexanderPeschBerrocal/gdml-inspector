@@ -1,4 +1,4 @@
-"""The GitHub Actions workflows test every push to main."""
+"""The GitHub Actions workflows: tests of every push to main, one uv version."""
 
 import re
 from pathlib import Path
@@ -8,9 +8,12 @@ import pytest
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 
-@pytest.mark.skipif(
+needs_workflows = pytest.mark.skipif(
     not WORKFLOWS.exists(), reason="the workflows are not part of an sdist"
 )
+
+
+@needs_workflows
 def test_every_push_to_main_has_a_run_of_its_own():
     """GitHub drops the older of two runs waiting in one group (#220)."""
     workflows = {path.name: path.read_text("utf-8") for path in WORKFLOWS.glob("*.yml")}
@@ -29,3 +32,19 @@ def test_every_push_to_main_has_a_run_of_its_own():
             "${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
             "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
         ], name
+
+
+@needs_workflows
+def test_the_same_uv_version_is_used_everywhere():
+    root = WORKFLOWS.parents[1]
+    versions = set()
+    for path in WORKFLOWS.glob("*.yml"):
+        text = path.read_text("utf-8")
+        found = re.findall(r"""^ +version: ["']?([\d.]+)["']?$""", text, re.MULTILINE)
+        assert len(found) == text.count("uses: astral-sh/setup-uv@"), path.name
+        versions.update(found)
+    for path in (root / ".readthedocs.yaml", root / "docs" / "contributing.md"):
+        found = re.findall(r"uv==([\d.]+\d)", path.read_text("utf-8"))
+        assert found, path.name
+        versions.update(found)
+    assert len(versions) == 1, versions
