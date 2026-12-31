@@ -36,7 +36,7 @@ def test_embedded_gdml_names_cannot_close_script(tmp_path, mode, example_gdml):
         cli.main([*mode, str(source), "--backend", "python", "--out", str(output)]) == 0
     )
     document = output.read_text()
-    assert document.count("</script>") == 1
+    assert document.count("</script>") == (2 if "--lazy" in mode else 1)
     assert "\\u003c/script>" in document
 
 
@@ -51,7 +51,7 @@ def test_no_template_token_is_left_unreplaced(tmp_path, mode, example_gdml):
     assert re.findall(r"__[A-Z][A-Z_]*__", document) == []
     assert "function clipDiscard" not in document  # lives inside a GLSL string
     assert "bool clipDiscard(vec3 p)" in document
-    assert document.count("</script>") == 1
+    assert document.count("</script>") == (2 if "--lazy" in mode else 1)
 
 
 def test_embedded_json_has_no_markup_and_keeps_its_value():

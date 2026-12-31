@@ -150,7 +150,9 @@ def downgrade_to_v1(export):
         placements.unlink()
     html = export / "v.html"
     text = html.read_text(encoding="utf-8")
-    match = re.search(r"const MANIFEST = (.*?);\nconst canvas = ", text, re.DOTALL)
+    match = re.search(
+        r'<script type="application/json" id="manifest">(.*?)</script>', text, re.DOTALL
+    )
     manifest = json.loads(match.group(1))
     manifest.pop("placements")
     manifest.pop("chunkFormat")
@@ -191,7 +193,9 @@ def downgrade_to_v3(export):
         )
     html = export / "v.html"
     text = html.read_text(encoding="utf-8")
-    match = re.search(r"const MANIFEST = (.*?);\nconst canvas = ", text, re.DOTALL)
+    match = re.search(
+        r'<script type="application/json" id="manifest">(.*?)</script>', text, re.DOTALL
+    )
     manifest = json.loads(match.group(1))
     manifest["chunkFormat"] = 3
     manifest.pop("featureEdges", None)

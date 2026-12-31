@@ -42,6 +42,39 @@ def test_a_plain_rewrite_still_works_and_leaves_chunks_untouched(built):
     assert {p: p.read_bytes() for p in chunk_paths(output)} == before
 
 
+def test_reuse_preserves_proto_material(tmp_path):
+    source = tmp_path / "detector.gdml"
+    source.write_text(
+        EXAMPLE.read_text(encoding="utf-8").replace("G4_Si", "__proto__"),
+        encoding="utf-8",
+    )
+    output = tmp_path / "viewer.html"
+    assert cli.main(["--lazy", str(source), *BUILD, "--out", str(output)]) == 0
+    assert reuse(source, output) == 0
+    manifest = lazy.read_existing_manifest(output)
+    assert "__proto__" in manifest["materials"]
+
+
+def test_reads_legacy_inline_manifest(tmp_path):
+    output = tmp_path / "old.html"
+    manifest = {"format": "gdml-lazy-viewer-v1", "chunks": []}
+    output.write_text(
+        f"const MANIFEST = {json.dumps(manifest)};\nconst canvas = null;",
+        encoding="utf-8",
+    )
+    assert lazy.read_existing_manifest(output) == manifest
+
+
+def test_reads_legacy_computed_material_key(tmp_path):
+    output = tmp_path / "old.html"
+    output.write_text(
+        'const MANIFEST = {"format":"gdml-lazy-viewer-v1",'
+        '"materials":{["__proto__"]:1}};\nconst canvas = null;',
+        encoding="utf-8",
+    )
+    assert lazy.read_existing_manifest(output)["materials"] == {"__proto__": 1}
+
+
 def test_matching_explicit_options_are_accepted(built):
     source, output = built
     assert (
