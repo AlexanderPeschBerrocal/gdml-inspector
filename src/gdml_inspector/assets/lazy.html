@@ -78,6 +78,14 @@ input[type=range] { width: 100%; }
 #scaleBar { position: absolute; right: 14px; bottom: 14px; max-width: calc(100% - 26px); text-align: right; overflow-wrap: anywhere; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font-size: 12px; pointer-events: none; color: var(--text); background: var(--hud); padding: 6px 9px; border: 1px solid var(--hud-border); border-radius: 6px; }
 #scaleBarLine { height: 0; border-top: 3px solid var(--text); border-left: 1px solid var(--text); border-right: 1px solid var(--text); box-sizing: content-box; min-width: 2px; }
 #overlay { position: absolute; right: 12px; top: 12px; background: var(--hud); border: 1px solid var(--hud-border); border-radius: 8px; padding: 8px 10px; font-size: 11px; pointer-events: none; }
+/* Over the empty scene. Only its button and its text to copy take the pointer,
+   unless it has to be scrolled. */
+#emptyScene { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100% - 24px)); max-height: calc(100% - 100px); overflow: auto; padding: 16px 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); z-index: 1; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; pointer-events: none; }
+#emptyScene.scrolls { pointer-events: auto; }
+#emptyScene[hidden], main:has(#webglMessage) #emptyScene { display: none; }
+#emptyScene p { margin: 6px 0 0; }
+#emptyScene code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: var(--soft); border-radius: 4px; padding: 1px 5px; user-select: all; pointer-events: auto; }
+#emptyScene button { margin-top: 12px; padding: 6px 14px; pointer-events: auto; }
 #warnings { max-height: 160px; overflow: auto; }
 #compat { background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 6px; padding: 8px; margin: 8px 0; font-size: 12px; line-height: 1.4; }
 .diagnostic-row { margin: 4px 0; padding-bottom: 4px; border-bottom: 1px solid var(--border2); }
@@ -227,6 +235,7 @@ input[type=range] { width: 100%; }
 </aside>
 <main>
   <canvas id="canvas"></canvas>
+  <div id="emptyScene" role="status" hidden></div>
   <button id="togglePanel" type="button" aria-controls="controlPanel" aria-expanded="true">Hide panel</button>
   <span id="axisLabelX" class="axis-label axis-x">X</span>
   <span id="axisLabelY" class="axis-label axis-y">Y</span>
@@ -546,6 +555,7 @@ function buildInstancedBuffers(chunk, data, view) {
 async function fetchChunk(chunk, token, forceReload) {
   const state=states[chunk.key];
   const controller=new AbortController();
+  let received=false;
   state.controller=controller;
   updateStatus(`Loading ${chunk.subsystem} / ${chunk.layer}…`, 'loading');
   try {
@@ -553,14 +563,13 @@ async function fetchChunk(chunk, token, forceReload) {
     const response=await fetch(chunk.url, {signal:controller.signal, cache:forceReload ? 'reload' : 'default'});
     if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
     const data=await response.arrayBuffer();
+    received=true;
     if (token!==state.token) return; // cancelled while downloading
     if (chunk.sha256) {
       const actual=await sha256Hex(data);
       if (token!==state.token) return;
       if (actual!==null && actual!==chunk.sha256) {
-        const mismatch=new Error(`Chunk ${chunk.url} fails its recorded sha256 (expected ${chunk.sha256.slice(0,12)}…, got ${actual.slice(0,12)}…): it is corrupt or was edited after export.`);
-        mismatch.digest=true;
-        throw mismatch;
+        throw new Error(`Chunk ${chunk.url} fails its recorded sha256 (expected ${chunk.sha256.slice(0,12)}…, got ${actual.slice(0,12)}…): it is corrupt or was edited after export.`);
       }
     }
     while (appearance.active() && !placements) {
@@ -601,8 +610,8 @@ async function fetchChunk(chunk, token, forceReload) {
   } catch (error) {
     if (token!==state.token || (error && error.name==='AbortError')) return; // cancelled, not a failure
     if (state.buffers && !state.loaded) { releaseChunkBuffers(state.buffers); state.buffers = null; }
-    state.error=String(error);
-    const hint=error && error.digest ? '' : '\nUse --serve or another HTTP server; file:// cannot fetch lazy chunks.';
+    state.error=String(error); state.received=received;
+    const hint=received ? '' : '\nUse --serve or another HTTP server; file:// cannot fetch lazy chunks.';
     updateStatus(`Could not load ${chunk.url}.\n${error}${hint}`, 'error');
   } finally {
     if (token===state.token) { state.loading=false; state.promise=null; state.controller=null; state.entry=null; }
@@ -661,6 +670,86 @@ function updateProgress() {
   box.textContent=parts.join(' · ');
   box.style.display=parts.length ? '' : 'none';
   document.getElementById('retryFailed').style.display=failed ? '' : 'none';
+  updateEmptyScene(all);
+}
+// Says over the 3D view why it is empty and what to do, until a layer is shown.
+const emptyScene=document.getElementById('emptyScene');
+let emptySceneText=null, emptySceneHadFocus=false;
+function updateEmptyScene(all) {
+  const box=emptyScene;
+  const shown=all.some(s => s.loading || (s.loaded && s.visible));
+  const failed=shown ? [] : all.filter(s => s.error); // this runs for every chunk
+  // The name on disk; the address of a chunk is percent-encoded.
+  const folder=() => code(decodeURIComponent(MANIFEST.chunks[0].url.split('/')[0]));
+  const code=text => { const element=document.createElement('code'); element.textContent=text; return element; };
+  let title='', lines=[], button='', action=null;
+  if (shown) {
+    // Loading or shown.
+  } else if (!all.length) {
+    title='This export contains no geometry';
+    lines=[['The report in the panel says what was left out and why.']];
+    button='Go to the report'; action=showCompletenessReport;
+  } else if (location.protocol==='file:') {
+    const page=location.pathname.split('/').pop();
+    title='The geometry cannot be loaded from a file:// page';
+    lines=[
+      ['Browsers do not let a page that was opened as a file read the files next to it. Open a terminal in the folder of this page and run'],
+      [code('python3 -m http.server --bind 127.0.0.1')],
+      ['Then open'],
+      [code(`http://127.0.0.1:8000/${page}`)],
+      ['The folder ', folder(), ' must be next to the page. On Windows, use ', code('py'), ' instead of ', code('python3'), '.'],
+    ];
+  } else if (failed.length) {
+    title=failed.length<all.length ? 'A part of the geometry could not be loaded' : 'The geometry could not be loaded';
+    const missing=failed.find(s => !s.received);
+    lines=missing
+      ? [[missing.error], ['The folder ', folder(), ' must be next to this page on the server.']]
+      : [[failed[0].error]]; // the file is there, but not usable
+    button='Retry'; action=retryFailedChunks;
+  } else {
+    title='No layer is shown';
+    // Hidden layers can still be in memory.
+    const missing=MANIFEST.chunks.filter(c => !states[c.key].loaded);
+    const bytes=missing.reduce((sum, c) => sum+(c.bytes||0), 0);
+    lines=[[`${missing.length ? 'Load' : 'Show'} the whole geometry, or choose layers under "Subsystems and layers" in the panel.`]];
+    button=!missing.length ? 'Show all' : bytes ? `Load all (${formatBytes(bytes)})` : 'Load all';
+    action=() => setLayers([...layerChecks.keys()], true);
+  }
+  // Rebuilt only for a new message, so that a focused button stays.
+  const text=[title, ...lines.flat().map(part => part.textContent ?? part), button].join('\n');
+  if (text===emptySceneText) return;
+  emptySceneText=text;
+  // The keyboard focus goes from a removed button to the scene, and back to the
+  // button of the next message if it is still there.
+  if (box.contains(document.activeElement)) { emptySceneHadFocus=true; canvas.focus({preventScroll:true}); }
+  box.hidden=!title;
+  box.replaceChildren();
+  if (!title) { if (all.some(s => s.loaded && s.visible)) emptySceneHadFocus=false; return; }
+  const head=document.createElement('strong'); head.textContent=title; box.append(head);
+  for (const parts of lines) { const line=document.createElement('p'); line.append(...parts); box.append(line); }
+  if (button) {
+    const control=document.createElement('button'); control.type='button'; control.textContent=button;
+    control.addEventListener('click', action);
+    box.append(control);
+    if (emptySceneHadFocus && document.activeElement===canvas) control.focus({preventScroll:true});
+  }
+  emptySceneHadFocus=false;
+  fitEmptyScene();
+}
+// A message that is cut off takes the pointer, so that it can be scrolled.
+function fitEmptyScene() { emptyScene.classList.toggle('scrolls', emptyScene.scrollHeight>emptyScene.clientHeight); }
+new ResizeObserver(fitEmptyScene).observe(emptyScene);
+// Elsewhere the wheel zooms, also over the text to copy.
+emptyScene.addEventListener('wheel', event => {
+  if (emptyScene.classList.contains('scrolls')) return;
+  event.preventDefault();
+  canvas.dispatchEvent(new WheelEvent('wheel', event));
+}, {passive:false});
+function showCompletenessReport() {
+  if (document.body.classList.contains('controls-hidden')) document.getElementById('togglePanel').click();
+  const report=document.getElementById('completeness');
+  report.tabIndex=-1; report.focus({preventScroll:true});
+  report.scrollIntoView({block:'start'});
 }
 function gpuBytes() {
   return Object.values(states).reduce((n,s) => n+(s.buffers ? s.buffers.gpuBytes : 0), 0);
@@ -1588,10 +1677,11 @@ let clipData=null;
 buildClipPanel(document.getElementById('clipPanel'),{bbox:MANIFEST.bbox,onChange:data=>{clipData=data;requestRender();}});
 document.getElementById('maxFetches').addEventListener('change', e => { maxFetches=Math.max(1, Math.min(32, +e.target.value||6)); pumpQueue(); });
 document.getElementById('gpuBudget').addEventListener('change', () => { enforceBudget(); updateStats(); requestRender(); });
-document.getElementById('retryFailed').onclick = () => {
+document.getElementById('retryFailed').onclick = retryFailedChunks;
+function retryFailedChunks() {
   const keys=new Set(MANIFEST.chunks.filter(c => states[c.key].error).map(c => c.baseKey));
   for (const key of keys) retryLayer(key);
-};
+}
 buildTree(); updateStats(); requestRender();
 
 // --- Saved view state (see assets/viewstate.js) ---
