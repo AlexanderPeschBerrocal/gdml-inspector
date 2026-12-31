@@ -76,7 +76,8 @@ Exports:
   that Geant4 cannot load, which are also no longer drawn (#196), and a placement
   `scale` with components other than 1 and -1, which no longer stretches the volume
   (#197). With `--fail-on warning` or `--fail-on reference`, undefined materials
-  (#169) and unclear `<setup>` elements (#198) can fail too.
+  (#169), materials that are defined after their use (#209) and unclear `<setup>`
+  elements (#198) can fail too.
 - **A file with several `<setup>` elements can show another world.** The setup named
   `Default` is used, as in Geant4, and no longer the first one. If its world does not
   exist, the export fails. Export such files again: `--reuse-assets` keeps the old
@@ -137,6 +138,11 @@ Saved views:
 - Files that include parts of themselves as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can be read. The included files must
   be `.xml` or `.gdml` files in the input directory, and not hidden (#119, #206).
+- All `<define>`, `<materials>`, `<solids>`, `<structure>` and `<userinfo>` sections of
+  a file are read, in their order. Only the first of each kind was used before, so
+  solids and volumes were missing. This includes a `<define>` inside `<materials>` or
+  `<solids>`. If a later `<define>` repeats the name of a position, rotation or scale,
+  each reference uses the last definition before it (#209).
 - Solids are checked as in Geant4, for example for zero or negative lengths, `rmin`
   above `rmax`, or a `tube` without `deltaphi`. A solid that fails gives an
   `invalid-solid` error, also if no volume uses it (#196).

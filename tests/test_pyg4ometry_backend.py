@@ -426,3 +426,45 @@ def test_solids_made_of_valid_ones_are_still_drawn(single_volume):
     )
     meta = pyg4ometry_builder(path).build()["meta"]
     assert meta["completeness"]["placements"]["represented"] == 1
+
+
+LOOP = (
+    '<loop for="i" from="1" to="3" step="1"><box name="q[i]" x="i" y="1" z="1"/></loop>'
+)
+
+
+@pytest.mark.parametrize(
+    "solids, more, read, size",
+    [
+        # Its own reader takes the first section of a kind only.
+        ("", '<define><constant name="n" value="2*a"/></define>', True, 2),
+        ('<define><constant name="n" value="2*a"/></define>', "", True, 2),
+        # Its own reader does not know the last value of the loop variable.
+        (LOOP, '<define><constant name="n" value="2*i"/></define>', False, 6),
+        # Its own reader stops at a repeated name.
+        (
+            '<box name="part" x="1" y="1" z="1"/>',
+            '<define><constant name="n" value="2"/><position name="p"/></define>',
+            False,
+            2,
+        ),
+    ],
+)
+def test_repeated_sections(write_gdml, solids, more, read, size):
+    leaf = (
+        '<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>'
+    )
+    path = write_gdml(
+        define='<constant name="a" value="1"/><variable name="i" value="1"/>'
+        '<position name="p" x="3"/>',
+        solids=f'{solids}</solids>{more}<solids><box name="shape" x="n" y="4" z="6"/>',
+        structure=f"""{leaf}</structure><structure>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+<physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+    )
+    builder = pyg4ometry_builder(path)
+    meta = builder.build()["meta"]
+    assert meta["bbox"] == pytest.approx([-size / 2, -2, -3, size / 2, 2, 3])
+    assert ("shape" in builder.pyg4ometry_solids) == read
+    codes = {d["code"] for d in meta["diagnostics"]}
+    assert ("pyg4ometry-fallback" in codes) == (not read)
