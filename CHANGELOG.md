@@ -75,8 +75,17 @@ Exports:
 - **`--strict` can fail for files that passed before.** These are now errors: solids
   that Geant4 cannot load, which are also no longer drawn (#196), and a placement
   `scale` with components other than 1 and -1, which no longer stretches the volume
-  (#197). With `--fail-on warning` or `--fail-on reference`, undefined materials
-  (#169) and unclear `<setup>` elements (#198) can fail too.
+  (#197). So is a solid with a number that cannot be evaluated: it is no longer drawn
+  with a default value (#208). With `--fail-on warning` or `--fail-on reference`,
+  undefined materials (#169) and unclear `<setup>` elements (#198) can fail too.
+- **Expressions follow Geant4, so some results change.** `2^3^2` is now 64 and not 512.
+  `7%4` and `1_0` are rejected, and so are two indices for a matrix with one row or one
+  column: write `M[2]` and not `M[1,2]` (#208).
+- **`--backend pyg4ometry` uses the Python mesher for more files.** pyg4ometry calculates
+  some expressions differently from Geant4: comparisons, `**`, hexadecimal numbers,
+  a sign in front of a power (`-2^2`) and two matrix indices (`M[2,1]`). A file with
+  them gives a `pyg4ometry-fallback` warning, and solids that only pyg4ometry can mesh
+  are not drawn (#208, #272).
 - **A file with several `<setup>` elements can show another world.** The setup named
   `Default` is used, as in Geant4, and no longer the first one. If its world does not
   exist, the export fails. Export such files again: `--reuse-assets` keeps the old
@@ -134,6 +143,12 @@ Saved views:
 - All units of Geant4, such as `mrad`, `km` and `Ang`, also inside expressions
   (`x="2*cm"`). New in expressions are `min`, `max`, `sinh`, `cosh`, `tanh`, `log10`
   and the constants `e` and `gamma` (#118).
+- Expressions are read as in Geant4: spaces and zeros in front (`" 20"`, `010*2`),
+  hexadecimal numbers, constants named like Python keywords (`lambda`), comparisons
+  and logic (`(a>2)*5`, `&&`, `||`), and one index for a matrix with one row. Very long
+  expressions no longer fail (#208).
+- The sections of an `xtru` are used in the order of the file, as in Geant4. A solid with
+  a missing or descending `zOrder` was not drawn (#208).
 - Files that include parts of themselves as XML entities
   (`<!ENTITY materials SYSTEM "materials.xml">`) can be read. The included files must
   be `.xml` or `.gdml` files in the input directory, and not hidden (#119, #206).
