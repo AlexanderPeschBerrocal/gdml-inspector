@@ -210,6 +210,17 @@ _DIAGNOSING_STRUCTURE = """
 </volume>"""
 _EXPECTED_DIAGNOSTICS = [
     {
+        "code": "invalid-solid",
+        "severity": "error",
+        "category": "geometry",
+        "construct": "ellipsoid",
+        "identifier": "shape",
+        "backend": "",
+        "message": "ellipsoid solid 'shape' is not drawn, and Geant4 cannot load this "
+        "file: zcut1='unknown_name' could not be evaluated.",
+        "count": 1,
+    },
+    {
         "code": "missing-volume-reference",
         "severity": "error",
         "category": "reference",
@@ -227,7 +238,8 @@ _EXPECTED_DIAGNOSTICS = [
         "identifier": "zcut1",
         "backend": "",
         "message": "Could not evaluate GDML expression zcut1='unknown_name' on "
-        "<ellipsoid>; using its default value.",
+        "<ellipsoid>. A solid with it is not drawn; elsewhere its default value is "
+        "used. Correct the expression or define the names in it.",
         "count": 1,
     },
     {
@@ -248,14 +260,14 @@ def test_each_triggering_construct_produces_its_documented_diagnostic(write_gdml
     scene = scene_builder(path).build()
     assert scene["meta"]["diagnostics"] == _EXPECTED_DIAGNOSTICS
     assert scene["meta"]["diagnosticSummary"] == {
-        "bySeverity": {"error": 3, "warning": 1},
+        "bySeverity": {"error": 4, "warning": 1},
         "byCategory": {
             "unsupported": 1,
             "reference": 2,
             "budget": 0,
             "numeric": 1,
             "backend": 0,
-            "geometry": 0,
+            "geometry": 1,
         },
     }
 

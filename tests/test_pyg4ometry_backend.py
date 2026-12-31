@@ -426,3 +426,21 @@ def test_solids_made_of_valid_ones_are_still_drawn(single_volume):
     )
     meta = pyg4ometry_builder(path).build()["meta"]
     assert meta["completeness"]["placements"]["represented"] == 1
+
+
+@pytest.mark.parametrize("x", ["(3&gt;2)*5", "2**3**2", "0x1F"])
+def test_a_file_with_expressions_that_pyg4ometry_misreads(single_volume, x):
+    path = single_volume(f'<box name="shape" x="{x}" y="4" z="6"/>')
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["bbox"] == scene_builder(path).build()["meta"]["bbox"]
+    assert [d["code"] for d in meta["diagnostics"]] == ["pyg4ometry-fallback"]
+
+
+# pyg4ometry's reader takes 1_0 as 1.
+@pytest.mark.parametrize("x", ["nope", "1_0"])
+def test_a_solid_with_an_unevaluable_number_is_not_drawn(single_volume, x):
+    path = single_volume(f'<box name="shape" x="{x}" y="4" z="6"/>')
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["objects"] == 0
+    assert meta["completeness"]["placements"]["notMeshed"] == 1
+    assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}

@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import base64
 import hashlib
 import math
-import operator
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -21,6 +19,7 @@ from pathlib import Path
 from typing import NamedTuple, TypedDict, cast
 
 from . import __version__, csg, loops, placements, solid_checks, xmlfile
+from .expressions import MatrixValues, evaluate_expression, plain_number
 from .feature_edges import feature_edge_masks
 from .units import ANGLE_UNITS, LEN_UNITS, PREDEFINED, QUANTITY_UNITS
 
@@ -125,41 +124,6 @@ _EXTRA_KEYS = {
     "parameters": {"number"},
     "physvol": {"copynumber"},
 }
-_EXPRESSION_BINARY_OPS: dict[type[ast.operator], Callable[[float, float], float]] = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-    ast.Mod: operator.mod,
-}
-_EXPRESSION_UNARY_OPS: dict[type[ast.unaryop], Callable[[float], float]] = {
-    ast.UAdd: operator.pos,
-    ast.USub: operator.neg,
-}
-_EXPRESSION_FUNCTIONS: dict[str, Callable[..., float]] = {
-    "sin": math.sin,
-    "cos": math.cos,
-    "tan": math.tan,
-    "asin": math.asin,
-    "acos": math.acos,
-    "atan": math.atan,
-    "atan2": math.atan2,
-    "sqrt": math.sqrt,
-    "sinh": math.sinh,
-    "cosh": math.cosh,
-    "tanh": math.tanh,
-    "abs": abs,
-    "min": lambda a, b: min(a, b),  # exactly two arguments, as in Geant4
-    "max": lambda a, b: max(a, b),
-    "pow": pow,
-    "exp": math.exp,
-    "log": lambda a: math.log(a),
-    "log10": math.log10,
-}
-
-
-MatrixValues = dict[str, tuple[int, list[float]]]
 
 
 class FileScope(NamedTuple):
@@ -168,76 +132,6 @@ class FileScope(NamedTuple):
     constants: dict[str, float]
     matrices: MatrixValues
     materials: ET.Element | None
-
-
-def evaluate_expression(
-    text: str, constants: dict[str, float], matrices: MatrixValues | None = None
-) -> float | None:
-    """Safely evaluate a GDML numeric expression without Python's ``eval``.
-
-    Supports named constants/variables, ``+ - * / % **`` (and GDML's ``^`` as
-    an alias for ``**``), parentheses, unary +/-, and the math functions, units
-    and constants Geant4 predefines. A name in ``constants`` wins over a
-    predefined one. Returns ``None`` for anything outside that subset -- a
-    disallowed node, an unknown name, or invalid syntax -- so callers fall
-    back to their existing default rather than guessing at an unsupported or
-    malformed expression.
-    """
-
-    def visit(node: ast.AST) -> float:
-        if isinstance(node, ast.Expression):
-            return visit(node.body)
-        if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
-            return float(node.value)
-        if (
-            isinstance(node, ast.Subscript)
-            and isinstance(node.value, ast.Name)
-            and matrices
-            and node.value.id in matrices
-        ):
-            columns, values = matrices[node.value.id]
-            indices = (
-                node.slice.elts if isinstance(node.slice, ast.Tuple) else [node.slice]
-            )
-            if len(indices) == 1 and columns == 1:
-                indices = [*indices, ast.Constant(1)]
-            if len(indices) != 2:
-                raise ValueError
-            row, col = (float(visit(index)) for index in indices)
-            if not (
-                row.is_integer()
-                and col.is_integer()
-                and 1 <= row <= len(values) // columns
-                and 1 <= col <= columns
-            ):
-                raise ValueError
-            return values[(int(row) - 1) * columns + int(col) - 1]
-        if isinstance(node, ast.Name):
-            if node.id in constants:
-                return constants[node.id]
-            if node.id in PREDEFINED:
-                return PREDEFINED[node.id]
-            raise ValueError(f"Unknown GDML constant or variable: {node.id}")
-        if isinstance(node, ast.BinOp) and type(node.op) in _EXPRESSION_BINARY_OPS:
-            op = _EXPRESSION_BINARY_OPS[type(node.op)]
-            return op(visit(node.left), visit(node.right))
-        if isinstance(node, ast.UnaryOp) and type(node.op) in _EXPRESSION_UNARY_OPS:
-            return _EXPRESSION_UNARY_OPS[type(node.op)](visit(node.operand))
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id in _EXPRESSION_FUNCTIONS
-            and not node.keywords
-        ):
-            return _EXPRESSION_FUNCTIONS[node.func.id](*(visit(a) for a in node.args))
-        raise ValueError(f"Unsupported GDML expression syntax: {ast.dump(node)}")
-
-    try:
-        tree = ast.parse(text.replace("^", "**"), mode="eval")
-        result = float(visit(tree))
-        return result if math.isfinite(result) else None
-    except (SyntaxError, ValueError, TypeError, ArithmeticError, RecursionError):
-        return None
 
 
 def shorten(text: str, limit: int = 80) -> str:
@@ -278,6 +172,15 @@ def child(el: ET.Element, name: str) -> ET.Element | None:
 
 def children(el: ET.Element, name: str) -> list[ET.Element]:
     return [item for item in list(el) if tag_name(item) == name]
+
+
+def numeric_keys(el: ET.Element) -> set[str]:
+    """The attributes of an element that hold a number or an expression."""
+    keys = NUMERIC_EXPRESSION_KEYS.intersection(el.attrib)
+    extra = _EXTRA_KEYS.get(tag_name(el))
+    if extra:
+        keys.update(extra.intersection(el.attrib))
+    return keys
 
 
 @dataclass(frozen=True)
@@ -351,11 +254,9 @@ class Setups:
         return text
 
 
-def f(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
-    try:
-        return float(attrs.get(key, default))
-    except (TypeError, ValueError):
-        return default
+def f(attrs: Mapping[str, str], key: str, default: float = 0.0) -> float:
+    value = plain_number(attrs[key]) if key in attrs else None
+    return default if value is None else value
 
 
 def length(attrs: dict[str, str], key: str, default: float = 0.0) -> float:
@@ -370,9 +271,8 @@ def angle(attrs: dict[str, str], key: str, default_deg: float = 0.0) -> float:
     A missing or unparseable attribute uses ``default_deg`` degrees; a present
     value without an aunit/unit falls back to radians, per the GDML schema.
     """
-    try:
-        value = float(attrs[key])
-    except (KeyError, TypeError, ValueError):
+    value = plain_number(attrs[key]) if key in attrs else None
+    if value is None:
         return math.radians(default_deg)
     return value * ANGLE_UNITS.get(attrs.get("aunit") or attrs.get("unit"), 1.0)
 
@@ -1822,17 +1722,10 @@ class GDMLSceneBuilder:
         numeric literals are left untouched; everything else continues to the
         element's usual numeric parsing, which already defaults gracefully on
         unparseable input."""
-        keys = NUMERIC_EXPRESSION_KEYS.intersection(element.attrib)
-        extra = _EXTRA_KEYS.get(tag_name(element))
-        if extra:
-            keys.update(extra.intersection(element.attrib))
-        for key in keys:
+        for key in numeric_keys(element):
             value = element.attrib[key]
-            try:
-                float(value)
+            if plain_number(value) is not None:
                 continue
-            except ValueError:
-                pass
             resolved = evaluate_expression(value, self.constants, self.matrices)
             if resolved is None:
                 if key == "copynumber":
@@ -1844,7 +1737,9 @@ class GDMLSceneBuilder:
                     "numeric",
                     construct,
                     f"Could not evaluate GDML expression {key}={quoted(value)} on "
-                    f"<{construct}>; using its default value.",
+                    f"<{construct}>. A solid with it is not drawn; elsewhere its "
+                    "default value is used. Correct the expression or define the "
+                    "names in it.",
                     identifier=key,
                 )
                 continue
@@ -2232,17 +2127,15 @@ class GDMLSceneBuilder:
                 f"GDML solid nesting exceeds the supported depth of {MAX_NESTING_DEPTH}"
             )
         kind = tag_name(el)
-        if kind in PRIMITIVE_SOLIDS:
-            rejected = ref in self.rejected_solids
-            tris = (
-                []
-                if rejected
-                else mesh_solid_primitive(el, self.segments, self.positions)
-            )
+        if ref in self.rejected_solids:  # reported by _check_dimensions
+            tris = []
+            self.solid_fidelity[ref] = "none"
+        elif kind in PRIMITIVE_SOLIDS:
+            tris = mesh_solid_primitive(el, self.segments, self.positions)
             if not has_volume(tris, el):
                 tris = []
             self.solid_fidelity[ref] = "exact" if tris else "none"
-            if not tris and not rejected:  # _check_dimensions reports the others
+            if not tris:
                 self.scene.diagnose(
                     "invalid-solid",
                     "error",
@@ -2253,7 +2146,7 @@ class GDMLSceneBuilder:
                     "vertices.",
                     identifier=ref,
                 )
-            elif tris and (problem := angle_problem(el)):
+            elif problem := angle_problem(el):
                 self.scene.diagnose(
                     "invalid-solid",
                     "warning",
@@ -2409,12 +2302,64 @@ class GDMLSceneBuilder:
                     identifier=operand_ref,
                 )
 
+    @staticmethod
+    def _unevaluated(el: ET.Element) -> str | None:
+        """The first number in an element that could not be evaluated, for a message."""
+        for part in el.iter():
+            keys = numeric_keys(part)
+            for key, value in part.attrib.items():
+                if key in keys and plain_number(value) is None:
+                    where = "" if part is el else f" on <{tag_name(part)}>"
+                    return f"{key}={quoted(value)}{where} could not be evaluated"
+        return None
+
+    @staticmethod
+    def _broken_definition(
+        solid: ET.Element, broken: dict[str, dict[str, str]]
+    ) -> str | None:
+        """Like _unevaluated, for the positions and rotations that a solid names."""
+        if not any(broken.values()):
+            return None
+        for part in solid.iter():
+            tag = tag_name(part)
+            names = [
+                ("position", value)
+                for key, value in part.attrib.items()
+                if key.startswith("vertex")
+            ]
+            names += [
+                (kind, part.get("ref", ""))
+                for kind in ("position", "rotation")
+                if tag in {f"{kind}ref", f"first{kind}ref"}
+            ]
+            for kind, name in names:
+                if name in broken[kind]:
+                    return f"in the {kind} {name!r}, {broken[kind][name]}"
+        return None
+
     def _check_dimensions(self, solids: ET.Element) -> None:
         """Report the solids Geant4 rejects. It creates every solid of a file,
         so this includes those of undrawn volumes, those nothing uses and further
         definitions of a name."""
+        broken = {
+            kind: {
+                name: problem
+                for name, el in store.items()
+                if (problem := self._unevaluated(el))
+            }
+            for kind, store in (
+                ("position", self.positions),
+                ("rotation", self.rotations),
+            )
+        }
         for el in solids:
-            reason = solid_checks.rejection(el, self.positions)
+            if tag_name(el) == "loop":
+                continue  # not expanded, which has its own diagnostic
+            reason = (
+                self._unevaluated(el)
+                or self._broken_definition(el, broken)
+                or solid_checks.rejection(el, self.positions)
+            )
             if reason is None:
                 continue
             name = el.get("name", "")

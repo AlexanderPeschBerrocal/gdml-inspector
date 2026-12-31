@@ -175,16 +175,13 @@ class _Expander:
         a density, while the variables have the values that Geant4 uses here: those of
         this copy, or those from before a later loop."""
         for key, text in el.attrib.items():
-            if key in _TEXT_KEYS:
+            if key in _TEXT_KEYS or not text or g.plain_number(text) is not None:
                 continue
-            try:
-                float(text)
-            except ValueError:
-                value = g.evaluate_expression(
-                    text, self.builder.constants, self.builder.matrices
-                )
-                if value is not None:
-                    el.set(key, repr(value))
+            value = g.evaluate_expression(
+                text, self.builder.constants, self.builder.matrices
+            )
+            if value is not None:
+                el.set(key, repr(value))
 
 
 def _number_repeated_names(

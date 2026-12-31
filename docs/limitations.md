@@ -22,7 +22,7 @@ raise rather than silently using identity transforms.
 | `loop` | Expanded in `solids`, `structure` and `volume`, as in Geant4; see [loops](#loops) |
 | `physvol/file` | Local relative paths, optional `volname`, nested files and named transforms |
 | `<!ENTITY ... SYSTEM "file">` | Local files; see [below](#repeated-placements-and-dependencies) |
-| Constants, variables and numeric expressions | Basic arithmetic, parentheses and Geant4's functions, units (`2*cm`) and constants are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
+| Constants, variables and numeric expressions | The same as in Geant4: arithmetic, comparisons, `&&` and `\|\|`, functions, units (`2*cm`) and constants; see [below](#expressions) |
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
 | Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
@@ -124,12 +124,28 @@ A quantity becomes a scalar in Geant4's internal units, so lengths are in mm,
 angles in radians and energies in MeV. The same holds for units in expressions.
 A consuming attribute applies its own unit multiplier, so use base units on that
 attribute to avoid scaling twice. Matrices use whitespace-separated expressions in row-major order,
-with one-based `M[row,column]` indexing and `M[row]` for one column.
+with one-based `M[row,column]` indexing.
 No dimensional analysis is performed. Unknown quantity units are errors.
 A definition with the name of a predefined unit or constant, such as `m` or `e`,
-replaces it with a warning; Geant4 rejects such files. Repeated powers without
-parentheses differ: `2^3^2` is 2^9 here and 8^2 in Geant4.
-Invalid matrices and unresolved expressions warn.
+replaces it with a warning; Geant4 rejects such files.
+
+### Expressions
+
+Expressions are read like in Geant4 11.4, without Python's `eval`. Some rules are
+unusual: `2^3^2` is 8^2, `010` is ten, an empty value is 0, and a name must start with
+a letter. A matrix with one row or one column takes one index, `M[2]`, and never two.
+Geant4 rejects `%`, numbers such as `1_0`, and results outside the range of a number,
+such as `exp(1000)`. Two cases differ on purpose: an infinite result, which
+Geant4 accepts, and a matrix index without its closing bracket.
+
+A solid with a number that cannot be evaluated, also in a position or rotation that it
+names, is an [invalid solid](#invalid-solids). Elsewhere, such as in the position of a
+placement, there is a warning and the default value is used. Invalid matrices and
+definitions warn too, and what uses them cannot be evaluated.
+
+pyg4ometry's reader calculates comparisons, `**` and hexadecimal numbers differently.
+If a file has them, all its solids are meshed by the Python backend, with a
+`pyg4ometry-fallback` diagnostic.
 
 ### Loops
 
@@ -184,7 +200,8 @@ cuts of a `cutTube` that cross, and an r-z outline of a `polycone` or `polyhedra
 that crosses itself. As in Geant4's GDML reader, a missing number is 0, also
 `deltaphi` and `deltatheta`. All solids of a file are checked, also unused ones,
 those of undrawn volumes and further definitions of a name, because Geant4 creates
-them all.
+them all. A solid is also invalid if one of its numbers cannot be
+[evaluated](#expressions).
 
 The limits are those of Geant4's constructors with its default tolerance of
 1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
@@ -194,9 +211,9 @@ all facets in one plane, and a `cone` with `rmin` equal to `rmax` at both ends. 
 is also an `invalid-solid` error, reported when the solid would be drawn. So is a
 valid solid smaller than about 0.1 µm, because triangles up to 5e-9 mm² are left out.
 
-Solids with a number that could not be evaluated, also in a vertex of a `tet`, and
-solid types that only pyg4ometry can mesh are not checked. An `xtru` outline that
-crosses itself is only found if it cannot be meshed or has four corners. Replicas and
+The dimensions of solid types that only pyg4ometry can mesh are not checked, nor are
+expressions in attributes that only these types have, such as `PhiTwist`. An `xtru`
+outline that crosses itself is only found if it cannot be meshed or has four corners. Replicas and
 divisions are not expanded if the solid of the mother or the daughter is invalid, and
 a `paramvol` if that of the daughter is.
 

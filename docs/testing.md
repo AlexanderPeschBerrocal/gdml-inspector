@@ -68,7 +68,7 @@ under `test-results/screenshots/`. Each CI browser job uploads
 
 | Area | Representative checks | What they establish |
 | --- | --- | --- |
-| Parsing and geometry | `test_parser.py`, `test_units.py`, `test_transforms.py`, `test_meshes.py`, `test_invariants.py` | Analytic dimensions, transform conventions, expressions, references and selected mesh properties |
+| Parsing and geometry | `test_parser.py`, `test_units.py`, `test_geant4_expressions.py`, `test_transforms.py`, `test_meshes.py`, `test_invariants.py` | Analytic dimensions, transform conventions, expressions, references and selected mesh properties |
 | Solids and Booleans | `test_solid_orientation.py`, `test_booleans.py` | Closed outward-wound primitives, exact planar volumes, Geant4 length conventions, exact Boolean volumes with transformed operands, and fallbacks |
 | Camera | `test_camera_browser.py`, `test_navigation_browser.py`, `test_fit_zoom_browser.py`, `test_depth_browser.py` | Projection, input, framing, zoom limits and depth, judged by projected positions and pixels |
 | Redraws | `test_redraw_browser.py` | The canvas is up to date after every control and action, and an idle or hidden view draws nothing |

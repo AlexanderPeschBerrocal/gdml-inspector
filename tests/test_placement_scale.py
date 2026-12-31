@@ -102,8 +102,6 @@ def messages(path):
         ((0, 1, 1), PLAIN),
         ((-1, 0, 1), FLIPPED_X),
         ((0, 0, 0), PLAIN),
-        # Geant4 cannot evaluate these.
-        (("nan", "inf", 1), PLAIN),
     ],
 )
 def test_only_the_signs_of_a_scale_are_used(nested, components, bounds):

@@ -23,6 +23,8 @@ from .geometry import (
     add_tri,
     children,
     has_volume,
+    numeric_keys,
+    quoted,
     shorten,
     tag_name,
 )
@@ -320,6 +322,21 @@ def describe_object(label: str, value: object, depth: int = 0) -> list[str]:
 _COPY_PREFIX = "gdml-inspector-"
 
 
+# Comparisons, logic, ** and hexadecimal numbers. pyg4ometry's reader accepts them but
+# calculates something else, or only prints a message: (3>2)*5 is 15.
+_MISREAD = re.compile(r"[<>=!&|]|\*\*|\b0[xX]")
+
+
+def _refuse_misread_numbers(element: ET.Element) -> None:
+    keys = numeric_keys(element) | {"value", "values"}
+    texts = [element.attrib[key] for key in element.attrib if key in keys]
+    if element.tag == "expression":
+        texts.append(element.text or "")
+    for text in texts:
+        if _MISREAD.search(text):
+            raise ValueError(f"its reader does not calculate {quoted(text)} correctly")
+
+
 @contextmanager
 def _checked_copy(gdml: Path) -> Iterator[Path]:
     """A private temporary file for pyg4ometry's reader, written from our own tree.
@@ -340,6 +357,7 @@ def _checked_copy(gdml: Path) -> Iterator[Path]:
             raise ValueError("external files require the shared GDML reader")
         for key in [key for key in element.attrib if "}" in key]:
             del element.attrib[key]
+        _refuse_misread_numbers(element)
         # The reader takes the first node in some elements, and lines that start
         # with "&" for entities, so the copy has no line breaks or indentation.
         element.text = " ".join((element.text or "").split()) or None

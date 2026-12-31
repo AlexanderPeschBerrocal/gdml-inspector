@@ -26,31 +26,14 @@ class _Rejected(Exception):
     """Geant4 rejects the solid; the text says why."""
 
 
-class _Unreadable(Exception):
-    """A number could not be evaluated, which already has a diagnostic."""
-
-
-def _number(attrs: Mapping[str, str], key: str, default: float = 0.0) -> float:
-    text = attrs.get(key)
-    if not text:
-        return default
-    try:
-        value = float(text)
-    except ValueError:
-        raise _Unreadable from None
-    if not math.isfinite(value):
-        raise _Rejected(f"{key} is {value}")
-    return value
-
-
 def _length(attrs: Mapping[str, str], key: str) -> float:
-    return _number(attrs, key) * g.LEN_UNITS.get(
+    return g.f(attrs, key) * g.LEN_UNITS.get(
         attrs.get("lunit") or attrs.get("unit"), 1.0
     )
 
 
 def _angle(attrs: Mapping[str, str], key: str) -> float:
-    return _number(attrs, key) * g.ANGLE_UNITS.get(
+    return g.f(attrs, key) * g.ANGLE_UNITS.get(
         attrs.get("aunit") or attrs.get("unit"), 1.0
     )
 
@@ -126,7 +109,7 @@ def _cut_tube(el: ET.Element) -> None:
     attrs = el.attrib
     normals = []
     for side, outward in (("low", -1.0), ("high", 1.0)):
-        x, y, z = (_number(attrs, side + axis) for axis in "XYZ")
+        x, y, z = (g.f(attrs, side + axis) for axis in "XYZ")
         size = math.sqrt(x * x + y * y + z * z)
         if size == 0:
             x, y, z, size = 0.0, 0.0, outward, 1.0
@@ -224,8 +207,6 @@ def _trd(el: ET.Element) -> None:
 
 def _trap(el: ET.Element) -> None:
     _positive(el.attrib, "z y1 x1 x2 y2 x3 x4")
-    for key in ("theta", "phi", "alpha1", "alpha2"):
-        _angle(el.attrib, key)
     corners = g._trap_corners(el.attrib)
     # G4Trap::MakePlane
     for a, b, c, d in (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3):
@@ -251,9 +232,6 @@ def _tet(el: ET.Element, positions: Mapping[str, ET.Element]) -> None:
     v = g._facet_vertices(el, 4, positions)
     if v is None:
         raise _Rejected("a vertex is not a defined position")
-    for i in range(1, 5):
-        for axis in "xyz":
-            _number(positions[el.attrib[f"vertex{i}"]].attrib, axis)
     p, q, r = (_minus(x, v[0]) for x in v[1:])
     faces = [_cross(p, q), _cross(q, r), _cross(r, p)]
     faces.append(_cross(_minus(q, p), _minus(r, p)))
@@ -290,12 +268,11 @@ def _polycone(el: ET.Element) -> None:
         if rmin > rmax:
             inner, outer = _two("rmin", rmin, "rmax", rmax)
             raise _Rejected(f"{inner} is larger than {outer} in zplane {i + 1}")
-    _angle(el.attrib, "deltaphi")
     _cross_section(zs, rmins, rmaxs, 1.0)
 
 
 def _polyhedra(el: ET.Element) -> None:
-    sides = _number(el.attrib, "numsides")
+    sides = g.f(el.attrib, "numsides")
     if sides < 1 or not sides.is_integer():
         written = f"is {sides!r}" if "numsides" in el.attrib else "is missing"
         raise _Rejected(f"numsides {written}, but must be a whole number > 0")
@@ -433,7 +410,7 @@ def _distinct_corners(corners: Sequence[Point]) -> list[Point]:
 
 def _length_of(part: ET.Element, key: str, solid: ET.Element) -> float:
     unit = solid.get("lunit") or solid.get("unit")
-    return _number(part.attrib, key) * g.LEN_UNITS.get(unit, 1.0)
+    return g.f(part.attrib, key) * g.LEN_UNITS.get(unit, 1.0)
 
 
 def _minus(a: Sequence[float], b: Sequence[float]) -> g.Vec3:
@@ -468,7 +445,8 @@ _CHECKS: dict[str, Callable[[ET.Element], None]] = {
 
 
 def rejection(el: ET.Element, positions: Mapping[str, ET.Element]) -> str | None:
-    """Why Geant4 cannot load this solid, or None if it can."""
+    """Why Geant4 cannot load this solid, or None if it can. All its numbers must
+    have been evaluated."""
     kind = g.tag_name(el)
     try:
         if kind == "tet":
@@ -477,6 +455,4 @@ def rejection(el: ET.Element, positions: Mapping[str, ET.Element]) -> str | None
             _CHECKS[kind](el)
     except _Rejected as exc:
         return str(exc)
-    except _Unreadable:
-        return None
     return None
