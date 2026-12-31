@@ -73,6 +73,11 @@ Wheel availability depends on platform and release; a universal lock is not a
 promise that a native wheel exists everywhere. The dedicated optional-backend CI
 job runs on Ubuntu, separately from base-package testing.
 
+## Documentation screenshots
+
+If a change alters what the pictures in the README and the user guide show, take them
+again; see [docs/scripts](scripts/README.md).
+
 ## Updating dependencies
 
 ```bash

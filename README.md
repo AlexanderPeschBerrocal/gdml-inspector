@@ -15,9 +15,12 @@ GDML Inspector turns a GDML file into a WebGL viewer you can explore and share.
 It needs only **Python 3.10+**, with **no runtime dependencies**: ROOT, Geant4
 and a JavaScript build toolchain are not required.
 
-![The bundled example detector with a cutaway and its physical-volume hierarchy](https://raw.githubusercontent.com/AlexanderPeschBerrocal/gdml-inspector/main/docs/assets/viewer-preview.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/AlexanderPeschBerrocal/gdml-inspector/main/docs/assets/screenshots/overview-light.png">
+  <img src="https://raw.githubusercontent.com/AlexanderPeschBerrocal/gdml-inspector/main/docs/assets/screenshots/overview-dark.png" alt="A collider detector cut open in the viewer, with its hierarchy and the details of a selected part">
+</picture>
 
-*The bundled example, shown with a phi cutaway in the standalone viewer.*
+*A synthetic detector, cut open with a phi wedge in the standalone viewer.*
 
 ## Features
 

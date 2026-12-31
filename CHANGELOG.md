@@ -184,6 +184,8 @@ Fixed in the single-file viewer and in comparisons:
 - Wireframe lines follow the background, selection and opacity that were set before
   the wireframe was switched on. They could be nearly black on black (#204).
 - The navigation hint no longer covers the scale bar in narrow windows (#204).
+- **Filled surfaces** and **Invert selection** are aligned with their labels, and hints
+  in the panel have a smaller font, as in the lazy viewer.
 
 Fixed in the lazy viewer (#202):
 

@@ -97,6 +97,11 @@ include the lines and their labels whenever they are on.
 
 ## Find and inspect a component
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/overview-light.png">
+  <img src="assets/screenshots/overview-dark.png" alt="The hierarchy with a search for ecal, and the material, solid and transforms of the selected part">
+</picture>
+
 Click a visible surface or select a hierarchy row. The placement inspector shows
 its path, logical volume, material name, solid type, declared numeric parameters,
 tessellated bounds, and local/global transforms where available. Lengths are in
@@ -123,6 +128,11 @@ and placement-identity caveats.
 
 ## Filter and isolate geometry
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/filter-light.png">
+  <img src="assets/screenshots/filter-dark.png" alt="The filter panel with a search for tracker; only the silicon tracker is shown">
+</picture>
+
 Search is literal, case-insensitive substring matching on original identifiers
 and names with Geant4 address suffixes removed. Scope a term with:
 
@@ -146,6 +156,11 @@ metadata without fetching geometry, so a matching object may still be unloaded.
 Saved views retain filters; separate named filter collections are not implemented.
 
 ## Cut away surfaces
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/clipping-light.png">
+  <img src="assets/screenshots/clipping-dark.png" alt="The clipping panel with the plane x ≤ 0; the detector is cut in half along the beam axis">
+</picture>
 
 The **Clipping** panel has a phi wedge, x/y/z planes, paired planes for slabs,
 and an arbitrary plane. Presets provide transverse, longitudinal and slab views.
@@ -441,6 +456,11 @@ accepted for compatibility and ignored. Exit codes: 0 no classified differences
 or unreadable file, a wrong option or a `--report` path that is one of the inputs.
 
 ### View two geometries side by side
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/compare-light.png">
+  <img src="assets/screenshots/compare-dark.png" alt="Two versions of a detector side by side, with changed parts in orange and a removed part in red">
+</picture>
 
 ```bash
 gdml-inspector --compare examples/detector.gdml examples/detector-modified.gdml \
