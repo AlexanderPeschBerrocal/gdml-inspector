@@ -49,7 +49,7 @@ def view(theme: str, **sections: object) -> dict[str, object]:
         },
         "display": {
             "fill": True,
-            "oit": False,
+            "oit": True,
             "shading": True,
             "opacity": 100,
             "axes": False,
@@ -114,7 +114,7 @@ def overview(page: Page, theme: str) -> None:
         "hiddenPaths": [],
         "expandedPaths": ["world"],
         "isolatedPath": None,
-        "selectedPath": "world/ecal_barrel_11",
+        "selectedPath": "world/ecal_barrel_34",
         "search": "ecal",
     }
     apply_view(page, state)
@@ -142,6 +142,11 @@ def filtering(page: Page, theme: str) -> None:
         "invert": False,
     }
     state["camera"].update(dist=2900)
+    # Aluminium is the material in the appearance panel and not drawn here: show
+    # the panel as it is without changes.
+    for material in state["appearance"]["materials"]:
+        if material["name"] == "Aluminium":
+            del material["opacity"]
     apply_view(page, state)
     scroll_panel_to(page, "h2:text-is('Filter')")
 

@@ -54,8 +54,8 @@ class Writer:
         a, b, c = rotation
         self.placements.append(
             f'<physvol name="{name}"><volumeref ref="{volume}"/>'
-            f'<position x="{x:.4f}" y="{y:.4f}" z="{z:.4f}" unit="mm"/>'
-            f'<rotation x="{a:.4f}" y="{b:.4f}" z="{c:.4f}" unit="deg"/></physvol>'
+            f'<position name="{name}_position" x="{x:.4f}" y="{y:.4f}" z="{z:.4f}" unit="mm"/>'
+            f'<rotation name="{name}_rotation" x="{a:.4f}" y="{b:.4f}" z="{c:.4f}" unit="deg"/></physvol>'
         )
 
     def ring(self, volume: str, name: str, count: int, radius: float, tilt: float = 0):
@@ -100,7 +100,7 @@ def demo_detector(changed: bool = False) -> str:
     )
     out.place("beam_pipe", "beam_pipe")
 
-    layers = [(60, 14, 34, 560), (120, 26, 34, 560), (250, 24, 72, 1100)]
+    layers = [(60, 14, 31, 560), (120, 26, 34, 560), (250, 24, 72, 1100)]
     layers += [(400, 38, 72, 1100), (550, 52, 72, 1100)]
     for number, (radius, count, width, length) in enumerate(layers, start=1):
         if changed and number == 4:

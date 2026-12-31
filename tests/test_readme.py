@@ -17,6 +17,8 @@ def targets(text: str) -> tuple[list[str], list[str]]:
     images = re.findall(r"!\[[^\]]*\]\(([^)\s]+)", text)
     links = re.findall(r"(?<!!)\[[^\]]*\]\(([^)\s]+)", text)
     images += re.findall(r'<img[^>]*\bsrc="([^"]+)"', text)
+    for srcset in re.findall(r'<source[^>]*\bsrcset="([^"]+)"', text):
+        images += [candidate.split()[0] for candidate in srcset.split(",")]
     links += re.findall(r'<a[^>]*\bhref="([^"]+)"', text)
     return images, links
 
@@ -35,6 +37,10 @@ def problems(text: str) -> list[str]:
     return found
 
 
+@pytest.mark.skipif(
+    not (ROOT / "docs" / "assets" / "screenshots").exists(),
+    reason="the screenshots are not part of an sdist",
+)
 def test_the_readme_works_outside_the_repository():
     text = (ROOT / "README.md").read_text("utf-8")
     images, links = targets(text)
@@ -49,6 +55,11 @@ def test_the_readme_works_outside_the_repository():
         ("[a](docs/api.md)", "link is not a full URL: docs/api.md"),
         ("![a](docs/a.png)", "image is not a full URL: docs/a.png"),
         ('<img src="a.svg">', "image is not a full URL: a.svg"),
+        ('<source srcset="a.png">', "image is not a full URL: a.png"),
+        (
+            f'<source media="(x)" srcset="{IMAGES}LICENSE, {IMAGES}none.png 2x">',
+            f"image does not lead to a file: {IMAGES}none.png",
+        ),
         ('<a href="LICENSE">', "link is not a full URL: LICENSE"),
         (f"[a]({PAGES}none.md)", f"link does not lead to a file: {PAGES}none.md"),
         # A page about the file is not an image.

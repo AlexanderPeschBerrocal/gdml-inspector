@@ -2,7 +2,8 @@
 include CHANGELOG.md
 recursive-include benchmarks *.py
 recursive-include docs *.md *.py
-recursive-include docs/assets *.png *.svg
+# Without the screenshots: they would make the sdist more than three times as large.
+recursive-include docs/assets *.svg
 recursive-include examples *.gdml
 recursive-include scripts *.py
 recursive-include tests *.py *.cjs

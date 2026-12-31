@@ -236,3 +236,14 @@ def test_a_checkbox_is_not_stretched_away_from_its_label(
     page.goto(lazy_scene_standalone.as_uri())
     # A browser draws the tick box in the middle of a wider element.
     assert page.locator(f"#{box}").bounding_box()["width"] < 25
+
+
+def test_the_filter_options_have_the_same_text_size(
+    watched_page, lazy_scene_standalone
+):
+    page = watched_page.page
+    page.goto(lazy_scene_standalone.as_uri())
+    sizes = page.eval_on_selector_all(
+        "#filterPanel label", "labels => labels.map(l => getComputedStyle(l).fontSize)"
+    )
+    assert len(sizes) > 1 and len(set(sizes)) == 1
