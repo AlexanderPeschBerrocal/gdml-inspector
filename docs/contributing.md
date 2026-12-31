@@ -49,6 +49,7 @@ runtime extra; development tools are local groups in `pyproject.toml`:
 | `typing` | Mypy and typing/import compatibility helpers |
 | `release` | Version-bump tooling |
 | `build` | Build frontend, setuptools and wheel |
+| `docs` | Sphinx, its theme and extensions for the documentation site |
 | `hooks` | pre-commit plus the lint group |
 | `dev` | All groups above; installed by default |
 
@@ -78,6 +79,21 @@ job runs on Ubuntu, separately from base-package testing.
 If a change alters what the pictures in the README and the user guide show, take them
 again; see [docs/scripts](scripts/README.md).
 
+## Documentation site
+
+The files in `docs/` are also the pages of a [Sphinx](https://www.sphinx-doc.org/)
+site, which Read the Docs builds as `.readthedocs.yaml` says. Build it and open
+`docs/_build/html/index.html`:
+
+```bash
+uv sync --locked
+uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/html
+```
+
+Warnings are errors, also in CI: a link to a missing file or heading fails. Write
+links as for GitHub; `docs/conf.py` adapts those to files outside the site. Add a new
+page to `docs/index.md` and to `docs/README.md`, the index on GitHub.
+
 ## Updating dependencies
 
 ```bash
@@ -94,9 +110,9 @@ Coordinate these pins when changing tools:
 
 - Explicit tool versions in `pyproject.toml` and the lockfile.
 - Setuptools/wheel in both the build group and build constraints.
-- uv in the workflows and documented installation. `tool.uv.required-version` is
-  only the minimum: Dependabot uses its own, newer uv. Raise it when the lockfile or
-  the configuration needs a newer version.
+- uv in the workflows, `.readthedocs.yaml` and documented installation.
+  `tool.uv.required-version` is only the minimum: Dependabot uses its own, newer uv.
+  Raise it when the lockfile or the configuration needs a newer version.
 - Python in `.python-version`, the CI matrix and development instructions.
 
 Run checks appropriate to the affected tooling. Build with `--no-isolation` inside
