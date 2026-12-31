@@ -402,6 +402,12 @@ function renderDetails(item) {
     if (d.orientation) out += '<div class="label">Orientation</div><p>Rotated or reflected.</p>';
     if (d.copynumber) out += `<div class="label">Copy number</div>${pairTable(d.copynumber.from, d.copynumber.to)}`;
     if (d.auxiliary) out += `<div class="label">Auxiliary information</div>${valueTable(d.auxiliary)}`;
+    const surface = s => pairTable(s.from, s.to) + (Object.keys(s.properties).length ? valueTable(s.properties) : '');
+    if (d.skinSurface) out += `<div class="label">Skin surface of volume ${escapeHtml(d.skinSurface.volume)}</div>${surface(d.skinSurface)}`;
+    for (const s of d.borderSurfaces || []) {
+      out += `<div class="label">Border surface${s.count > 1 ? ` (${s.count} times)` : ''}</div>
+        <div class="path">${escapeHtml(s.first)} → ${escapeHtml(s.second)}</div>${surface(s)}`;
+    }
     if (d.unexpandedDaughters) out += `<div class="label">Unexpanded daughters</div>${valueTable(d.unexpandedDaughters)}`;
     if (d.incomplete) out += `<div class="warning">Also not fully compared:<ul>${d.incomplete.map(r => `<li>${escapeHtml(r)}</li>`).join('')}</ul></div>`;
   }

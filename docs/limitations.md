@@ -288,8 +288,14 @@ containers are all included and no budget applies. Remaining limits:
   the file has the usual `Z` and, within 1 %, the usual molar mass.
 - Copy numbers in an `assembly`, and of an assembly, are not compared: Geant4 ignores
   them and numbers the volumes of an assembly by their order.
-- Optical surfaces (`opticalsurface`, `skinsurface`, `bordersurface`) are not
-  compared, and the report does not mention them.
+- Optical surfaces are compared as Geant4 reads them without validation, which is its
+  default. An unknown `model`, `finish` or `type` equals the one that Geant4 takes
+  instead (`dichroic`, `Detector_LUT` or `x_ray`). An attribute that is left out
+  differs from one that is written, because its default depends on the validation.
+- A border surface of a placement that Geant4 creates for an `assembly`
+  (`av_1_impr_1_...`) is not compared and makes the comparison incomplete.
+- Geant4 mirrors a volume by making another one without its skin surface and without
+  the border surfaces inside it. Such copies have no surfaces in the comparison.
 - Solid attributes are classified by name as lengths, angles or dimensionless
   numbers. An attribute of a solid type the classifier does not know is treated
   as a length; this only matters when the two files use different units.

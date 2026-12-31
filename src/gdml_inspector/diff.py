@@ -16,7 +16,9 @@ import argparse
 import json
 import math
 import sys
+from collections import Counter
 from collections.abc import Callable, Hashable, Sequence
+from itertools import zip_longest
 from pathlib import Path
 from typing import Protocol, TypedDict, TypeVar, cast
 
@@ -28,6 +30,7 @@ from .semantic import (
     Description,
     Placement,
     SemanticModel,
+    Surface,
     build_model,
     compare_auxiliary,
     compare_values,
@@ -243,6 +246,7 @@ class _Comparator:
         self.tolerances = tolerances
         self._solids: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
         self._materials: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
+        self._surfaces: dict[tuple[str, str], dict[str, dict[str, object]]] = {}
 
     def solid(self, ref_a: str, ref_b: str) -> tuple[dict[str, object], list[str]]:
         key = (ref_a, ref_b)
@@ -309,6 +313,82 @@ class _Comparator:
             return {"material": {**renamed, "properties": properties}}, issues
         return {}, issues
 
+    def surface(self, a: Surface | None, b: Surface | None) -> dict[str, object] | None:
+        """What differs between two surfaces, of which one can be absent."""
+        desc_a = a.description if a else Description()
+        desc_b = b.description if b else Description()
+        key = desc_a.digest, desc_b.digest
+        if key not in self._surfaces:
+            self._surfaces[key] = compare_values(
+                desc_a.values, desc_b.values, self.tolerances
+            )
+        properties = self._surfaces[key]
+        if not properties and (a is None) == (b is None):
+            return None
+        return {
+            "from": a.name if a else None,
+            "to": b.name if b else None,
+            "properties": properties,
+        }
+
+    def skin(self, a: Surface | None, b: Surface | None) -> dict[str, object] | None:
+        change = self.surface(a, b)
+        if change is None:
+            return None
+        volume = a.volume if a else b.volume if b else ""
+        return {"volume": base.semantic_name(volume), **change}
+
+    def borders(self, obj_a: Placement, obj_b: Placement) -> list[dict[str, object]]:
+        """The border surfaces that changed. Placements that differ only in their
+        address have the same path, so there can be several for one pair of paths."""
+        groups: dict[tuple[bool, str], tuple[list[Surface], list[Surface]]] = {}
+        for side, obj in enumerate((obj_a, obj_b)):
+            for border in obj.borders:
+                key = border.first, border.other
+                groups.setdefault(key, ([], []))[side].append(border.surface)
+        own = base.semantic_path(obj_a.path)
+        entries: list[dict[str, object]] = []
+        for (first, other), group in sorted(groups.items(), key=lambda g: g[0]):
+            paths = (own, other) if first else (other, own)
+            for change, count in self._surface_groups(*group):
+                entry = {"first": paths[0], "second": paths[1], **change}
+                if count > 1:
+                    entry["count"] = count
+                entries.append(entry)
+        return entries
+
+    def _surface_groups(
+        self, a: list[Surface], b: list[Surface]
+    ) -> list[tuple[dict[str, object], int]]:
+        """The changes between two lists without order, and how often each occurs."""
+        by_digest = {s.description.digest: s for s in (*b, *a)}
+        count_a = Counter(s.description.digest for s in a)
+        count_b = Counter(s.description.digest for s in b)
+        only_a, only_b = count_a - count_b, count_b - count_a
+        for key_a in list(only_a):
+            for key_b in list(only_b):
+                if self.surface(by_digest[key_a], by_digest[key_b]) is None:
+                    same = min(only_a[key_a], only_b[key_b])
+                    only_a[key_a] -= same
+                    only_b[key_b] -= same
+
+        def ordered(count: Counter[str]) -> list[str]:
+            return sorted(
+                count.elements(), key=lambda key: by_digest[key].description.signature
+            )
+
+        names_a = {s.description.digest: s for s in reversed(a)}
+        names_b = {s.description.digest: s for s in reversed(b)}
+        pairs = Counter(zip_longest(ordered(only_a), ordered(only_b)))
+        result = []
+        for (key_a, key_b), number in pairs.items():
+            change = self.surface(
+                names_a[key_a] if key_a else None, names_b[key_b] if key_b else None
+            )
+            if change is not None:
+                result.append((change, number))
+        return result
+
     def pair(
         self, obj_a: Placement, obj_b: Placement
     ) -> tuple[dict[str, object], list[str]]:
@@ -339,6 +419,23 @@ class _Comparator:
                 )
         if obj_a.auxiliary != obj_b.auxiliary:
             changes["auxiliary"] = compare_auxiliary(obj_a.auxiliary, obj_b.auxiliary)
+
+        if obj_a.skin is not obj_b.skin:
+            skin = self.skin(obj_a.skin, obj_b.skin)
+            if skin is not None:
+                changes["skinSurface"] = skin
+        if obj_a.borders or obj_b.borders:
+            borders = self.borders(obj_a, obj_b)
+            if borders:
+                changes["borderSurfaces"] = borders
+        for label, obj in ("A", obj_a), ("B", obj_b):
+            own = [obj.skin] if obj.skin else []
+            texts = (
+                issue
+                for surface in (*own, *(border.surface for border in obj.borders))
+                for issue in surface.description.issues
+            )
+            issues.extend(f"{label}: {text}" for text in dict.fromkeys(texts))
 
         if obj_a.matrix == obj_b.matrix:
             return changes, issues
@@ -463,7 +560,21 @@ def build_report(
                 base.semantic_name(m) for m in model.external_materials
             ),
             "unexpandedConstructs": unexpanded,
+            # Placements whose volume has a skin surface, or that are the first side
+            # of a border surface.
+            "skinSurfaces": sum(obj.skin is not None for obj in objects),
+            "borderSurfaces": sum(b.first for obj in objects for b in obj.borders),
         }
+        for kind, lost in sorted(model.lost_surfaces.items()):
+            named = "a volume" if kind == "skinsurface" else "a placement"
+            text = (
+                f"Source {label}: {len(lost)} {kind} element(s) name {named} that was "
+                f"not found and were not compared, for example {lost[0]}. Check the "
+                "names; the placements of an assembly cannot be compared here, and "
+                "Geant4 cannot load the file if the name does not exist."
+            )
+            reasons.append(text)
+            limitations.append(text)
         if incomplete:
             limitations.append(
                 f"Source {label}: {len(incomplete)} solid(s) could not be fully "
@@ -559,6 +670,18 @@ def _print_bucket(
         print(f"  - ... {len(items) - 8} more")
 
 
+def _aspect(key: str, change: object) -> str:
+    """The name of a change; of a surface, also what it belongs to."""
+    if key == "skinSurface":
+        return f"{key} of volume {cast(dict, change)['volume']}"
+    if key == "borderSurfaces":
+        pairs = [f"{b['first']} -> {b['second']}" for b in cast(list[dict], change)]
+        pairs = list(dict.fromkeys(pairs))
+        more = f" and {len(pairs) - 2} more" if len(pairs) > 2 else ""
+        return f"{key} {', '.join(pairs[:2])}{more}"
+    return key
+
+
 def print_summary(report: dict[str, object]) -> None:
     # The report stays a plain JSON-shaped dict; casts bridge that boundary
     # for this purely cosmetic printing.
@@ -581,7 +704,7 @@ def print_summary(report: dict[str, object]) -> None:
         lambda o: (
             f"{cast(dict, o)['semanticPath']}: "
             + ", ".join(
-                k
+                _aspect(k, cast(dict, o)[k])
                 for k in cast(dict, o)
                 if k not in {"pathA", "pathB", "semanticPath", "incomplete"}
             )

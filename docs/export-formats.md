@@ -151,11 +151,31 @@ dotted paths; `backendA`/`backendB` are always `"structure"`; and the
 Added later without a new schema number, because no existing field changed its form:
 `incompleteReasons`, and in a changed placement `copynumber` (`from`, `to`) and
 `auxiliary` (changed values by the path of their types, such as `Region.gamcut`).
+Also `skinSurface` and `borderSurfaces` in a changed placement, and their numbers
+`skinSurfaces` (placements with one) and `borderSurfaces` in `coverage`.
 Readers should accept further fields of a change.
 
-A changed property table is one entry of the material's `properties`, however many
+`skinSurface` names the `volume` that has the surface, and `borderSurfaces` is a list
+with the paths of the `first` and `second` placement of each changed border surface, in
+the order of the file. Both have the names of the optical surface in A and B (`from` and
+`to`, `null` if that file has no surface here) and the changed `properties`:
+
+```json
+"borderSurfaces": [{
+  "first": "world/crystal", "second": "world/wrapping", "from": "foil", "to": "foil",
+  "properties": {"value": {"from": 0.8, "to": 0.1, "unit": ""}}
+}]
+```
+
+The keys are `model`, `finish`, `type`, `value`, `property[NAME]` for a table and
+`constantProperty[NAME]` for a matrix with one column. Tables have the rows in the order
+of the first column, as in Geant4. `count` gives the number of equal changes if several
+placements have the same path apart from their address. The change is listed for both
+placements.
+
+A changed property table is one entry of the `properties` of a material or surface, however many
 values it has. `from` and `to` are its numbers of rows and columns (`null` if the
-material has no such table), `changedValues` counts the values that differ or that only
+material or surface has no such table), `changedValues` counts the values that differ or that only
 one table has, and `firstChanges` has the first three of them:
 
 ```json
