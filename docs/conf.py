@@ -13,6 +13,7 @@ from importlib.metadata import version as installed_version
 from pathlib import Path
 
 from sphinx.application import Sphinx
+from sphinx.errors import ExtensionError
 
 DOCS = Path(__file__).resolve().parent
 ROOT = DOCS.parent
@@ -42,31 +43,55 @@ if os.environ.get("READTHEDOCS_VERSION_TYPE") == "tag":
     _REF = os.environ["READTHEDOCS_GIT_IDENTIFIER"]
 _REPOSITORY = "https://github.com/AlexanderPeschBerrocal/gdml-inspector"
 
-_LINK = re.compile(r"(?<=\]\()(?!https?:|mailto:|#)([^)#\s]+)(#[^)\s]*)?(?=\))")
+_LINK = re.compile(
+    rf"(?<=\]\()(?:{re.escape(_REPOSITORY)}/(?:blob|tree)/main/(?P<path>[^)#\s]+)"
+    r"|(?!https?:|mailto:|#)(?P<relative>[^)#\s]+))"
+    r"""(?P<anchor>#[^)\s]*)?(?=\)|\s+["'])"""
+)
 _PICTURE = re.compile(
     r'<picture>\s*<source [^>]*srcset="(?P<light>[^"]+)">\s*'
     r'<img src="(?P<dark>[^"]+)" alt="(?P<alt>[^"]+)">\s*</picture>'
 )
+_LOCAL_IMAGE = re.compile(
+    r"""<(?:img|source)\b[^>]*\bsrc(?:set)?=["'](?!https?:)[^>]*>"""
+)
+# Pages of the site with the text of files outside docs/.
+_PAGES = {
+    DOCS / "README.md": DOCS / "index.md",
+    ROOT / "CHANGELOG.md": DOCS / "changelog.md",
+}
+_GETTING_STARTED = {
+    "#installation": "",
+    "#quick-start": "#quick-start",
+    "#usage": "#usage",
+}
 
 
-def _site_link(page: Path, match: re.Match[str]) -> str:
-    """The target of a relative link, as the site needs it."""
-    anchor = match[2] or ""
-    target = (page.parent / match[1]).resolve()
-    if target == DOCS / "README.md":
-        return os.path.relpath(DOCS / "index.md", page.parent)
-    if not target.exists():
-        return match[0]  # Sphinx reports it
-    if target.is_relative_to(DOCS):
-        path = target.relative_to(DOCS).as_posix()
-        if not any(
-            fnmatch(path, pattern) or path.startswith(f"{pattern}/")
-            for pattern in exclude_patterns
-        ):
-            return match[0]
+def _site_link(page: Path, source: Path, match: re.Match[str]) -> str:
+    """The target of a link to a file of the repository, as the site needs it."""
+    anchor = match["anchor"] or ""
+    if match["path"]:
+        target = (ROOT / match["path"]).resolve()
+    else:
+        target = (source.parent / match["relative"]).resolve()
+    target = _PAGES.get(target, target)
+    if target == ROOT / "README.md" and anchor in _GETTING_STARTED:
+        target, anchor = DOCS / "getting-started.md", _GETTING_STARTED[anchor]
+    # Sphinx reports a missing file.
+    if not target.exists() or (
+        target.is_relative_to(DOCS) and not _excluded(target.relative_to(DOCS))
+    ):
+        return Path(os.path.relpath(target, page.parent)).as_posix() + anchor
     kind = "tree" if target.is_dir() else "blob"
     path = target.relative_to(ROOT).as_posix()
     return f"{_REPOSITORY}/{kind}/{_REF}/{path}{anchor}"
+
+
+def _excluded(path: Path) -> bool:
+    return any(
+        fnmatch(path.as_posix(), pattern) or path.is_relative_to(pattern)
+        for pattern in exclude_patterns
+    )
 
 
 def _site_picture(match: re.Match[str]) -> str:
@@ -76,16 +101,28 @@ def _site_picture(match: re.Match[str]) -> str:
     )
 
 
-def for_site(page: Path, text: str) -> str:
-    """The text of a page, changed for the site."""
-    text = _LINK.sub(lambda match: _site_link(page, match), text)
-    return _PICTURE.sub(_site_picture, text)
+def for_site(page: Path, text: str, source: Path | None = None) -> str:
+    """The text of a page, changed for the site. Its links are relative to the file
+    that it comes from, which is the page itself if no source is given."""
+    text = _LINK.sub(lambda match: _site_link(page, source or page, match), text)
+    text = _PICTURE.sub(_site_picture, text)
+    if image := _LOCAL_IMAGE.search(text):
+        # Sphinx would neither copy the file nor report it.
+        raise ExtensionError(
+            f"{(source or page).name}: write the picture like the others: {image[0]}"
+        )
+    return text
 
 
 def _read_source(app: Sphinx, name: str, source: list[str]) -> None:
     source[0] = for_site(Path(app.env.doc2path(name)), source[0])
 
 
+def _read_include(app: Sphinx, path: Path, page: str, source: list[str]) -> None:
+    source[0] = for_site(DOCS / f"{page}.md", source[0], (DOCS / path).resolve())
+
+
 def setup(app: Sphinx) -> dict[str, bool]:
     app.connect("source-read", _read_source)
+    app.connect("include-read", _read_include)
     return {"parallel_read_safe": True, "parallel_write_safe": True}

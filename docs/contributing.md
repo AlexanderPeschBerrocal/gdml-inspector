@@ -91,7 +91,8 @@ uv run --no-sync python -m sphinx -n -W --keep-going -b html docs docs/_build/ht
 ```
 
 Warnings are errors, also in CI: a link to a missing file or heading fails. Write
-links as for GitHub; `docs/conf.py` adapts those to files outside the site. Add a new
+links as for GitHub, in the form `[text](path)`; `docs/conf.py` adapts those to files
+outside the site. Copy the form of an existing `<picture>` for a new one. Add a new
 page to `docs/index.md` and to `docs/README.md`, the index on GitHub.
 
 ## Updating dependencies
@@ -173,7 +174,11 @@ package without development groups, or use `.[pyg4ometry]` for optional meshing.
 
 ## Documentation changes
 
-Use [the documentation index](README.md) to choose the right home for a topic.
+Usage belongs in the [user guide](user-guide.md), fidelity caveats in
+[limitations](limitations.md), internal contracts in [architecture](architecture.md)
+and [export formats](export-formats.md), and measurements in
+[benchmarks](benchmarks.md). Historical results retain their original scope; they are
+not current performance or conformance guarantees.
 The top-level `README.md` is also the package's page on PyPI, so it needs full URLs
 for links and images; a test checks this.
 Keep current behaviour separate from planned work and dated measurements. Update

@@ -37,13 +37,14 @@ def test_every_push_to_main_has_a_run_of_its_own():
 @needs_workflows
 def test_the_same_uv_version_is_used_everywhere():
     root = WORKFLOWS.parents[1]
-    paths = [*WORKFLOWS.glob("*.yml"), root / ".readthedocs.yaml"]
-    paths.append(root / "docs" / "contributing.md")
-    found = {
-        path.name: set(
-            re.findall(r"(?:^ +version: '|uv==)([\d.]+)", path.read_text("utf-8"), re.M)
-        )
-        for path in paths
-    }
-    assert found[".readthedocs.yaml"]
-    assert len(set().union(*found.values())) == 1, found
+    versions = set()
+    for path in WORKFLOWS.glob("*.yml"):
+        text = path.read_text("utf-8")
+        found = re.findall(r"""^ +version: ["']?([\d.]+)["']?$""", text, re.MULTILINE)
+        assert len(found) == text.count("uses: astral-sh/setup-uv@"), path.name
+        versions.update(found)
+    for path in (root / ".readthedocs.yaml", root / "docs" / "contributing.md"):
+        found = re.findall(r"uv==([\d.]+\d)", path.read_text("utf-8"))
+        assert found, path.name
+        versions.update(found)
+    assert len(versions) == 1, versions
