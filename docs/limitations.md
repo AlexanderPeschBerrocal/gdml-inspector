@@ -25,7 +25,7 @@ raise rather than silently using identity transforms.
 | Constants, variables and numeric expressions | Basic arithmetic, parentheses and Geant4's functions, units (`2*cm`) and constants are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
 | Unknown units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback (for a `scale`, no unit); strict export returns failure |
-| `lunit` or `unit` on a `zplane`, `rzpoint`, `twoDimVertex` or `section` | Ignored, as in Geant4: the unit of the solid counts. An `ignored-unit` warning if the two differ |
+| `lunit` or `unit` on a `zplane`, `rzpoint`, `twoDimVertex` or `section` | Ignored, as in Geant4: the `lunit` of the solid counts. An `ignored-unit` warning if the two differ |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |

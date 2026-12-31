@@ -985,7 +985,7 @@ def _mesh_tessellated(
 
 def _mesh_xtru(el: ET.Element) -> list[Triangle]:
     """Ear-clip a simple polygon once, then connect corresponding section edges."""
-    unit = LEN_UNITS.get(el.get("lunit") or el.get("unit"), 1.0)
+    unit = LEN_UNITS.get(el.get("lunit"), 1.0)
     try:
         polygon = [
             (float(v.attrib["x"]), float(v.attrib["y"]))
@@ -1147,7 +1147,7 @@ def _mesh_primitive(
         if len(planes) < 2:
             return []
         start, delta = _phi_sweep(attrs, kind)
-        plane_unit = LEN_UNITS.get(attrs.get("lunit") or attrs.get("unit"), 1.0)
+        plane_unit = LEN_UNITS.get(attrs.get("lunit"), 1.0)
         zs: list[float] = []
         rmins: list[float] = []
         rmaxs: list[float] = []
@@ -1910,7 +1910,7 @@ class GDMLSceneBuilder:
         """Report units on the parts of a solid that would change its size. Geant4
         and the inspector use the unit of the solid instead."""
         for solid in solids.iter():
-            own = solid.get("lunit") or solid.get("unit") or "mm"
+            own = solid.get("lunit") or "mm"
             name = solid.get("name", "")
             for part in solid:
                 construct = tag_name(part)

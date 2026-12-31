@@ -361,7 +361,9 @@ class _Describer:
         if base.tag_name(el) == "reflectedSolid":  # names its solid in an attribute
             part = el.attrib.get("solid", "")
             self._solid_into(part, f"{prefix}solid.", out, ancestors | {ref})
-        self._children(el, prefix, out, lunit, aunit, ancestors | {ref})
+        # Geant4 reads the lengths of its parts in its lunit, never in a "unit".
+        part_unit = base.LEN_UNITS.get(el.get("lunit"), 1.0)
+        self._children(el, prefix, out, part_unit, aunit, ancestors | {ref})
         self.scope = outer
 
     @staticmethod

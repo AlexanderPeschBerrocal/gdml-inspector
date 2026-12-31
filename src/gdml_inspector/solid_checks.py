@@ -432,8 +432,8 @@ def _distinct_corners(corners: Sequence[Point]) -> list[Point]:
 
 
 def _length_of(part: ET.Element, key: str, solid: ET.Element) -> float:
-    unit = solid.get("lunit") or solid.get("unit")
-    return _number(part.attrib, key) * g.LEN_UNITS.get(unit, 1.0)
+    """A length on a part of a solid: only the solid's lunit counts, as in Geant4."""
+    return _number(part.attrib, key) * g.LEN_UNITS.get(solid.get("lunit"), 1.0)
 
 
 def _minus(a: Sequence[float], b: Sequence[float]) -> g.Vec3:

@@ -146,8 +146,8 @@ Saved views:
   negative one of a `polycone` or `polyhedra`. These cases, and theta ranges beyond
   180 degrees, give a warning. Sweeps just below 360 degrees have end faces (#121).
 - A `lunit` on a `zplane` no longer changes the size of a `polycone` or `polyhedra`:
-  Geant4 uses the unit of the solid. A unit on a part of a solid that Geant4 ignores
-  gives a warning (#243).
+  Geant4 uses the unit of the solid. A unit on a `zplane`, `rzpoint`, `twoDimVertex` or
+  `section` that differs from it gives a warning (#243).
 - With `--backend pyg4ometry`, `tessellated` solids whose facets have a `lunit` have the
   right size (#243).
 - An undefined material and a missing world in `<setup>` give a warning (#169).

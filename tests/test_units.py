@@ -6,6 +6,8 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from gdml_inspector import cli, geometry
+from gdml_inspector.diff import build_report
+from gdml_inspector.semantic import build_model
 
 from .helpers import bounds, lazy_builder, scene_builder, vertices
 
@@ -163,7 +165,9 @@ def solid_with_parts(kind, own, part):
 
 @pytest.mark.parametrize("part", ['lunit="cm"', 'unit="cm"', 'lunit="nonsense"'])
 @pytest.mark.parametrize(
-    ("own", "factor", "used"), [("", 1, "mm"), ('lunit="um"', 1e-3, "um")]
+    ("own", "factor", "used"),
+    # Geant4 does not read a "unit" of a solid.
+    [("", 1, "mm"), ('lunit="um"', 1e-3, "um"), ('unit="m"', 1, "mm")],
 )
 @pytest.mark.parametrize("kind", PARTS)
 def test_a_unit_on_a_part_of_a_solid_is_ignored(
@@ -214,6 +218,17 @@ def test_a_unit_on_an_rzpoint_is_reported(single_volume, kind):
         ("ignored-unit", "rzpoint", 4),
         ("unsupported-solid-type", kind, 1),
     }
+
+
+@pytest.mark.parametrize("kind", PARTS)
+def test_a_unit_of_the_solid_does_not_change_its_parts(single_volume, kind):
+    plain = build_model(single_volume(solid_with_parts(kind, "", "")))
+    path = single_volume(solid_with_parts(kind, 'unit="cm"', 'lunit="mm"'))
+    scene = scene_builder(path, quality="high").build()["meta"]
+    assert scene["bbox"] == pytest.approx(PARTS[kind][2])
+    assert scene["diagnostics"] == []
+    report = build_report(plain, build_model(path), 1e-6)
+    assert (report["summary"]["changed"], report["complete"]) == (0, True)
 
 
 def test_solids_are_checked_in_the_unit_that_geant4_uses(single_volume):
