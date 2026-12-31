@@ -339,6 +339,8 @@ def _merge_sections(root: ET.Element) -> None:
         for define in children(section, "define"):
             section.remove(define)
             root.append(define)
+    if len(defines) != len(children(root, "define")):
+        raise ValueError("a misplaced <define> requires the shared GDML reader")
     kinds = [children(root, tag) for tag in ("materials", "solids", "structure")]
     for sections in (defines, *kinds):
         for section in sections[1:]:

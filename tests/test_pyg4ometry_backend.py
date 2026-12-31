@@ -468,3 +468,18 @@ def test_repeated_sections(write_gdml, solids, more, read, size):
     assert ("shape" in builder.pyg4ometry_solids) == read
     codes = {d["code"] for d in meta["diagnostics"]}
     assert ("pyg4ometry-fallback" in codes) == (not read)
+
+
+def test_a_misplaced_define_falls_back(write_gdml):
+    path = write_gdml(
+        solids='<box name="shape" x="2" y="4" z="6"/>',
+        structure="""<define/><volume name="leaf"><materialref ref="G4_Si"/>
+<solidref ref="shape"/></volume>
+<volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
+<physvol name="placed"><volumeref ref="leaf"/></physvol></volume>""",
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    messages = {d["code"]: d["message"] for d in meta["diagnostics"]}
+    assert messages.keys() == {"ignored-define", "pyg4ometry-fallback"}
+    assert "a misplaced <define>" in messages["pyg4ometry-fallback"]
+    assert meta["bbox"] == pytest.approx([-1, -2, -3, 1, 2, 3])

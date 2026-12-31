@@ -33,6 +33,7 @@ def resolve(builder: g.GDMLSceneBuilder) -> None:
 
     The first <define> is read before everything else. This makes no difference to
     files that Geant4 can load, and shows others in which it comes too late."""
+    _leave_out_misplaced_defines(builder)
     first = next(
         (
             el
@@ -52,6 +53,27 @@ def resolve(builder: g.GDMLSceneBuilder) -> None:
             builder.read_define(el)
         builder.bind_transforms(el)
         builder._resolve_expression_attributes(el)
+
+
+def _leave_out_misplaced_defines(builder: g.GDMLSceneBuilder) -> None:
+    for section in builder.root:
+        where = g.tag_name(section)
+        if where in {"define", "materials", "solids"} or all(
+            g.tag_name(el) != "define" for el in section.iter()
+        ):
+            continue
+        for el in list(section.iter()):
+            for define in g.children(el, "define"):
+                el.remove(define)
+                builder.scene.diagnose(
+                    "ignored-define",
+                    "warning",
+                    "geometry",
+                    "define",
+                    f"GDML <define> inside <{where}> ignored; Geant4 cannot load this "
+                    "file. Move it before the section, or into <materials> or <solids>.",
+                    identifier=where,
+                )
 
 
 class _Expander:

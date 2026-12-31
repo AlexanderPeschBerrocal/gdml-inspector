@@ -51,6 +51,8 @@ Some files that Geant4 cannot load because of the order are still drawn:
   constant from a later one gives an `unevaluable-expression` warning.
 - Solids, volumes and named transforms are found wherever they are defined, without
   a warning.
+- A `define` in another place, such as inside `structure`, is ignored with an
+  `ignored-define` warning.
 
 With `--backend pyg4ometry`, pyg4ometry gets one section of each kind with the
 contents of all. If a name is defined twice, or a `define` comes after a `loop`, the

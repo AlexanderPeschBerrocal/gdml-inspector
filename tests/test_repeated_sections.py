@@ -399,3 +399,21 @@ def test_diff_uses_the_material_that_geant4_finds_at_each_volume(write):
     ]
     assert "firstDefinition.type" in keys[0]
     assert "firstDefinition.type" not in keys[1]
+
+
+@pytest.mark.parametrize("where", ["structure", "volume"])
+def test_a_define_in_another_section_is_ignored(write, where):
+    # Geant4 stops with a ReadError.
+    misplaced = define(position(9))
+    world = volume("world", "world_box", ("leaf", AT_P))
+    if where == "volume":
+        world = world.replace("</volume>", f"{misplaced}</volume>")
+    else:
+        world = misplaced + world
+    sections = [materials(VACUUM), solids(WORLD_BOX, BOX), structure(LEAF, world)]
+    with pytest.raises(ValueError, match="Missing GDML position reference: p"):
+        load(write(*sections, SETUP))
+    path = write(define(position(5)), *sections, SETUP)
+    ignored = ("ignored-define", "structure")
+    assert load(path) == ([3, -2, -2, 7, 2, 2], [ignored])
+    assert not build_report(build_model(path), build_model(path), 1e-6)["complete"]
