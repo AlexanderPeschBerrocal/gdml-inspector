@@ -69,7 +69,8 @@ press Ctrl+C to stop the server.
 # Portable single HTML file (opens from file://, no network needed)
 gdml-inspector examples/detector.gdml --out exports/detector.html
 
-# Large detector: lazy export that loads subsystems on demand (needs HTTP)
+# Large detector: lazy export that loads subsystems on demand (needs HTTP).
+# Choose layers or click Load all in the viewer, or add --default-load all.
 gdml-inspector examples/detector.gdml --lazy --out exports/detector-lazy.html --serve
 
 # Compare two geometries: a report of the changes (exit code 1: there are some)

@@ -164,7 +164,9 @@ def test_explicit_options_change_the_output(tmp_path):
 def test_no_network_url_is_embedded(tmp_path):
     for lazy_mode in (False, True):
         _, output = export(tmp_path / str(lazy_mode), lazy_mode=lazy_mode)
-        assert re.findall(r"https?://", output.read_text(encoding="utf-8")) == []
+        # The lazy viewer names a local address for a page opened as file://.
+        urls = r"https?://(?!127\.0\.0\.1:8000/)"
+        assert re.findall(urls, output.read_text(encoding="utf-8")) == []
 
 
 def test_bundle_zip_is_deterministic_and_round_trips(tmp_path):

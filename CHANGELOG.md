@@ -185,8 +185,11 @@ Fixed in the single-file viewer and in comparisons:
   the wireframe was switched on. They could be nearly black on black (#204).
 - The navigation hint no longer covers the scale bar in narrow windows (#204).
 
-Fixed in the lazy viewer (#202):
+Fixed in the lazy viewer (#202, #205):
 
+- Instead of an empty scene, the viewer says that no layer is loaded and offers **Load
+  all**. A page opened as `file://` shows how to serve it, and one whose data is
+  missing says so.
 - Layers that were hidden while they loaded stay hidden, and are not loaded again by
   **Retry failed chunks**.
 - **Load view** resets hide and isolate, and names the parts of the view that could
