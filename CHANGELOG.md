@@ -75,8 +75,9 @@ Exports:
 - **`--strict` can fail for files that passed before.** These are now errors: solids
   that Geant4 cannot load, which are also no longer drawn (#196), and a placement
   `scale` with components other than 1 and -1, which no longer stretches the volume
-  (#197). With `--fail-on warning` or `--fail-on reference`, undefined materials
-  (#169) and unclear `<setup>` elements (#198) can fail too.
+  (#197). The `unit` of an inline `scale` counts too, as in Geant4: `-1` with
+  `unit="cm"` is -10 (#230). With `--fail-on warning` or `--fail-on reference`,
+  undefined materials (#169) and unclear `<setup>` elements (#198) can fail too.
 - **A file with several `<setup>` elements can show another world.** The setup named
   `Default` is used, as in Geant4, and no longer the first one. If its world does not
   exist, the export fails. Export such files again: `--reuse-assets` keeps the old

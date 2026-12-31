@@ -463,7 +463,11 @@ def parse_vec(el: ET.Element | None, unit_map: dict[str | None, float]) -> Vec3:
 def parse_scale(el: ET.Element | None) -> Vec3:
     if el is None:
         return (1.0, 1.0, 1.0)
-    return (f(el.attrib, "x", 1.0), f(el.attrib, "y", 1.0), f(el.attrib, "z", 1.0))
+    # Geant4 accepts a unit of any kind here, and multiplies by it. It ignores the
+    # unit of a named scale, which _parse_local() removes.
+    unit = QUANTITY_UNITS.get(el.attrib.get("unit"), 1.0)
+    x, y, z = (f(el.attrib, axis, 1.0) * unit for axis in "xyz")
+    return (x, y, z)
 
 
 def scale_signs(scale: Vec3) -> Vec3:
@@ -1857,6 +1861,11 @@ class GDMLSceneBuilder:
         dimensions and transforms whose units cannot be trusted.
         """
         solid_elements = set(solids.iter())
+        named_scales = {
+            el
+            for define in children(self.root, "define")
+            for el in children(define, "scale")
+        }
         for element in self.root.iter():
             construct = tag_name(element)
             checks: list[tuple[str, dict[str | None, float], str]] = []
@@ -1874,6 +1883,12 @@ class GDMLSceneBuilder:
                 checks = [("unit", LEN_UNITS, "mm")]
             elif construct in {"rotation", "firstrotation"}:
                 checks = [("unit", ANGLE_UNITS, "rad")]
+            elif construct == "scale":
+                checks = (
+                    []
+                    if element in named_scales
+                    else [("unit", QUANTITY_UNITS, "a factor of 1")]
+                )
             for attribute, units, fallback in checks:
                 unit = element.attrib.get(attribute)
                 if unit in units:
@@ -1996,9 +2011,10 @@ class GDMLSceneBuilder:
                 continue
             for pv in children(owner, "physvol"):
                 try:
-                    scale = parse_scale(transform_element(pv, "scale", self.scales))
+                    scale_el = transform_element(pv, "scale", self.scales)
                 except ValueError:
                     continue  # a missing definition, raised if this is placed
+                scale = parse_scale(scale_el)
                 if is_reflection_scale(scale):
                     continue
                 target = child(pv, "volumeref")
@@ -2038,6 +2054,12 @@ class GDMLSceneBuilder:
                 if 0 in scale:
                     effect += (
                         " 0 is taken as 1; in Geant4 it gives an invalid rotation."
+                    )
+                unit = scale_el.get("unit") if scale_el is not None else None
+                if QUANTITY_UNITS.get(unit, 1.0) != 1:
+                    effect += (
+                        f" Geant4 multiplies the components by the unit {unit!r}; "
+                        "remove the unit."
                     )
                 identifier = f"{parent}/{name}:{given}"
                 if ref in self.assemblies or min(scale) <= 0:
@@ -2175,6 +2197,7 @@ class GDMLSceneBuilder:
             for el in children(define, "rotation"):
                 self._register(self.rotations, "rotation", el)
             for el in children(define, "scale"):
+                el.attrib.pop("unit", None)  # Geant4 ignores it here
                 self._register(self.scales, "scale", el)
         loops.resolve(self)
         for el in list(solids_el):

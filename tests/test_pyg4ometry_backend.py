@@ -426,3 +426,25 @@ def test_solids_made_of_valid_ones_are_still_drawn(single_volume):
     )
     meta = pyg4ometry_builder(path).build()["meta"]
     assert meta["completeness"]["placements"]["represented"] == 1
+
+
+@pytest.mark.parametrize("nested", [False, True])
+def test_a_scale_with_a_unit_is_not_drawn_without_it(single_volume, nested):
+    # Geant4 11.4.0 builds a box of 20 x 40 x 120 mm.
+    name = "part" if nested else "shape"
+    solids = f"""<box name="b" x="2" y="4" z="6"/>
+<scaledSolid name="{name}"><solidref ref="b"/>
+  <scale x="1" y="1" z="2" unit="cm"/></scaledSolid>"""
+    if nested:
+        solids += (
+            '<union name="shape"><first ref="part"/><second ref="b"/>'
+            '<position x="1"/></union>'
+        )
+    meta = pyg4ometry_builder(single_volume(solids)).build()["meta"]
+    assert (
+        "pyg4ometry ignores the unit of a scale in shape; using the Python mesher."
+        in meta["warnings"]
+    )
+    same = solids.replace('unit="cm"', 'unit="mm"')
+    meta = pyg4ometry_builder(single_volume(same)).build()["meta"]
+    assert meta["warnings"] == []

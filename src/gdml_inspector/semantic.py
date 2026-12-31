@@ -496,7 +496,8 @@ class _Describer:
         elif kind == "rotation":
             scale, value_kind = base.ANGLE_UNITS.get(unit_text, 1.0), "angle"
         else:
-            scale, value_kind = 1.0, "number"
+            scale = base.QUANTITY_UNITS.get(unit_text, 1.0)
+            value_kind = "number"
         scale *= factor
         default = 1.0 if kind == "scale" else 0.0
         for axis in ("x", "y", "z"):

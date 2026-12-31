@@ -26,6 +26,7 @@ from .geometry import (
     shorten,
     tag_name,
 )
+from .units import QUANTITY_UNITS
 
 
 def maybe_call(obj: object, names: Sequence[str]) -> object | None:
@@ -587,19 +588,16 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             return
         self.pyg4ometry_solids = solid_dict
 
-    def _contains_rejected_solid(self, ref: str) -> bool:
-        """Whether Geant4 rejects a solid, or one that it is made of."""
-        if not self.rejected_solids:
-            return False
+    def _solid_and_parts(self, ref: str) -> Iterator[tuple[str, ET.Element]]:
+        """A solid and all solids that it is made of."""
         pending, seen = [ref], set()
         while pending:
             name = pending.pop()
-            if name in self.rejected_solids:
-                return True
             el = self.solids.get(name)
             if el is None or name in seen:
                 continue
             seen.add(name)
+            yield name, el
             pending.append(el.get("solid", ""))  # reflectedSolid
             pending.extend(
                 part.get("ref", "")
@@ -607,7 +605,22 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 # Booleans, scaledSolid and the nodes of a multiUnion
                 if tag_name(part) in {"first", "second", "solidref", "solid"}
             )
-        return False
+
+    def _contains_rejected_solid(self, ref: str) -> bool:
+        """Whether Geant4 rejects a solid, or one that it is made of."""
+        return bool(self.rejected_solids) and any(
+            name in self.rejected_solids for name, _ in self._solid_and_parts(ref)
+        )
+
+    def _has_scale_with_unit(self, ref: str) -> bool:
+        """Whether a scaledSolid in this solid has a scale with a unit, by which
+        Geant4 multiplies and which pyg4ometry's reader ignores."""
+        return any(
+            QUANTITY_UNITS.get(scale.get("unit"), 1.0) != 1
+            for _, el in self._solid_and_parts(ref)
+            if tag_name(el) == "scaledSolid"
+            for scale in children(el, "scale")
+        )
 
     def _moves_first_operand(self, ref: str) -> bool:
         """Whether a Boolean, or one it is made of, transforms its first
@@ -672,6 +685,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             reason = f"pyg4ometry missing solid reference: {ref}"
         elif self._moves_first_operand(ref):
             reason = f"pyg4ometry ignores the first operand's transform in {ref}"
+        elif self._has_scale_with_unit(ref):
+            reason = f"pyg4ometry ignores the unit of a scale in {ref}"
         elif not callable(getattr(solid, "mesh", None)):
             reason = f"pyg4ometry solid has no mesh() method: {ref}"
         else:

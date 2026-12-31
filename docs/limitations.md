@@ -24,7 +24,7 @@ raise rather than silently using identity transforms.
 | `<!ENTITY ... SYSTEM "file">` | Local files; see [below](#repeated-placements-and-dependencies) |
 | Constants, variables and numeric expressions | Basic arithmetic, parentheses and Geant4's functions, units (`2*cm`) and constants are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
-| Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
+| Unknown units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback (for a `scale`, no unit); strict export returns failure |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
 | Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
@@ -69,9 +69,16 @@ volume is in another place too. The inspector uses the given rotation. Rotations
 multiples of 90 degrees about the axes are not affected, nor is a scale of
 `(2, 2, 1)` with any rotation about z.
 
-A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
-have no scale, and `scaledSolid` and `reflectedSolid` are
-[unsupported solids](#solid-support-and-fidelity).
+Geant4 multiplies the components of an inline `scale` by its `unit`, which can be of
+any kind, and the inspector does the same: `-1` with `unit="cm"` is a scale of `-10`,
+with an `invalid-scale` error, while `unit="mm"` changes nothing. An unknown unit gives
+an `unknown-unit` error, and Geant4 cannot load the file. Both ignore the unit of a
+`scale` in `<define>` and of a `scaleref`.
+
+`paramvol` parameters, replicas and divisions have no scale, and `scaledSolid` and
+`reflectedSolid` are [unsupported solids](#solid-support-and-fidelity). With
+`--backend pyg4ometry`, a `scaledSolid` is drawn, but not if its scale has a unit such
+as `cm`, which pyg4ometry ignores.
 
 ### Repeated placements and dependencies
 

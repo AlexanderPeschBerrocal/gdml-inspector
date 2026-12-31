@@ -280,6 +280,22 @@ def test_a_unit_on_a_nested_element_has_no_effect(report, tag):
     assert report(_solid(tag, "mm", "rad"), nested)["changed"] == []
 
 
+def test_the_unit_of_a_scaled_solids_scale(report):
+    """Geant4 11.4.0 applies the unit of an inline scale, but not of a named one."""
+
+    def scaled(unit, z=2):
+        return (
+            '<scaledSolid name="shape"><solidref ref="world_box"/>'
+            f'<scale x="1" y="1" z="{z}" {unit}/></scaledSolid>'
+        )
+
+    assert report(scaled(""), scaled('unit="mm"'))["changed"] == []
+    changes = _solid_changes(report(scaled(""), scaled('unit="cm"')))
+    assert changes == {"scale.x": (1, 10, ""), "scale.y": (1, 10, "")} | {
+        "scale.z": (2, 20, "")
+    }
+
+
 def _cut_tube(x, z):
     return (
         '<cutTube name="shape" rmax="1" z="10" deltaphi="1" '
