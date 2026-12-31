@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO, cast
 
-from . import xmlfile
+from . import loops, xmlfile
 from .geometry import (
     BOOLEAN_SOLIDS,
     GDMLSceneBuilder,
@@ -23,9 +23,12 @@ from .geometry import (
     add_tri,
     children,
     has_volume,
+    numeric_keys,
+    quoted,
     shorten,
     tag_name,
 )
+from .units import LEN_UNITS, QUANTITY_UNITS
 
 
 def maybe_call(obj: object, names: Sequence[str]) -> object | None:
@@ -320,6 +323,89 @@ def describe_object(label: str, value: object, depth: int = 0) -> list[str]:
 _COPY_PREFIX = "gdml-inspector-"
 
 
+# Comparisons, logic, **, hexadecimal numbers and two matrix indices. pyg4ometry's
+# reader accepts them but calculates something else, or only prints a message:
+# (3>2)*5 is 15, and M[2,1] is M[1,2] or another element.
+_MISREAD = re.compile(r"[<>=!&|]|\*\*|\b0[xX]|\[[^\[\]]*,")
+_PART = re.compile(
+    r"(?P<value>(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|\w+)|[^\w\s]"
+)
+
+
+def _has_signed_power(text: str) -> bool:
+    """Whether a sign stands in front of a power. -2^2 is -4 in Geant4, but 4 in
+    pyg4ometry's reader, where the sign belongs to the 2."""
+    if "^" not in text:
+        return False
+    # For each open parenthesis, whether the current value has a sign.
+    signed = [False]
+    after_value = False
+    for part in _PART.finditer(text):
+        symbol = part[0]
+        if part["value"]:
+            after_value = True
+            continue
+        if symbol in ")]":
+            if len(signed) > 1:
+                signed.pop()
+            after_value = True
+            continue
+        if symbol in "([":
+            signed.append(False)
+        elif symbol == "^":
+            if signed[-1]:
+                return True
+        else:
+            signed[-1] = symbol in "+-" and not after_value
+        after_value = False
+    return False
+
+
+def _refuse_misread_numbers(element: ET.Element, in_solid: bool) -> None:
+    """In solids, this looks at everything that is not known to be a text, because
+    pyg4ometry has solids with more numbers than ours, such as PhiTwist."""
+    if in_solid:
+        keys = element.attrib.keys() - loops._TEXT_KEYS
+    else:
+        keys = numeric_keys(element) | {"value", "values", "coldim"}
+    texts = [element.attrib[key] for key in element.attrib if key in keys]
+    if element.tag == "matrix":  # each value is an expression
+        texts = [element.get("coldim", ""), *element.get("values", "").split()]
+    if element.tag == "expression":
+        texts.append(element.text or "")
+    for text in texts:
+        if _MISREAD.search(text) or _has_signed_power(text):
+            raise ValueError(f"its reader does not calculate {quoted(text)} correctly")
+
+
+def _merge_sections(root: ET.Element) -> None:
+    """pyg4ometry's reader takes only the first section of each kind, so give it one
+    with the contents of all, in document order. It evaluates everything in <define>
+    first, and stops at a name that is defined again."""
+    looped = False
+    defines: list[ET.Element] = []
+    for element in root.iter():
+        looped = looped or element.tag == "loop"
+        if element.tag == "define":
+            if looped and defines:
+                # Its values can depend on the last value of the loop variable.
+                raise ValueError(
+                    "a <define> after a <loop> requires the shared GDML reader"
+                )
+            defines.append(element)
+    for section in children(root, "materials") + children(root, "solids"):
+        for define in children(section, "define"):
+            section.remove(define)
+            root.append(define)
+    if len(defines) != len(children(root, "define")):
+        raise ValueError("a misplaced <define> requires the shared GDML reader")
+    kinds = [children(root, tag) for tag in ("materials", "solids", "structure")]
+    for sections in (defines, *kinds):
+        for section in sections[1:]:
+            sections[0].extend(section)
+            root.remove(section)
+
+
 @contextmanager
 def _checked_copy(gdml: Path) -> Iterator[Path]:
     """A private temporary file for pyg4ometry's reader, written from our own tree.
@@ -334,16 +420,23 @@ def _checked_copy(gdml: Path) -> Iterator[Path]:
         raise ValueError(
             "; ".join(f"{name}: {why}" for name, why in document.problems.items())
         )
+    in_solids = {
+        element
+        for solids in children(document.root, "solids")
+        for element in solids.iter()
+    }
     for element in document.root.iter():
         element.tag = tag_name(element)
         if element.tag == "file":
             raise ValueError("external files require the shared GDML reader")
         for key in [key for key in element.attrib if "}" in key]:
             del element.attrib[key]
+        _refuse_misread_numbers(element, element in in_solids)
         # The reader takes the first node in some elements, and lines that start
         # with "&" for entities, so the copy has no line breaks or indentation.
         element.text = " ".join((element.text or "").split()) or None
         element.tail = None
+    _merge_sections(document.root)
     # The reader takes the first setup and its first world, whatever their names are.
     used = Setups.read(document.root).used
     if used is not None:
@@ -587,19 +680,16 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             return
         self.pyg4ometry_solids = solid_dict
 
-    def _contains_rejected_solid(self, ref: str) -> bool:
-        """Whether Geant4 rejects a solid, or one that it is made of."""
-        if not self.rejected_solids:
-            return False
+    def _solid_and_parts(self, ref: str) -> Iterator[tuple[str, ET.Element]]:
+        """A solid and all solids that it is made of."""
         pending, seen = [ref], set()
         while pending:
             name = pending.pop()
-            if name in self.rejected_solids:
-                return True
             el = self.solids.get(name)
             if el is None or name in seen:
                 continue
             seen.add(name)
+            yield name, el
             pending.append(el.get("solid", ""))  # reflectedSolid
             pending.extend(
                 part.get("ref", "")
@@ -607,7 +697,28 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
                 # Booleans, scaledSolid and the nodes of a multiUnion
                 if tag_name(part) in {"first", "second", "solidref", "solid"}
             )
-        return False
+
+    def _contains_rejected_solid(self, ref: str) -> bool:
+        """Whether Geant4 rejects a solid, or one that it is made of."""
+        return bool(self.rejected_solids) and any(
+            name in self.rejected_solids for name, _ in self._solid_and_parts(ref)
+        )
+
+    def _missed_unit(self, ref: str) -> str:
+        """What in this solid, or one that it is made of, has a unit that Geant4
+        applies but pyg4ometry's reader ignores; empty if nothing."""
+        for _, el in self._solid_and_parts(ref):
+            kind = tag_name(el)
+            if kind == "scaledSolid" and any(
+                QUANTITY_UNITS.get(scale.get("unit"), 1.0) != 1
+                for scale in children(el, "scale")
+            ):
+                return "scale"
+            if kind == "tessellated" and any(
+                LEN_UNITS.get(facet.get("lunit"), 1.0) != 1 for facet in el
+            ):
+                return "facet"
+        return ""
 
     def _moves_first_operand(self, ref: str) -> bool:
         """Whether a Boolean, or one it is made of, transforms its first
@@ -672,6 +783,8 @@ class Pyg4ometrySceneBuilder(GDMLSceneBuilder):
             reason = f"pyg4ometry missing solid reference: {ref}"
         elif self._moves_first_operand(ref):
             reason = f"pyg4ometry ignores the first operand's transform in {ref}"
+        elif part := self._missed_unit(ref):
+            reason = f"pyg4ometry ignores the unit of a {part} in {ref}"
         elif not callable(getattr(solid, "mesh", None)):
             reason = f"pyg4ometry solid has no mesh() method: {ref}"
         else:

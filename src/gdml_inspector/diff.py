@@ -49,6 +49,7 @@ DEFAULT_RELATIVE_TOLERANCE = 1e-9
 HARMLESS_DIAGNOSTICS = {
     "duplicate-definition": "the definition that Geant4 uses is compared",
     "empty-loop": "Geant4 does not run the loop either",
+    "ignored-unit": "the unit that Geant4 uses is compared",
     "invalid-solid": "all parameters are compared, whether Geant4 accepts them or not",
     # Reported with the placements concerned, so not for unused definitions.
     "missing-solid-reference": "the placements of the solid are uncomparable",

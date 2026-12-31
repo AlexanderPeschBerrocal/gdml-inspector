@@ -417,12 +417,12 @@ def _copynumber(text: str) -> int | str:
 
 
 def read_auxiliary(
-    parent: ET.Element | None, in_userinfo: bool = False
+    parent: ET.Element, in_userinfo: bool = False
 ) -> tuple[Auxiliary, ...]:
     """The auxiliary entries in an element, sorted. Geant4 passes their text on as it
     is, so only an application knows whether "1" and "1.0" mean the same."""
     entries: list[Auxiliary] = []
-    for el in () if parent is None else base.children(parent, "auxiliary"):
+    for el in base.children(parent, "auxiliary"):
         kind, value = el.get("auxtype", ""), el.get("auxvalue", "")
         if in_userinfo and kind == "volume":
             # Geant4 writes the volumes of a region with an address.
@@ -437,7 +437,7 @@ class _Describer:
     def __init__(self, walker: _StructureWalker) -> None:
         self.walker = walker
         main = base.FileScope(
-            walker.constants, walker.matrices, base.child(walker.root, "materials")
+            walker.constants, walker.matrices, base.children(walker.root, "materials")
         )
         self.scopes = {
             prefix: materials.Scope(prefix, names)
@@ -482,7 +482,9 @@ class _Describer:
         if base.tag_name(el) == "reflectedSolid":  # names its solid in an attribute
             part = el.attrib.get("solid", "")
             self._solid_into(part, f"{prefix}solid.", out, ancestors | {ref})
-        self._children(el, prefix, out, lunit, aunit, ancestors | {ref})
+        # Geant4 reads the lengths of its parts in its lunit, never in a "unit".
+        part_unit = base.LEN_UNITS.get(el.get("lunit"), 1.0)
+        self._children(el, prefix, out, part_unit, aunit, ancestors | {ref})
         self.scope = outer
 
     @staticmethod
@@ -572,17 +574,10 @@ class _Describer:
             index = counts.get(tag, 0)
             counts[tag] = index + 1
             child_prefix = f"{prefix}{tag}[{index}]."
-            # Geant4 reads the units of a nested element from the solid. Only the
-            # mesher also accepts them on a zplane. See _vertices for facets.
-            child_lunit, child_aunit = (
-                self._units(child_el.attrib, lunit, aunit)
-                if tag == "zplane"
-                else (lunit, aunit)
-            )
-            self._attributes(child_el, child_prefix, out, child_lunit, child_aunit)
-            self._children(
-                child_el, child_prefix, out, child_lunit, child_aunit, ancestors
-            )
+            # Geant4 reads the units of a nested element from the solid. See
+            # _vertices for facets.
+            self._attributes(child_el, child_prefix, out, lunit, aunit)
+            self._children(child_el, child_prefix, out, lunit, aunit, ancestors)
 
     def _transform(
         self, el: ET.Element, tag: str, kind: str, prefix: str, out: Description
@@ -617,7 +612,8 @@ class _Describer:
         elif kind == "rotation":
             scale, value_kind = base.ANGLE_UNITS.get(unit_text, 1.0), "angle"
         else:
-            scale, value_kind = 1.0, "number"
+            scale = base.QUANTITY_UNITS.get(unit_text, 1.0)
+            value_kind = "number"
         scale *= factor
         default = 1.0 if kind == "scale" else 0.0
         for axis in ("x", "y", "z"):
@@ -963,7 +959,13 @@ def build_model(path: Path) -> SemanticModel:
         solids=walker.solid_descriptions,
         materials=walker.material_descriptions,
         external_materials=walker.external_materials,
-        userinfo=read_auxiliary(base.child(walker.root, "userinfo"), True),
+        userinfo=tuple(
+            sorted(
+                entry
+                for section in base.children(walker.root, "userinfo")
+                for entry in read_auxiliary(section, True)
+            )
+        ),
         diagnostics=base.diagnostics_list(walker.scene.diagnostics),
         uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,

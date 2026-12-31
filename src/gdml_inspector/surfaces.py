@@ -82,7 +82,7 @@ class Reader:
     def __init__(
         self,
         prefixes: Iterable[str],
-        order: Iterable[tuple[str, ET.Element | None]],
+        order: Iterable[tuple[str, ET.Element]],
         assemblies: Collection[str],
         names: Mapping[ET.Element, str],
         mirrors: Callable[[ET.Element], bool],
@@ -103,9 +103,9 @@ class Reader:
         self.lost: dict[str, list[str]] = {}
         early: list[tuple[str, ET.Element]] = []
         for prefix, el in order:
-            if el is None:
-                continue
             tag, name = base.tag_name(el), el.get("name", "")
+            if tag == "materials":
+                continue
             if tag == "opticalsurface":
                 self.optical.setdefault(name.removeprefix(prefix), (prefix, el))
             elif tag == "volume":

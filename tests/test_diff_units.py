@@ -274,10 +274,29 @@ def test_units_apply_to_the_values_geant4_applies_them_to(report, tag):
         assert changes == {name: (1, 1e-3, "rad") for name in angles}
 
 
-@pytest.mark.parametrize("tag", ["xtru", "genericPolycone", "genericPolyhedra"])
-def test_a_unit_on_a_nested_element_has_no_effect(report, tag):
-    nested = _solid(tag, "mm", "rad", child_attributes='lunit="cm"')
+@pytest.mark.parametrize("unit", ['lunit="cm"', 'unit="cm"', 'lunit="nonsense"'])
+@pytest.mark.parametrize(
+    "tag", ["polycone", "polyhedra", "xtru", "genericPolycone", "genericPolyhedra"]
+)
+def test_a_unit_on_a_nested_element_has_no_effect(report, tag, unit):
+    nested = _solid(tag, "mm", "rad", child_attributes=unit)
     assert report(_solid(tag, "mm", "rad"), nested)["changed"] == []
+
+
+def test_the_unit_of_a_scaled_solids_scale(report):
+    """Geant4 11.4.0 applies the unit of an inline scale, but not of a named one."""
+
+    def scaled(unit, z=2):
+        return (
+            '<scaledSolid name="shape"><solidref ref="world_box"/>'
+            f'<scale x="1" y="1" z="{z}" {unit}/></scaledSolid>'
+        )
+
+    assert report(scaled(""), scaled('unit="mm"'))["changed"] == []
+    changes = _solid_changes(report(scaled(""), scaled('unit="cm"')))
+    assert changes == {"scale.x": (1, 10, ""), "scale.y": (1, 10, "")} | {
+        "scale.z": (2, 20, "")
+    }
 
 
 def _cut_tube(x, z):

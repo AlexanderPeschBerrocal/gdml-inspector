@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/actions/workflows/ci.yml"><img src="https://github.com/AlexanderPeschBerrocal/gdml-inspector/actions/workflows/ci.yml/badge.svg?branch=main" alt="Tests"></a>
   <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/releases/latest"><img src="https://img.shields.io/github/v/release/AlexanderPeschBerrocal/gdml-inspector" alt="Latest release"></a>
+  <a href="https://gdml-inspector.readthedocs.io/"><img src="https://app.readthedocs.org/projects/gdml-inspector/badge/?version=latest" alt="Documentation"></a>
   <a href="https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-BSD--3--Clause-green" alt="BSD-3-Clause license"></a>
 </p>
 
@@ -96,20 +97,20 @@ print(len(geometry.placements), geometry.bounds, geometry.diagnostics)
 
 Every export reports what it drew, approximated or left out. The meshes are for
 visual inspection, not authoritative geometry validation; see
-[fidelity and limitations](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/limitations.md) before relying on a result.
+[fidelity and limitations](https://gdml-inspector.readthedocs.io/page/limitations.html) before relying on a result.
 
 ## Documentation
 
-The [documentation index](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/README.md) links all guides, including:
+The guides are on [gdml-inspector.readthedocs.io](https://gdml-inspector.readthedocs.io/), including:
 
-- [User guide](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/user-guide.md): viewer controls, export options, comparison and sharing.
-- [Fidelity and limitations](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/limitations.md): supported GDML constructs and caveats.
-- [Python API](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/api.md): placements, meshes, transforms and diagnostics.
-- [Changelog](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/CHANGELOG.md) and [roadmap](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/roadmap/README.md).
+- [User guide](https://gdml-inspector.readthedocs.io/page/user-guide.html): viewer controls, export options, comparison and sharing.
+- [Fidelity and limitations](https://gdml-inspector.readthedocs.io/page/limitations.html): supported GDML constructs and caveats.
+- [Python API](https://gdml-inspector.readthedocs.io/page/api.html): placements, meshes, transforms and diagnostics.
+- [Changelog](https://gdml-inspector.readthedocs.io/page/changelog.html) and [roadmap](https://gdml-inspector.readthedocs.io/page/roadmap/README.html).
 
 ## Contributing
 
-Bug reports and pull requests are welcome. See [contributing](https://github.com/AlexanderPeschBerrocal/gdml-inspector/blob/main/docs/contributing.md)
+Bug reports and pull requests are welcome. See [contributing](https://gdml-inspector.readthedocs.io/page/contributing.html)
 for the development setup and checks.
 
 ## License and acknowledgements

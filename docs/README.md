@@ -1,5 +1,8 @@
 # Documentation
 
+These guides are also on [gdml-inspector.readthedocs.io](https://gdml-inspector.readthedocs.io/),
+with a search.
+
 Start with the project README to [install GDML Inspector](../README.md#installation)
 and [open the bundled detector example](../README.md#quick-start).
 
@@ -25,8 +28,3 @@ and [open the bundled detector example](../README.md#quick-start).
 
 [The roadmap](roadmap/README.md) links remaining work to GitHub issues.
 [The changelog](../CHANGELOG.md) records shipped changes and compatibility policy.
-
-Usage belongs in the user guide, fidelity caveats in limitations, internal
-contracts in architecture/export formats, and measurements in benchmarks.
-Historical results retain their original scope; they are not current performance
-or conformance guarantees.

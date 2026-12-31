@@ -17,19 +17,21 @@ raise rather than silently using identity transforms.
 
 | Construct | Current behaviour |
 | --- | --- |
+| Several `define`, `materials`, `solids`, `structure` or `userinfo` sections | All are read in document order, as in Geant4; see [sections](#sections) |
 | `replicavol`, `divisionvol` | Box along x/y/z and tube along z/rho/phi, with a matching daughter solid type |
 | `paramvol` | Consecutive `parameters` entries with `box_dimensions` under `parameterised_position_size` |
 | `loop` | Expanded in `solids`, `structure` and `volume`, as in Geant4; see [loops](#loops) |
 | `physvol/file` | Local relative paths, optional `volname`, nested files and named transforms |
 | `<!ENTITY ... SYSTEM "file">` | Local files; see [below](#repeated-placements-and-dependencies) |
-| Constants, variables and numeric expressions | Basic arithmetic, parentheses and Geant4's functions, units (`2*cm`) and constants are evaluated without Python `eval`; unresolved expressions warn and use the attribute's default |
+| Constants, variables and numeric expressions | The same as in Geant4: arithmetic, comparisons, `&&` and `\|\|`, functions, units (`2*cm`) and constants; see [below](#expressions) |
 | `quantity`, `matrix`, `expression` | Quantities in any Geant4 unit, numeric matrices and scalar expressions in definition order |
-| Unknown length/angle units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback; strict export returns failure |
+| Unknown units | The units in Geant4's table are known; others give an `unknown-unit` error diagnostic and mm/rad fallback (for a `scale`, no unit); strict export returns failure |
+| `lunit` or `unit` on a `zplane`, `rzpoint`, `twoDimVertex` or `section` | Ignored, as in Geant4: the `lunit` of the solid counts. An `ignored-unit` warning if the two differ |
 | Duplicate solid, volume or assembly names | Warning; the first definition is used, as in Geant4 |
-| Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4 |
+| Duplicate `position`, `rotation` or `scale` names in `define` | Warning; the last definition is used, as in Geant4. If the definitions are in different `define` sections, each reference uses the last one before it |
 | Duplicate constant, variable, quantity, expression or matrix names | Warning; the last definition is used. Geant4 normally rejects such files |
 | `scale` of a placement | Reflections (components of 1 and -1). Other values give an `invalid-scale` error; see [below](#placement-scales) |
-| Undefined material | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
+| Undefined material, or one that is defined after a volume that uses it | Warning; Geant4 cannot load the file. All volumes are checked, also unused ones. Names starting with `G4_` are taken to be in Geant4's database, and the parts of a mixture are not checked |
 | No `<setup>` with a world | Warning; the last volume is used as the world. Geant4 finds no world in such a file. An external file only needs one if it is placed without `volname` |
 | Several `<setup>` elements | The one named `Default` is used, as in Geant4, or the only one that names a world. If they name different worlds, a `several-worlds` warning names the one used and the others. If several names are given and none is `Default`, Geant4 finds no world by default: a `missing-setup` warning, and the first is used. The last world of a repeated name counts. The same holds for external files without `volname`. If the world used does not exist, the export stops; an external file gives an `external-file` error and is left out |
 | Cyclic references or nesting beyond 256 levels | Actionable error, including cyclic Boolean operand references |
@@ -38,6 +40,24 @@ Geometry lengths normalize to mm. Unitless angles default to radians. Physical
 placement rotations use Geant4's inverse convention, with scale applied before
 rotation. Boolean operand rotations are used as supplied, not inverted. The
 [reference comparison](reference-validation.md) checks a subset of these conventions.
+
+### Sections
+
+A file can have several sections of each kind, in any order, and `define` can also
+be inside `materials` and `solids`. Geant4 reads them from top to bottom, and
+something must be defined before it is used. The inspector follows the same order.
+Some files that Geant4 cannot load because of the order are still drawn:
+
+- The first `define` is read before everything else. An expression that needs a
+  constant from a later one gives an `unevaluable-expression` warning.
+- Solids, volumes and named transforms are found wherever they are defined, without
+  a warning.
+- A `define` in another place, such as inside `structure`, is ignored with an
+  `ignored-define` warning.
+
+With `--backend pyg4ometry`, pyg4ometry gets one section of each kind with the
+contents of all. If a name is defined twice, or a `define` comes after a `loop`, the
+Python mesher is used, with a `pyg4ometry-fallback` warning.
 
 ### Placement scales
 
@@ -69,9 +89,16 @@ volume is in another place too. The inspector uses the given rotation. Rotations
 multiples of 90 degrees about the axes are not affected, nor is a scale of
 `(2, 2, 1)` with any rotation about z.
 
-A `unit` on a `scale` is ignored. `paramvol` parameters, replicas and divisions
-have no scale, and `scaledSolid` and `reflectedSolid` are
-[unsupported solids](#solid-support-and-fidelity).
+Geant4 multiplies the components of an inline `scale` by its `unit`, which can be of
+any kind, and the inspector does the same: `-1` with `unit="cm"` is a scale of `-10`,
+with an `invalid-scale` error, while `unit="mm"` changes nothing. An unknown unit gives
+an `unknown-unit` error, and Geant4 cannot load the file. Both ignore the unit of a
+`scale` in `<define>` and of a `scaleref`.
+
+`paramvol` parameters, replicas and divisions have no scale, and `scaledSolid` and
+`reflectedSolid` are [unsupported solids](#solid-support-and-fidelity). With
+`--backend pyg4ometry`, a `scaledSolid` is drawn, but not if its scale has a unit such
+as `cm`, which pyg4ometry ignores.
 
 ### Repeated placements and dependencies
 
@@ -124,12 +151,32 @@ A quantity becomes a scalar in Geant4's internal units, so lengths are in mm,
 angles in radians and energies in MeV. The same holds for units in expressions.
 A consuming attribute applies its own unit multiplier, so use base units on that
 attribute to avoid scaling twice. Matrices use whitespace-separated expressions in row-major order,
-with one-based `M[row,column]` indexing and `M[row]` for one column.
+with one-based `M[row,column]` indexing.
 No dimensional analysis is performed. Unknown quantity units are errors.
 A definition with the name of a predefined unit or constant, such as `m` or `e`,
-replaces it with a warning; Geant4 rejects such files. Repeated powers without
-parentheses differ: `2^3^2` is 2^9 here and 8^2 in Geant4.
-Invalid matrices and unresolved expressions warn.
+replaces it with a warning; Geant4 rejects such files.
+
+### Expressions
+
+Expressions are read like in Geant4 11.4, without Python's `eval`. Some rules are
+unusual: `2^3^2` is 8^2, `010` is ten, an empty value is 0, and a name must start with
+a letter. A matrix with one row or one column takes one index, `M[2]`, and never two.
+Geant4 rejects `%`, numbers such as `1_0`, and results outside the range of a number,
+such as `exp(1000)`. Two cases differ on purpose: an infinite result, which
+Geant4 accepts, and a matrix index without its closing bracket.
+
+A solid with a number that cannot be evaluated, also in a position, rotation or scale
+that it names, is an [invalid solid](#invalid-solids). Numbers that Geant4 does not read,
+such as `r` of a `box`, only give a warning; for solid types that only pyg4ometry can
+mesh, all numbers count. Elsewhere, such as in the position of a placement, there is a
+warning and the default value is used. Invalid matrices and definitions warn too, and
+what uses them cannot be evaluated.
+
+pyg4ometry's reader calculates some expressions differently: comparisons, `&&`, `||`,
+`**`, hexadecimal numbers, a sign in front of a power (`-2^2`) and two matrix indices
+(`M[2,1]`). If a file has them in its definitions, solids or placements, all its solids
+are meshed by the Python backend, with a `pyg4ometry-fallback` diagnostic. Solids that
+only pyg4ometry can mesh are then not drawn.
 
 ### Loops
 
@@ -157,7 +204,8 @@ out with an `unsupported-loop` error, which fails `--strict`.
 All curved shapes are tessellations. `--quality` controls polygon resolution,
 not a physical error tolerance. It sets the segments per full turn; pyg4ometry
 also uses that number of stacks. No pyg4ometry version is a guarantee of complete
-support.
+support. Its reader ignores the `lunit` of the facets of a `tessellated` solid, which
+is then taken from the Python mesher, with a `pyg4ometry-fallback` diagnostic.
 
 Lengths follow Geant4's GDML reader: `trd`, `trap` and `para` give full lengths (`z`,
 `y1`, `x1`, ...), `eltube` gives its semi-axes `dx`, `dy` and half-length `dz`, and `polyhedra` radii are distances from the axis to the side
@@ -184,7 +232,8 @@ cuts of a `cutTube` that cross, and an r-z outline of a `polycone` or `polyhedra
 that crosses itself. As in Geant4's GDML reader, a missing number is 0, also
 `deltaphi` and `deltatheta`. All solids of a file are checked, also unused ones,
 those of undrawn volumes and further definitions of a name, because Geant4 creates
-them all.
+them all. A solid is also invalid if one of its numbers cannot be
+[evaluated](#expressions).
 
 The limits are those of Geant4's constructors with its default tolerance of
 1e-9 mm. What Geant4 loads is drawn, even if it makes little sense, such as a `cone`
@@ -194,9 +243,10 @@ all facets in one plane, and a `cone` with `rmin` equal to `rmax` at both ends. 
 is also an `invalid-solid` error, reported when the solid would be drawn. So is a
 valid solid smaller than about 0.1 µm, because triangles up to 5e-9 mm² are left out.
 
-Solids with a number that could not be evaluated, also in a vertex of a `tet`, and
-solid types that only pyg4ometry can mesh are not checked. An `xtru` outline that
-crosses itself is only found if it cannot be meshed or has four corners. Replicas and
+The dimensions of solid types that only pyg4ometry can mesh are not checked, only
+whether their numbers can be evaluated. The sections of an `xtru` are used in the order
+of the file: Geant4 does not read `zOrder`. An `xtru`
+outline that crosses itself is only found if it cannot be meshed or has four corners. Replicas and
 divisions are not expanded if the solid of the mother or the daughter is invalid, and
 a `paramvol` if that of the daughter is.
 

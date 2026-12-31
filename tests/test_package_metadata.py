@@ -67,7 +67,7 @@ def test_project_urls_lead_to_the_documentation_and_the_changelog():
     repository = urls["Repository"]
     assert urls == {
         "Repository": repository,
-        "Documentation": f"{repository}/blob/main/docs/README.md",
+        "Documentation": "https://gdml-inspector.readthedocs.io/",
         "Changelog": f"{repository}/blob/main/CHANGELOG.md",
         "Issues": f"{repository}/issues",
     }

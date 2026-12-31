@@ -20,9 +20,9 @@ def _required(el: ET.Element, tag: str) -> ET.Element:
 
 
 def _number(text: str) -> float:
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError("non-finite dimension")
+    value = g.plain_number(text)
+    if value is None:
+        raise ValueError(f"{g.quoted(text)} is not a number")
     return value
 
 
@@ -283,8 +283,13 @@ class _SharedNames:
         self.open: list[str] = []  # volumes whose daughters are being read
         self.reported: set[tuple[str, str]] = set()
 
-    def read_solids(self, document: g.GDMLSceneBuilder, prefix: str) -> None:
-        for name, solid in document.solids.items():
+    def read_solids(
+        self, document: g.GDMLSceneBuilder, prefix: str, section: ET.Element
+    ) -> None:
+        for solid in section:
+            name = solid.get("name", "")
+            if document.solids.get(name) is not solid:
+                continue
             for part, key in _solid_references(solid):
                 self.redirect_solid(document, prefix, part, key)
             self.solids.setdefault(
@@ -373,33 +378,37 @@ _SURFACES = {"skinsurface", "bordersurface"}
 _PLACEMENTS = {"physvol", "replicavol", "divisionvol", "paramvol"}
 
 
-def _read_header(
-    builder: g.GDMLSceneBuilder, document: g.GDMLSceneBuilder, prefix: str
+def _read_optical_surfaces(
+    builder: g.GDMLSceneBuilder, prefix: str, solids: ET.Element
 ) -> None:
-    """What Geant4 reads of a file before its <structure>."""
-    builder.reading_order.append((prefix, None))
     builder.reading_order.extend(
-        (prefix, surface)
-        for surface in g.children(_required(document.root, "solids"), "opticalsurface")
+        (prefix, surface) for surface in g.children(solids, "opticalsurface")
     )
 
 
 def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     """Read each dependency once in its own expression scope."""
-    materials = g.material_names(builder.root)
+    materials: set[str] = set()  # those read so far
     if not any(g.tag_name(el) == "file" for el in builder.root.iter()):
-        structure = _required(builder.root, "structure")
-        _read_header(builder, builder, "")
-        for el in structure:
-            if g.tag_name(el) in _SURFACES:
-                builder.reading_order.append(("", el))
-            elif g.tag_name(el) == "volume":
-                builder.reading_order.append(("", el))
-                builder.check_material(el, materials)
-                builder.reading_order.extend(
-                    ("", pv) for pv in el if g.tag_name(pv) in _PLACEMENTS
-                )
-        builder.check_scales(structure)
+        own = g.material_names(*g.children(builder.root, "materials"))
+        for section in builder.root:
+            tag = g.tag_name(section)
+            if tag == "materials":
+                builder.reading_order.append(("", section))
+                materials |= g.material_names(section)
+            elif tag == "solids":
+                _read_optical_surfaces(builder, "", section)
+            elif tag == "structure":
+                for el in section:
+                    if g.tag_name(el) in _SURFACES:
+                        builder.reading_order.append(("", el))
+                    elif g.tag_name(el) == "volume":
+                        builder.reading_order.append(("", el))
+                        builder.check_material(el, materials, own)
+                        builder.reading_order.extend(
+                            ("", pv) for pv in el if g.tag_name(pv) in _PLACEMENTS
+                        )
+                builder.check_scales(section)
         return
     root = builder.gdml.resolve()
     loaded: dict[Path, tuple[str, g.GDMLSceneBuilder]] = {}
@@ -411,15 +420,32 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
     def visit(
         document: g.GDMLSceneBuilder, prefix: str, stack: tuple[Path, ...]
     ) -> None:
-        _read_header(builder, document, prefix)
-        names.read_solids(document, prefix)
-        structure = _required(document.root, "structure")
+        own = g.material_names(*g.children(document.root, "materials"))
+        for section in document.root:
+            tag = g.tag_name(section)
+            if tag == "materials":
+                builder.reading_order.append((prefix, section))
+                # Geant4 shares materials between files, in reading order.
+                materials.update(g.material_names(section))
+            elif tag == "solids":
+                _read_optical_surfaces(builder, prefix, section)
+                names.read_solids(document, prefix, section)
+            elif tag == "structure":
+                read_structure(document, prefix, stack, section, own)
+
+    def read_structure(
+        document: g.GDMLSceneBuilder,
+        prefix: str,
+        stack: tuple[Path, ...],
+        structure: ET.Element,
+        own: set[str],
+    ) -> None:
         for parent in structure:
             is_volume = g.tag_name(parent) == "volume"
             if is_volume:
                 builder.reading_order.append((prefix, parent))
                 names.read_volume(document, prefix, parent)
-                builder.check_material(parent, materials)
+                builder.check_material(parent, materials, own)
             elif g.tag_name(parent) in _SURFACES:
                 builder.reading_order.append((prefix, parent))
             for pv in parent:
@@ -466,8 +492,6 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                         nested.placement_names = builder.placement_names
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
                         loaded[path] = (file_prefix, nested)
-                        # Geant4 shares materials between files, in reading order.
-                        materials.update(g.material_names(nested.root))
                         builder.dependencies[path] = g.source_digest(path).split(":")[1]
                         builder.dependencies.update(nested.dependencies)
                         visit(nested, file_prefix, (*stack, path))
@@ -598,7 +622,7 @@ def _merge_document(
         for key in ("vertex1", "vertex2", "vertex3", "vertex4"):
             if key in node.attrib:
                 node.set(key, prefix + node.attrib[key])
-    solids = list(_required(nested.root, "solids"))
+    solids = [el for section in g.children(nested.root, "solids") for el in section]
     for solid in solids:
         if g.tag_name(solid) == "loop":
             solids.extend(solid)  # its solids, once per nesting level
@@ -606,7 +630,7 @@ def _merge_document(
             solid.set("name", prefix + solid.attrib["name"])
     nested._parse_local()
     builder.scopes[prefix] = g.FileScope(
-        nested.constants, nested.matrices, g.child(nested.root, "materials")
+        nested.constants, nested.matrices, g.children(nested.root, "materials")
     )
     builder.solids.update(nested.solids)
     builder.rejected_solids.update(nested.rejected_solids)
