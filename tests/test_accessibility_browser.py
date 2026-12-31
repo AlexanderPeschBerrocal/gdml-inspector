@@ -226,3 +226,13 @@ def test_panes_use_the_comparison_pages_own_switch(review):
     assert not pane.is_visible("#controlPanel")
     review.check("#showControls")
     pane.wait_for_selector("#controlPanel", state="visible")
+
+
+@pytest.mark.parametrize("box", ["fillSurfaces", "invertFilter"])
+def test_a_checkbox_is_not_stretched_away_from_its_label(
+    watched_page, lazy_scene_standalone, box
+):
+    page = watched_page.page
+    page.goto(lazy_scene_standalone.as_uri())
+    # A browser draws the tick box in the middle of a wider element.
+    assert page.locator(f"#{box}").bounding_box()["width"] < 25
