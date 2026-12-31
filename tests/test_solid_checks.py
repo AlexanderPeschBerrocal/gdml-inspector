@@ -310,6 +310,15 @@ def test_a_tet_names_its_unevaluable_vertex(single_volume):
     }
 
 
+def test_a_define_among_the_solids_is_not_called_a_solid(build):
+    _, meta = build(
+        '<define><position name="p" x="unknown_name"/></define>'
+        '<box name="shape" x="2" y="4" z="6"/>'
+    )
+    assert "invalid-solid" not in {d["code"] for d in meta["diagnostics"]}
+    assert meta["objects"] == 1
+
+
 def moved(triangles, *offset):
     return [
         tuple(tuple(v + o for v, o in zip(p, offset, strict=True)) for p in t)

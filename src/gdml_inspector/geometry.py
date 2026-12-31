@@ -2353,8 +2353,8 @@ class GDMLSceneBuilder:
             )
         }
         for el in solids:
-            if tag_name(el) == "loop":
-                continue  # not expanded, which has its own diagnostic
+            if tag_name(el) in {"loop", "define"}:
+                continue  # no solid; what is wrong in it has its own diagnostic
             reason = (
                 self._unevaluated(el)
                 or self._broken_definition(el, broken)
