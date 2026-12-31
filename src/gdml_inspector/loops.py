@@ -32,13 +32,13 @@ def resolve(builder: g.GDMLSceneBuilder) -> None:
     """Evaluate every expression attribute, expanding loops on the way."""
     if not any(g.tag_name(el) == "loop" for el in builder.root.iter()):
         for el in builder.root.iter():
-            _record_names(builder, el)
+            record_names(builder, el)
             builder._resolve_expression_attributes(el)
         return
     _Expander(builder).walk(builder.root)
 
 
-def _record_names(builder: g.GDMLSceneBuilder, el: ET.Element) -> None:
+def record_names(builder: g.GDMLSceneBuilder, el: ET.Element) -> None:
     """Remember the names with brackets outside loops. Geant4 solves these only in the
     names of placements, with the values that the variables have here."""
     for key in ("name", "ref"):
@@ -51,10 +51,9 @@ def _record_names(builder: g.GDMLSceneBuilder, el: ET.Element) -> None:
 
 def _solve_brackets(builder: g.GDMLSceneBuilder, text: str) -> str:
     def solve(match: re.Match[str]) -> str:
-        # Geant4 takes an empty index for 0.
-        return "".join(
-            f"_{_integer(builder, index or '0') - 1}" for index in match[1].split(",")
-        )
+        # Geant4 takes an empty index for 0, but not one of spaces.
+        indices = [(index or "0").strip() for index in match[1].split(",")]
+        return "".join(f"_{_integer(builder, index) - 1}" for index in indices)
 
     return _BRACKETS.sub(solve, text)
 
@@ -85,7 +84,7 @@ class _Expander:
         if self.running:
             self._solve_names(el)
         else:
-            _record_names(self.builder, el)
+            record_names(self.builder, el)
         if self.compared:
             self._solve_numbers(el)
         self.builder._resolve_expression_attributes(el)

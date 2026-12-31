@@ -299,6 +299,9 @@ containers are all included and no budget applies. Remaining limits:
   with `Referenced physvol ... was not found`, or get another placement than the one
   with this name. The comparison does not imitate this and uses the first placement of
   the name.
+- Placements whose paths are equal except for the addresses in the names, such as
+  `wrap0x3` and `wrap0x4` in the same volume, cannot be told apart as the partner of a
+  border surface. If two such partners are swapped, the comparison does not find it.
 - Geant4 mirrors a volume by making another one without its skin surface and without
   the border surfaces inside it. Such copies have no surfaces in the comparison.
 - Solid attributes are classified by name as lengths, angles or dimensionless

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from . import geometry as g
-from . import xmlfile
+from . import loops, xmlfile
 
 
 def _required(el: ET.Element, tag: str) -> ET.Element:
@@ -463,6 +463,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                             referenced=builder.referenced,
                         )
                         nested.scene = builder.scene
+                        nested.placement_names = builder.placement_names
                         file_prefix = _merge_document(builder, nested, len(loaded) + 1)
                         loaded[path] = (file_prefix, nested)
                         # Geant4 shares materials between files, in reading order.
@@ -518,7 +519,7 @@ def resolve_files(builder: g.GDMLSceneBuilder) -> None:
                     )
                     continue
                 pv.remove(file)
-                ET.SubElement(pv, "volumeref", ref=target)
+                loops.record_names(document, ET.SubElement(pv, "volumeref", ref=target))
                 if is_volume:
                     builder.reading_order.append((prefix, pv))
             if is_volume:
@@ -607,7 +608,6 @@ def _merge_document(
     builder.scopes[prefix] = g.FileScope(
         nested.constants, nested.matrices, g.child(nested.root, "materials")
     )
-    builder.placement_names.update(nested.placement_names)
     builder.solids.update(nested.solids)
     builder.rejected_solids.update(nested.rejected_solids)
     builder.volumes.update(nested.volumes)

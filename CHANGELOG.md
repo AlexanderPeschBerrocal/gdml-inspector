@@ -143,6 +143,8 @@ Saved views:
 - A `deltaphi` above 360 degrees is drawn as one full turn, and so is a zero or
   negative one of a `polycone` or `polyhedra`. These cases, and theta ranges beyond
   180 degrees, give a warning. Sweeps just below 360 degrees have end faces (#121).
+- Spaces in the brackets of a name, such as `box[i, 2]`, and an empty index are read
+  as in Geant4. A `<loop>` with such a name was left out (#245).
 - An undefined material and a missing world in `<setup>` give a warning (#169).
 - Error messages name the setup whose world is missing, and external files by their
   path below the input directory (#198).

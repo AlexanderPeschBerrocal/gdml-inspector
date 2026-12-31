@@ -168,9 +168,8 @@ class Border:
     """A border surface, for one of its two placements."""
 
     first: bool  # whether light that leaves this placement meets the surface
-    mother: str  # the volume that contains the other placement
-    name: str  # of the other placement in its mother
     path: str  # semantic path of the other placement, of the closest if it has several
+    copies: frozenset[str]  # all paths of the other placement
     surface: Surface
 
 
@@ -217,7 +216,6 @@ class SemanticModel:
     referenced: set[Path]  # the other files that the source names
     # Skin and border surfaces whose volume or placements were not found, by kind.
     lost_surfaces: dict[str, list[str]]
-    volumes: set[str]  # the names of all placed volumes
 
 
 class _StructureWalker(base.GDMLSceneBuilder):
@@ -291,11 +289,6 @@ class _StructureWalker(base.GDMLSceneBuilder):
             return False  # an error if the mother is placed
         return base.scale_handedness(base.parse_scale(scale)) < 0
 
-    def _plain_name(self, volume: str) -> str:
-        """The name without the prefix of an external file and without addresses."""
-        prefix = self.describer.scope_of(volume).prefix
-        return base.semantic_path(volume.removeprefix(prefix))
-
     def _describe_volume(
         self, volume: base.VolumeDef
     ) -> tuple[str, str, str, Description, tuple[Auxiliary, ...]]:
@@ -350,21 +343,11 @@ class _StructureWalker(base.GDMLSceneBuilder):
             for end in *first, *second:
                 self._border_ends[end] = []
         self.traverse(self.world_volume(), base.identity(), self.world)
-        self.volume_names = {self._plain_name(name) for name in self._per_volume}
-        if pairs:
-            self._add_borders(pairs)
+        self._add_borders(pairs)
 
     def _add_borders(self, pairs: list[tuple[list[int], list[int], Surface]]) -> None:
-        # The mother and the name of each end.
-        places: dict[int, tuple[str, str]] = {}
-        for volume in self.volumes.values():
-            for pv in base.children(volume.element, "physvol"):
-                if id(pv) in self._border_ends:
-                    ref = base.child(pv, "volumeref")
-                    name = pv.get("name", "" if ref is None else ref.get("ref", ""))
-                    place = self._plain_name(volume.name), base.semantic_path(name)
-                    places.setdefault(id(pv), place)
         borders: dict[int, list[Border]] = {}
+        nearest: dict[int, _Nearest] = {}  # by the identity of the first <physvol>
         for first, second, surface in pairs:
             sides = [
                 [placement for end in side for placement in self._border_ends[end]]
@@ -376,10 +359,12 @@ class _StructureWalker(base.GDMLSceneBuilder):
                 (True, sides[0], sides[1], second[0]),
                 (False, sides[1], sides[0], first[0]),
             ):
-                nearest = _Nearest(others)
+                if end not in nearest:
+                    nearest[end] = _Nearest(others)
+                copies = nearest[end].paths
                 for placement in side:
-                    path = nearest.path(placement)
-                    border = Border(is_first, *places[end], path, surface)
+                    path = nearest[end].path(placement)
+                    border = Border(is_first, path, copies, surface)
                     borders.setdefault(id(placement), []).append(border)
         for placements in self._border_ends.values():
             for placement in placements:
@@ -401,8 +386,9 @@ class _Nearest:
     times, each of its copies has both."""
 
     def __init__(self, placements: list[Placement]) -> None:
+        self.paths = frozenset(base.semantic_path(p.path) for p in placements)
         self._first: dict[str, str] = {}  # the first path in each branch
-        for path in {base.semantic_path(p.path) for p in placements}:
+        for path in self.paths:
             branch = path
             while True:
                 self._first[branch] = min(path, self._first.get(branch, path))
@@ -984,7 +970,6 @@ def build_model(path: Path) -> SemanticModel:
         uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,
         lost_surfaces=walker.lost_surfaces,
-        volumes=walker.volume_names,
     )
 
 

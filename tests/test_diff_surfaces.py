@@ -284,6 +284,31 @@ def test_names_with_brackets_outside_loops(model):
     assert lost.lost_surfaces == {"bordersurface": ["bordersurface 'b'"]}
 
 
+def test_spaces_in_the_brackets_of_names(model):
+    # Geant4 names the placements a_0_2, a_1, b_0_2 and b_1_2.
+    options = {"define": '<constant name="q" value="3"/><variable name="i" value="1"/>'}
+    loop = '<loop for="i" from="1" to="2" step="1">{}</loop>'
+    b = model(
+        border("a_0_2", "a_1") + loop.format(border("b[ i, q ]", "a_1")),
+        placed=place("a[1, q]", 5)
+        + place("a[ 2 ]", 10)
+        + loop.format(place("b[i, q]", "20*i")),
+        **options,
+    )
+    assert not b.lost_surfaces and not b.diagnostics
+    found = {p.path: [x.path for x in p.borders if x.first] for p in b.placements}
+    assert found == {
+        "world": [],
+        "world/a[1, q]": ["world/a[ 2 ]"],
+        "world/a[ 2 ]": [],
+        "world/b_0_2": ["world/a[ 2 ]"],
+        "world/b_1_2": ["world/a[ 2 ]"],
+    }
+    # Geant4 cannot evaluate an index of spaces.
+    b = model(placed=loop.format(place("a[ ]", 5)), **options)
+    assert [d["code"] for d in b.diagnostics] == ["unsupported-loop"]
+
+
 def test_names_with_brackets_next_to_loops(model):
     loop = '<loop for="i" from="1" to="2" step="1">{}</loop>'
     # The variable is 1 before the loop and 2 after it: a_0, p, p, S_PV, S_PV, a_1.
@@ -327,6 +352,28 @@ def test_names_with_brackets_in_external_files(write_gdml, tmp_path):
     )
     built = {p.path: p for p in build_model(main).placements}
     assert [b.path for b in built["world/f[2]"].borders] == ["world/f[2]/l[q]"]
+
+
+def test_an_unnamed_external_file_whose_world_has_brackets(write_gdml, tmp_path):
+    part = write_gdml(
+        solids=SOLIDS.replace("shape", "part_shape").replace("mother", "part"),
+        structure=volume("K[2]", solid="part_shape"),
+        world="K[2]",
+    )
+    part.rename(tmp_path / "part.gdml")
+    main = write_gdml(
+        solids=SOLIDS + optical(),
+        structure=volume("S")
+        + volume(
+            "world",
+            place("a", -50) + '<physvol><file name="part.gdml"/></physvol>',
+            "world_box",
+        )
+        + border("a", "K_1_PV"),
+    )
+    built = build_model(main)
+    assert not built.lost_surfaces
+    assert [len(p.borders) for p in built.placements] == [0, 1, 1]
 
 
 def test_an_unnamed_mirrored_placement(model):
@@ -411,6 +458,62 @@ def test_a_surface_that_moves_to_another_mother(model):
     ]
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            ("M0x11", "M0x12"),
+            ("M0x11", "M0x12"),
+        ),  # the same name except for the address
+        (("M1", "M2"), ("M1", "M2")),
+        (("M1", "M2"), ("N1", "N2")),
+    ],
+)
+def test_partners_swapped_between_similar_modules(model, old, new):
+    def build(names, borders):
+        parts = (("crystal0x1", "wrap0x2"), ("crystal0x3", "wrap0x4"))
+        volumes = "".join(
+            volume(name, place(crystal, -5) + place(wrap, 5), "mother_box")
+            for name, (crystal, wrap) in zip(names, parts, strict=True)
+        )
+        placed = place("mod1", -50, names[0]) + place("mod2", 50, names[1])
+        return model(borders, volumes=volume("S") + volumes, placed=placed)
+
+    straight = border("crystal0x1", "wrap0x2") + border("crystal0x3", "wrap0x4")
+    crossed = border("crystal0x1", "wrap0x4") + border("crystal0x3", "wrap0x2")
+    a, b = build(old, straight), build(new, crossed)
+    assert_same(a, build(new, straight))
+    for first, second in ((a, b), (b, a)):
+        found = changes(first, second)
+        ends = {f"world/mod{i}/{part}" for i in (1, 2) for part in ("crystal", "wrap")}
+        assert set(found) == ends
+        assert all(len(entry["borderSurfaces"]) == 2 for entry in found.values())
+    # If only one of them moves, both of its ends are listed as well.
+    found = changes(
+        build(old, border("crystal0x1", "wrap0x2")),
+        build(new, border("crystal0x1", "wrap0x4")),
+    )
+    assert set(found) == {"world/mod1/crystal", "world/mod1/wrap", "world/mod2/wrap"}
+
+
+def test_the_order_of_the_files_does_not_matter_with_a_loose_tolerance(model):
+    def build(*values):
+        return model(
+            border("w", "c0x1", "o1") + border("w", "c0x2", "o2"),
+            opticals="".join(
+                optical(f"o{i}", METAL.replace("0.8", value))
+                for i, value in enumerate(values, 1)
+            ),
+            placed=place("w", 0) + place("c0x1", 5) + place("c0x2", 9),
+        )
+
+    # 0.505 is close to both others, but 0.5 only to 0.5025.
+    a, b = build("0.505", "0.5"), build("0.509", "0.5025")
+    for first, second in ((a, b), (b, a)):
+        report = diff.build_report(first, second, relative_tolerance=0.01)
+        assert report["summary"]["changed"] == 0
+
+
 def test_many_different_surfaces_are_compared_in_pairs_of_similar_ones(
     model, monkeypatch
 ):
@@ -438,6 +541,33 @@ def test_many_different_surfaces_are_compared_in_pairs_of_similar_ones(
     assert_same(a, build(1e-12))
     calls.clear()
     assert len(changes(a, build(0.0005))["world/w"]["borderSurfaces"]) == count
+    assert len(calls) < 5 * count
+
+
+def test_tables_with_exchanged_numbers_are_compared_in_few_pairs(model, monkeypatch):
+    count = 100
+
+    def build(shift):
+        # All tables have the same sum.
+        tables = [f"1 {i + shift} 2 {count - i - shift}" for i in range(count)]
+        return model(
+            "".join(border("w", f"c0x{i}", f"o{i}") for i in range(count)),
+            define="".join(
+                f'<matrix name="m{i}" coldim="2" values="{table}"/>'
+                for i, table in enumerate(tables)
+            ),
+            opticals="".join(
+                optical(f"o{i}", properties=prop("R", f"m{i}")) for i in range(count)
+            ),
+            placed=place("w", 0) + "".join(place(f"c0x{i}", 5) for i in range(count)),
+        )
+
+    calls = []
+    original = diff.compare_values
+    monkeypatch.setattr(
+        diff, "compare_values", lambda *args: calls.append(1) or original(*args)
+    )
+    assert len(changes(build(0.1), build(0.6))["world/w"]["borderSurfaces"]) == count
     assert len(calls) < 5 * count
 
 

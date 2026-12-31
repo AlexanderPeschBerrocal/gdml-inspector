@@ -19,6 +19,7 @@ import sys
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Hashable, Sequence
+from functools import cached_property
 from itertools import zip_longest
 from pathlib import Path
 from typing import Protocol, TypedDict, TypeVar, cast
@@ -235,28 +236,6 @@ def _placement_fingerprint(obj: Placement) -> Hashable:
     return _position_fingerprint(obj), obj.content
 
 
-def _without_common(
-    a: list[Border], b: list[Border], key: Callable[[Border], Hashable]
-) -> tuple[list[Border], list[Border]]:
-    """What is left of two lists after pairing entries with an equal key."""
-    common = Counter(map(key, a)) & Counter(map(key, b))
-
-    def rest(borders: list[Border]) -> list[Border]:
-        left, result = common.copy(), []
-        for border in borders:
-            if left[key(border)]:
-                left[key(border)] -= 1
-            else:
-                result.append(border)
-        return result
-
-    return rest(a), rest(b)
-
-
-def _digests(borders: list[Border]) -> list[str]:
-    return [border.surface.description.digest for border in borders]
-
-
 def _by_digest(borders: list[Border]) -> dict[str, list[Border]]:
     groups: dict[str, list[Border]] = {}
     for border in borders:
@@ -269,15 +248,25 @@ def _ordered(groups: dict[str, list[Border]]) -> list[Border]:
     return sorted(borders, key=lambda x: (x.path, x.surface.description.signature))
 
 
-def _sum(border: Border) -> float:
-    """Of the absolute numbers in the description of the surface."""
-    total = 0.0
-    for kind, value in border.surface.description.values.values():
-        if kind == "number":
-            total += abs(cast(float, value))
-        elif kind == "table":
-            total += sum(map(abs, cast(Table, value)[1]))
-    return total
+def _drop_equal(a: list[Border], b: list[Border]) -> None:
+    same = min(len(a), len(b))
+    del a[:same], b[:same]
+
+
+def _sums(groups: dict[str, list[Border]]) -> list[tuple[float, str]]:
+    """A sum of the absolute numbers of each surface, in ascending order. The weights
+    make it differ if the numbers of a table are only exchanged."""
+    result = []
+    for digest, group in groups.items():
+        numbers: list[float] = []
+        for _, (kind, value) in sorted(group[0].surface.description.values.items()):
+            if kind == "number":
+                numbers.append(cast(float, value))
+            elif kind == "table":
+                numbers.extend(cast(Table, value)[1])
+        total = sum(weight * abs(x) for weight, x in enumerate(numbers, 1))
+        result.append((total, digest))
+    return sorted(result)
 
 
 class _Comparator:
@@ -292,7 +281,7 @@ class _Comparator:
     ) -> None:
         self.a, self.b = model_a, model_b
         self.tolerances = tolerances
-        self._volumes = model_a.volumes & model_b.volumes
+        self._places: dict[int, str] = {}  # by the identity of Border.copies
         self._solids: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
         self._materials: dict[tuple[str, str], tuple[dict[str, object], list[str]]] = {}
         self._surfaces: dict[tuple[str, str], dict[str, dict[str, object]]] = {}
@@ -387,19 +376,34 @@ class _Comparator:
         volume = a.volume if a else b.volume if b else ""
         return {"volume": base.semantic_name(volume), **change}
 
+    @cached_property
+    def _shared_paths(self) -> set[str]:
+        paths_a, paths_b = (
+            {base.semantic_path(obj.path) for obj in model.placements}
+            for model in (self.a, self.b)
+        )
+        return paths_a & paths_b
+
+    def _place(self, border: Border) -> str:
+        """What identifies the other placement in both files: the first of its paths
+        that both have, or its name if all its copies were added, removed or renamed."""
+        place = self._places.get(id(border.copies))
+        if place is None:
+            place = min(border.copies & self._shared_paths, default="")
+            place = place or border.path.rpartition("/")[2]
+            self._places[id(border.copies)] = place
+        return place
+
     def borders(self, obj_a: Placement, obj_b: Placement) -> list[dict[str, object]]:
-        """The border surfaces that changed. The other placement is found by its name
-        and its mother, not by its path: the mother can have copies. A mother that
-        only one file has counts as renamed."""
-        groups: dict[tuple[bool, str, str], tuple[list[Border], list[Border]]] = {}
+        """The border surfaces that changed."""
+        groups: dict[tuple[bool, str], tuple[list[Border], list[Border]]] = {}
         for side, obj in enumerate((obj_a, obj_b)):
             for border in obj.borders:
-                mother = border.mother if border.mother in self._volumes else ""
-                key = border.first, mother, border.name
+                key = border.first, self._place(border)
                 groups.setdefault(key, ([], []))[side].append(border)
         own = base.semantic_path(obj_a.path)
         entries: list[tuple[bool, str, dict[str, object]]] = []
-        for (first, _, _), group in sorted(groups.items(), key=lambda g: g[0]):
+        for (first, _), group in groups.items():
             for path, change, count in self._border_changes(*group):
                 paths = (own, path) if first else (path, own)
                 entry = {"first": paths[0], "second": paths[1], **change}
@@ -412,26 +416,27 @@ class _Comparator:
         self, a: list[Border], b: list[Border]
     ) -> list[tuple[str, dict[str, object], int]]:
         """The changes between two lists without order: the path of the other placement,
-        what changed, and how often. Several placements can have the same name apart
+        what changed, and how often. Several placements can have the same path apart
         from their address."""
-        if _digests(a) == _digests(b):
-            return []
-        a, b = _without_common(a, b, lambda x: (x.surface.description.digest, x.path))
-        a, b = _without_common(a, b, lambda x: x.surface.description.digest)
         by_a, by_b = _by_digest(a), _by_digest(b)
+        for key in by_a.keys() & by_b.keys():
+            _drop_equal(by_a[key], by_b[key])
+        if not any(by_a.values()) and not any(by_b.values()):
+            return []
+        by_a = {key: group for key, group in by_a.items() if group}
+        by_b = {key: group for key, group in by_b.items() if group}
         # Only surfaces with nearly the same sum of numbers can be equal.
         relative = self.tolerances["relative"]
         margin = (1 + relative) / (1 - relative) + 1e-9 if relative < 1 else math.inf
-        sums = sorted((_sum(group[0]), key) for key, group in by_b.items())
-        for group_a in by_a.values():
-            total = _sum(group_a[0])
-            for value, key in sums[bisect_left(sums, (total / margin, "")) :]:
+        sums = _sums(by_b)
+        for total, key_a in _sums(by_a):
+            group_a = by_a[key_a]
+            for value, key_b in sums[bisect_left(sums, (total / margin, "")) :]:
                 if value > total * margin or not group_a:
                     break
-                group_b = by_b[key]
+                group_b = by_b[key_b]
                 if group_b and not self.surface(group_a[0].surface, group_b[0].surface):
-                    same = min(len(group_a), len(group_b))
-                    del group_a[:same], group_b[:same]
+                    _drop_equal(group_a, group_b)
         changes: dict[tuple[str, str, str], dict[str, object]] = {}
         counts: Counter[tuple[str, str, str]] = Counter()
         for old, new in zip_longest(_ordered(by_a), _ordered(by_b)):
