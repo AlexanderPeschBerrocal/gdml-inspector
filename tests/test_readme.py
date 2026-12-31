@@ -9,6 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "AlexanderPeschBerrocal/gdml-inspector"
 PAGES = f"https://github.com/{REPOSITORY}/blob/main/"
+SITE = "https://gdml-inspector.readthedocs.io/page/"
 IMAGES = f"https://raw.githubusercontent.com/{REPOSITORY}/main/"
 
 
@@ -34,6 +35,10 @@ def problems(text: str) -> list[str]:
                 path = url.removeprefix(prefix).partition("#")[0]
                 if not url.startswith(prefix) or not (ROOT / path).is_file():
                     found.append(f"{kind} does not lead to a file: {url}")
+            elif url.startswith(SITE):
+                page = url.removeprefix(SITE).partition("#")[0]
+                if not (ROOT / "docs" / page).with_suffix(".md").is_file():
+                    found.append(f"{kind} does not lead to a page: {url}")
     return found
 
 
@@ -45,7 +50,8 @@ def test_the_readme_works_outside_the_repository():
     text = (ROOT / "README.md").read_text("utf-8")
     images, links = targets(text)
     assert sum(url.startswith(IMAGES) for url in images) >= 2
-    assert sum(url.startswith(PAGES) for url in links) >= 8
+    assert sum(url.startswith(PAGES) for url in links) >= 2
+    assert sum(url.startswith(SITE) for url in links) >= 6
     assert problems(text) == []
 
 
@@ -62,6 +68,7 @@ def test_the_readme_works_outside_the_repository():
         ),
         ('<a href="LICENSE">', "link is not a full URL: LICENSE"),
         (f"[a]({PAGES}none.md)", f"link does not lead to a file: {PAGES}none.md"),
+        (f"[a]({SITE}none.html)", f"link does not lead to a page: {SITE}none.html"),
         # A page about the file is not an image.
         (
             f"![a]({PAGES}README.md)",

@@ -42,9 +42,11 @@ _REF = "main"
 if os.environ.get("READTHEDOCS_VERSION_TYPE") == "tag":
     _REF = os.environ["READTHEDOCS_GIT_IDENTIFIER"]
 _REPOSITORY = "https://github.com/AlexanderPeschBerrocal/gdml-inspector"
+_SITE = "https://gdml-inspector.readthedocs.io/page"  # its default version
 
 _LINK = re.compile(
     rf"(?<=\]\()(?:{re.escape(_REPOSITORY)}/(?:blob|tree)/main/(?P<path>[^)#\s]+)"
+    rf"|{re.escape(_SITE)}/(?P<page>[^)#\s]+)\.html"
     r"|(?!https?:|mailto:|#)(?P<relative>[^)#\s]+))"
     r"""(?P<anchor>#[^)\s]*)?(?=\)|\s+["'])"""
 )
@@ -72,6 +74,8 @@ def _site_link(page: Path, source: Path, match: re.Match[str]) -> str:
     anchor = match["anchor"] or ""
     if match["path"]:
         target = (ROOT / match["path"]).resolve()
+    elif match["page"]:
+        target = DOCS / f"{match['page']}.md"
     else:
         target = (source.parent / match["relative"]).resolve()
     target = _PAGES.get(target, target)
