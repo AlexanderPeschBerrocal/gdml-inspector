@@ -165,7 +165,7 @@ def test_no_network_url_is_embedded(tmp_path):
     for lazy_mode in (False, True):
         _, output = export(tmp_path / str(lazy_mode), lazy_mode=lazy_mode)
         # The lazy viewer names a local address for a page opened as file://.
-        urls = r"https?://(?!127\.0\.0\.1:8000/)"
+        urls = r"https?://" + (r"(?!127\.0\.0\.1:8000/)" if lazy_mode else "")
         assert re.findall(urls, output.read_text(encoding="utf-8")) == []
 
 
