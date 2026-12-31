@@ -141,6 +141,33 @@ def test_a_result_that_is_not_finite_cannot_be_used():
     assert evaluate_expression("1e200*1e200", {}) is None
 
 
+def test_integers_can_be_constants_and_matrix_values():
+    # An int has no is_integer() before Python 3.12.
+    matrices = {"M": (2, [1, 2, 3, 4, 5, 6]), "C": (1, [2, 1])}
+    for text, expected in ("M[ 3 , a ]", 6), ("a", 2), ("M[3,2]", 6), ("C[1]", 2):
+        value = evaluate_expression(text, {"a": 2}, matrices)
+        assert (value, type(value)) == (expected, float)
+
+
+@pytest.mark.parametrize("text", [" ", "\n  \n", "\n a*2 \n", ""])
+def test_an_expression_with_only_spaces_is_an_error(single_volume, text):
+    # Geant4 rejects spaces, but takes an empty text as 0.
+    path = single_volume(
+        '<box name="shape" x="q+4" y="4" z="6"/>',
+        define=f'<constant name="a" value="2"/><expression name="q">{text}</expression>',
+    )
+    meta = scene_builder(path).build()["meta"]
+    if text and not text.strip():
+        found = {(d["code"], d["identifier"]) for d in meta["diagnostics"]}
+        assert ("unevaluable-expression", "q") in found
+        assert ("invalid-solid", "shape") in found
+        assert meta["objects"] == 0
+    else:
+        assert meta["diagnostics"] == []
+        size = 8 if text else 4
+        assert meta["bbox"][3] == pytest.approx(size / 2)
+
+
 @pytest.mark.parametrize(
     ("x", "size"),
     [
@@ -170,7 +197,7 @@ BOX = '<box name="part" x="5" y="5" z="5"/>'
 UNION = '<union name="shape"><first ref="part"/><second ref="part"/>{}</union>'
 POINTS = """<position name="v0" x="0" y="0" z="0"/><position name="v1" x="1"/>
 <position name="v2" y="1"/><position name="v3" z="nope"/>
-<rotation name="turn" x="nope"/>"""
+<rotation name="turn" x="nope"/><scale name="half" x="1_0" y="1" z="1"/>"""
 FACETS = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)]
 TESSELLATED = "".join(
     f'<triangular vertex1="v{a}" vertex2="v{b}" vertex3="v{c}"/>' for a, b, c in FACETS
@@ -189,6 +216,8 @@ BROKEN = {
     "Boolean": BOX + UNION.format('<position name="p" x="nope"/>'),
     "named": BOX + UNION.format('<rotationref ref="turn"/>'),
     "first": BOX + UNION.format('<firstpositionref ref="v3"/>'),
+    "scale": BOX + '<scaledSolid name="shape"><solidref ref="part"/>'
+    '<scaleref ref="half"/></scaledSolid>',
 }
 
 
@@ -229,6 +258,24 @@ def test_strict_fails(broken, tmp_path, mode):
 def test_a_comparison_with_such_a_solid_is_incomplete(broken):
     model = build_model(broken)
     assert build_report(model, model, 1e-6)["complete"] is False
+
+
+@pytest.mark.parametrize(
+    "solid",
+    [
+        '<box name="shape" x="2" y="4" z="6" r="n/a"/>',
+        BOX + '<union name="shape" x="n/a"><first ref="part"/><second ref="part"/>'
+        '<position name="p" x="1" r="n/a"/></union>',
+        '<polycone name="shape" z="n/a" deltaphi="6"><zplane z="0" rmax="5"/>'
+        '<zplane z="5" rmax="5" x="n/a"/></polycone>',
+    ],
+    ids=["box", "Boolean", "polycone"],
+)
+def test_numbers_that_geant4_does_not_read_only_warn(single_volume, solid):
+    meta = scene_builder(single_volume(solid)).build()["meta"]
+    assert meta["objects"] == 1
+    found = {(d["code"], d["severity"]) for d in meta["diagnostics"]}
+    assert found == {("unevaluable-expression", "warning")}
 
 
 def test_positions_of_placements_only_warn(single_volume):

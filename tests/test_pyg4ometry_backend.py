@@ -428,12 +428,105 @@ def test_solids_made_of_valid_ones_are_still_drawn(single_volume):
     assert meta["completeness"]["placements"]["represented"] == 1
 
 
-@pytest.mark.parametrize("x", ["(3&gt;2)*5", "2**3**2", "0x1F"])
-def test_a_file_with_expressions_that_pyg4ometry_misreads(single_volume, x):
-    path = single_volume(f'<box name="shape" x="{x}" y="4" z="6"/>')
+MATRIX = '<constant name="a" value="2"/><constant name="b-c" value="1"/>'
+MATRIX += '<matrix name="M" coldim="2" values="1 2 3 4 5 6"/>'
+UNION_AT = '<box name="p" x="2" y="4" z="6"/><union name="shape"><first ref="p"/>'
+UNION_AT += '<second ref="p"/><position name="at" x="{}"/></union>'
+
+
+# The sizes are those of Geant4 11.4.0.
+@pytest.mark.parametrize(
+    ("x", "size"),
+    [
+        ("(3&gt;2)*5", 5),
+        ("2**3**2", 64),
+        ("0x1F", 31),
+        ("-2^2+10", 6),
+        ("10+(- a ^2)", 6),
+        ("20-10*-1^2", 30),
+        ("2^-2^3*1024", 4),
+        ("-(a+1)^2+10", 1),
+        ("-abs(a)^2+10", 6),
+        ("-1e0^2+10", 9),
+        ("M[2,1]", 3),
+        ("M[ a , 1 ]", 3),
+    ],
+)
+def test_a_file_with_expressions_that_pyg4ometry_misreads(single_volume, x, size):
+    path = single_volume(f'<box name="shape" x="{x}" y="4" z="6"/>', define=MATRIX)
     meta = pyg4ometry_builder(path).build()["meta"]
-    assert meta["bbox"] == scene_builder(path).build()["meta"]["bbox"]
+    assert meta["bbox"] == pytest.approx([-size / 2, -2, -3, size / 2, 2, 3])
     assert [d["code"] for d in meta["diagnostics"]] == ["pyg4ometry-fallback"]
+
+
+@pytest.mark.parametrize(
+    ("solid", "define", "x"),
+    [
+        (UNION_AT.format("-a^2"), "", -5),
+        (UNION_AT.format("q"), '<constant name="q" value="-a^2"/>', -5),
+        (UNION_AT.format("q"), '<expression name="q">-a^2</expression>', -5),
+        (
+            UNION_AT.format("N[2]"),
+            '<matrix name="N" coldim="1" values="3 -a^2"/>',
+            -5,
+        ),
+    ],
+    ids=["position", "constant", "expression", "matrix"],
+)
+def test_expressions_outside_of_dimensions(single_volume, solid, define, x):
+    path = single_volume(solid, define=MATRIX + define)
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["bbox"][0] == pytest.approx(x)
+    assert [d["code"] for d in meta["diagnostics"]] == ["pyg4ometry-fallback"]
+
+
+TWISTED = '<twistedbox name="shape" PhiTwist="{}" x="20" y="20" z="20"/>'
+
+
+def test_misread_numbers_of_solids_only_pyg4ometry_has(single_volume):
+    meta = pyg4ometry_builder(single_volume(TWISTED.format("0.3"))).build()["meta"]
+    assert (meta["objects"], meta["diagnostics"]) == (1, [])
+    path = single_volume(TWISTED.format("(0.3&gt;0.2)*0.3"))
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["objects"] == 0
+    codes = {d["code"] for d in meta["diagnostics"]}
+    assert codes == {"pyg4ometry-fallback", "unsupported-solid-type"}
+
+
+@pytest.mark.parametrize(
+    ("x", "size"),
+    [
+        ("1e-5*2e5", 2),
+        ("10-a", 8),
+        ("10-a^2", 6),
+        ("-a+10", 8),
+        ("-a*-1+a^2", 6),
+        ("(-a)^2", 4),
+        ("2^-1", 0.5),
+        ("min(a,3)", 2),
+    ],
+)
+def test_ordinary_expressions_are_left_to_pyg4ometry(single_volume, x, size):
+    path = single_volume(
+        f'<box name="b-1^2=[1,2]" x="{x}" y="4" z="6"/><union name="shape">'
+        '<first ref="b-1^2=[1,2]"/><second ref="b-1^2=[1,2]"/></union>',
+        define=MATRIX,
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["diagnostics"] == []
+    assert meta["bbox"][3] == pytest.approx(size / 2)
+
+
+def test_a_scale_that_cannot_be_evaluated(single_volume):
+    # pyg4ometry's reader takes 1_0 as 1.
+    path = single_volume(
+        '<box name="part" x="2" y="4" z="6"/><scaledSolid name="shape">'
+        '<solidref ref="part"/><scaleref ref="s"/></scaledSolid>',
+        define='<scale name="s" x="1_0" y="1" z="1"/>',
+    )
+    meta = pyg4ometry_builder(path).build()["meta"]
+    assert meta["objects"] == 0
+    assert "invalid-solid" in {d["code"] for d in meta["diagnostics"]}
 
 
 # pyg4ometry's reader takes 1_0 as 1.

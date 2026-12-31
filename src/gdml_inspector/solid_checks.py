@@ -444,6 +444,47 @@ _CHECKS: dict[str, Callable[[ET.Element], None]] = {
 }
 
 
+# The numbers that Geant4's GDML reader takes from the elements of a solid. It never
+# looks at the others. Solids that only pyg4ometry can mesh are not listed.
+_VECTOR = "x y z"
+_READ = {
+    "box": "x y z",
+    "cone": "rmin1 rmax1 rmin2 rmax2 z startphi deltaphi",
+    "cutTube": "rmin rmax z startphi deltaphi lowX lowY lowZ highX highY highZ",
+    "ellipsoid": "ax by cz zcut1 zcut2",
+    "eltube": "dx dy dz",
+    "orb": "r",
+    "para": "x y z alpha theta phi",
+    "polycone": "startphi deltaphi",
+    "polyhedra": "startphi deltaphi numsides",
+    "sphere": "rmin rmax startphi deltaphi starttheta deltatheta",
+    "torus": "rmin rmax rtor startphi deltaphi",
+    "trap": "z theta phi y1 x1 x2 alpha1 y2 x3 x4 alpha2",
+    "trd": "x1 x2 y1 y2 z",
+    "tube": "rmin rmax z startphi deltaphi",
+    # Without numbers of their own
+    **dict.fromkeys(("union", "subtraction", "intersection", "first", "second"), ""),
+    **dict.fromkeys(("multiUnion", "multiUnionNode", "scaledSolid", "xtru"), ""),
+    **dict.fromkeys(("tet", "tessellated", "triangular", "quadrangular"), ""),
+    # Parts of solids. Geant4 does not read zOrder.
+    "section": "zPosition xOffset yOffset scalingFactor",
+    "twoDimVertex": "x y",
+    "zplane": "rmin rmax z",
+    "position": _VECTOR,
+    "rotation": _VECTOR,
+    "scale": _VECTOR,
+    "firstposition": _VECTOR,
+    "firstrotation": _VECTOR,
+}
+_READ_KEYS = {tag: frozenset(keys.split()) for tag, keys in _READ.items()}
+
+
+def is_read(tag: str, key: str) -> bool:
+    """Whether Geant4 reads the number ``key`` of an element in a solid. In an
+    element that is not listed all count as read, so that no problem is missed."""
+    return tag not in _READ_KEYS or key in _READ_KEYS[tag]
+
+
 def rejection(el: ET.Element, positions: Mapping[str, ET.Element]) -> str | None:
     """Why Geant4 cannot load this solid, or None if it can. All its numbers must
     have been evaluated."""

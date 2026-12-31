@@ -138,14 +138,18 @@ Geant4 rejects `%`, numbers such as `1_0`, and results outside the range of a nu
 such as `exp(1000)`. Two cases differ on purpose: an infinite result, which
 Geant4 accepts, and a matrix index without its closing bracket.
 
-A solid with a number that cannot be evaluated, also in a position or rotation that it
-names, is an [invalid solid](#invalid-solids). Elsewhere, such as in the position of a
-placement, there is a warning and the default value is used. Invalid matrices and
-definitions warn too, and what uses them cannot be evaluated.
+A solid with a number that cannot be evaluated, also in a position, rotation or scale
+that it names, is an [invalid solid](#invalid-solids). Numbers that Geant4 does not read,
+such as `r` of a `box`, only give a warning; for solid types that only pyg4ometry can
+mesh, all numbers count. Elsewhere, such as in the position of a placement, there is a
+warning and the default value is used. Invalid matrices and definitions warn too, and
+what uses them cannot be evaluated.
 
-pyg4ometry's reader calculates comparisons, `**` and hexadecimal numbers differently.
-If a file has them, all its solids are meshed by the Python backend, with a
-`pyg4ometry-fallback` diagnostic.
+pyg4ometry's reader calculates some expressions differently: comparisons, `&&`, `||`,
+`**`, hexadecimal numbers, a sign in front of a power (`-2^2`) and two matrix indices
+(`M[2,1]`). If a file has them in its definitions, solids or placements, all its solids
+are meshed by the Python backend, with a `pyg4ometry-fallback` diagnostic. Solids that
+only pyg4ometry can mesh are then not drawn.
 
 ### Loops
 

@@ -109,7 +109,7 @@ def evaluate_expression(
     def variable(name: str) -> float:
         for names in constants, PREDEFINED:
             if name in names:
-                return names[name]
+                return float(names[name])
         return _matrix_element(name, matrices or {})
 
     def index(match: re.Match[str]) -> str:
@@ -140,13 +140,13 @@ def _matrix_element(name: str, matrices: MatrixValues) -> float:
     if base in matrices:
         columns, values = matrices[base]
         if columns in (1, len(values)):
-            return values[_position(last, len(values))]
+            return float(values[_position(last, len(values))])
     base, _, first = base.rpartition("_")
     if base in matrices:
         columns, values = matrices[base]
         if columns not in (1, len(values)):
             row = _position(first, len(values) // columns)
-            return values[row * columns + _position(last, columns)]
+            return float(values[row * columns + _position(last, columns)])
     raise _Invalid("unknown name")
 
 

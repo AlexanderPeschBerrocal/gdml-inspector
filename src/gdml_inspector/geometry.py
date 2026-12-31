@@ -1737,8 +1737,8 @@ class GDMLSceneBuilder:
                     "numeric",
                     construct,
                     f"Could not evaluate GDML expression {key}={quoted(value)} on "
-                    f"<{construct}>. A solid with it is not drawn; elsewhere its "
-                    "default value is used. Correct the expression or define the "
+                    f"<{construct}>. A solid that needs it is not drawn; "
+                    "elsewhere its default value is used. Correct the expression or define the "
                     "names in it.",
                     identifier=key,
                 )
@@ -2020,7 +2020,9 @@ class GDMLSceneBuilder:
                         [v for v in entries if v is not None],
                     )
                     continue
-                value_text = el.get("value", (el.text or "").strip())
+                value_text = el.get("value", el.text or "")
+                if tag != "expression":  # only spaces are an error there
+                    value_text = value_text.strip()
                 value = evaluate_expression(value_text, self.constants, self.matrices)
                 if tag == "quantity" and value is not None:
                     unit = el.get("unit")
@@ -2304,12 +2306,18 @@ class GDMLSceneBuilder:
 
     @staticmethod
     def _unevaluated(el: ET.Element) -> str | None:
-        """The first number in an element that could not be evaluated, for a message."""
+        """The first number in an element that Geant4 reads and that could not be
+        evaluated, for a message."""
         for part in el.iter():
             keys = numeric_keys(part)
+            tag = tag_name(part)
             for key, value in part.attrib.items():
-                if key in keys and plain_number(value) is None:
-                    where = "" if part is el else f" on <{tag_name(part)}>"
+                if (
+                    key in keys
+                    and plain_number(value) is None
+                    and solid_checks.is_read(tag, key)
+                ):
+                    where = "" if part is el else f" on <{tag}>"
                     return f"{key}={quoted(value)}{where} could not be evaluated"
         return None
 
@@ -2317,7 +2325,8 @@ class GDMLSceneBuilder:
     def _broken_definition(
         solid: ET.Element, broken: dict[str, dict[str, str]]
     ) -> str | None:
-        """Like _unevaluated, for the positions and rotations that a solid names."""
+        """Like _unevaluated, for the positions, rotations and scales that a solid
+        names."""
         if not any(broken.values()):
             return None
         for part in solid.iter():
@@ -2329,7 +2338,7 @@ class GDMLSceneBuilder:
             ]
             names += [
                 (kind, part.get("ref", ""))
-                for kind in ("position", "rotation")
+                for kind in broken
                 if tag in {f"{kind}ref", f"first{kind}ref"}
             ]
             for kind, name in names:
@@ -2350,6 +2359,7 @@ class GDMLSceneBuilder:
             for kind, store in (
                 ("position", self.positions),
                 ("rotation", self.rotations),
+                ("scale", self.scales),
             )
         }
         for el in solids:

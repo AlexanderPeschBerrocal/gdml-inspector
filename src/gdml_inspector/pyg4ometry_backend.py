@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import TextIO, cast
 
-from . import xmlfile
+from . import loops, xmlfile
 from .geometry import (
     BOOLEAN_SOLIDS,
     GDMLSceneBuilder,
@@ -322,18 +322,58 @@ def describe_object(label: str, value: object, depth: int = 0) -> list[str]:
 _COPY_PREFIX = "gdml-inspector-"
 
 
-# Comparisons, logic, ** and hexadecimal numbers. pyg4ometry's reader accepts them but
-# calculates something else, or only prints a message: (3>2)*5 is 15.
-_MISREAD = re.compile(r"[<>=!&|]|\*\*|\b0[xX]")
+# Comparisons, logic, **, hexadecimal numbers and two matrix indices. pyg4ometry's
+# reader accepts them but calculates something else, or only prints a message:
+# (3>2)*5 is 15, and M[2,1] is M[1,2] or another element.
+_MISREAD = re.compile(r"[<>=!&|]|\*\*|\b0[xX]|\[[^\[\]]*,")
+_PART = re.compile(
+    r"(?P<value>(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|\w+)|[^\w\s]"
+)
 
 
-def _refuse_misread_numbers(element: ET.Element) -> None:
-    keys = numeric_keys(element) | {"value", "values"}
+def _has_signed_power(text: str) -> bool:
+    """Whether a sign stands in front of a power. -2^2 is -4 in Geant4, but 4 in
+    pyg4ometry's reader, where the sign belongs to the 2."""
+    if "^" not in text:
+        return False
+    # For each open parenthesis, whether the current value has a sign.
+    signed = [False]
+    after_value = False
+    for part in _PART.finditer(text):
+        symbol = part[0]
+        if part["value"]:
+            after_value = True
+            continue
+        if symbol in ")]":
+            if len(signed) > 1:
+                signed.pop()
+            after_value = True
+            continue
+        if symbol in "([":
+            signed.append(False)
+        elif symbol == "^":
+            if signed[-1]:
+                return True
+        else:
+            signed[-1] = symbol in "+-" and not after_value
+        after_value = False
+    return False
+
+
+def _refuse_misread_numbers(element: ET.Element, in_solid: bool) -> None:
+    """In solids, this looks at everything that is not known to be a text, because
+    pyg4ometry has solids with more numbers than ours, such as PhiTwist."""
+    if in_solid:
+        keys = element.attrib.keys() - loops._TEXT_KEYS
+    else:
+        keys = numeric_keys(element) | {"value", "values", "coldim"}
     texts = [element.attrib[key] for key in element.attrib if key in keys]
+    if element.tag == "matrix":  # each value is an expression
+        texts += element.get("values", "").split()
     if element.tag == "expression":
         texts.append(element.text or "")
     for text in texts:
-        if _MISREAD.search(text):
+        if _MISREAD.search(text) or _has_signed_power(text):
             raise ValueError(f"its reader does not calculate {quoted(text)} correctly")
 
 
@@ -351,13 +391,18 @@ def _checked_copy(gdml: Path) -> Iterator[Path]:
         raise ValueError(
             "; ".join(f"{name}: {why}" for name, why in document.problems.items())
         )
+    in_solids = {
+        element
+        for solids in children(document.root, "solids")
+        for element in solids.iter()
+    }
     for element in document.root.iter():
         element.tag = tag_name(element)
         if element.tag == "file":
             raise ValueError("external files require the shared GDML reader")
         for key in [key for key in element.attrib if "}" in key]:
             del element.attrib[key]
-        _refuse_misread_numbers(element)
+        _refuse_misread_numbers(element, element in in_solids)
         # The reader takes the first node in some elements, and lines that start
         # with "&" for entities, so the copy has no line breaks or indentation.
         element.text = " ".join((element.text or "").split()) or None

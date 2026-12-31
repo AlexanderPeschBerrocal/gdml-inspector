@@ -238,8 +238,8 @@ _EXPECTED_DIAGNOSTICS = [
         "identifier": "zcut1",
         "backend": "",
         "message": "Could not evaluate GDML expression zcut1='unknown_name' on "
-        "<ellipsoid>. A solid with it is not drawn; elsewhere its default value is "
-        "used. Correct the expression or define the names in it.",
+        "<ellipsoid>. A solid that needs it is not drawn; elsewhere its default value "
+        "is used. Correct the expression or define the names in it.",
         "count": 1,
     },
     {

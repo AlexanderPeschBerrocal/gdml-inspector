@@ -81,6 +81,11 @@ Exports:
 - **Expressions follow Geant4, so some results change.** `2^3^2` is now 64 and not 512.
   `7%4` and `1_0` are rejected, and so are two indices for a matrix with one row or one
   column: write `M[2]` and not `M[1,2]` (#208).
+- **`--backend pyg4ometry` uses the Python mesher for more files.** pyg4ometry calculates
+  some expressions differently from Geant4: comparisons, `**`, hexadecimal numbers,
+  a sign in front of a power (`-2^2`) and two matrix indices (`M[2,1]`). A file with
+  them gives a `pyg4ometry-fallback` warning, and solids that only pyg4ometry can mesh
+  are not drawn (#208, #272).
 - **A file with several `<setup>` elements can show another world.** The setup named
   `Default` is used, as in Geant4, and no longer the first one. If its world does not
   exist, the export fails. Export such files again: `--reuse-assets` keeps the old
