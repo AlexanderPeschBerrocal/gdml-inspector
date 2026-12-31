@@ -12,7 +12,7 @@ G4LogicalBorderSurface.cc of Geant4 11.4.0.
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import NamedTuple
 
 from . import geometry as base
@@ -84,9 +84,15 @@ class Reader:
         prefixes: Iterable[str],
         order: Iterable[tuple[str, ET.Element | None]],
         assemblies: Collection[str],
+        names: Mapping[ET.Element, str],
+        mirrors: Callable[[ET.Element], bool],
     ) -> None:
+        """``names`` has the names that differ from the attributes, and ``mirrors``
+        tells whether a <physvol> reflects its volume."""
         self.prefixes = sorted(prefixes, key=len, reverse=True)
         self.assemblies = assemblies
+        self.names = names
+        self.mirrors = mirrors
         self.optical: dict[str, tuple[str, ET.Element]] = {}
         self.volumes: dict[str, ET.Element] = {}
         self.placements: dict[str, ET.Element] = {}
@@ -108,30 +114,27 @@ class Reader:
                 if not self._read(prefix, el, ()):
                     early.append((prefix, el))
             else:
-                self._place(tag, name, el)
+                self._place(tag, el)
         # Geant4 cannot load a file that uses a name before its definition.
         for prefix, el in early:
             issue = f"{self._label(el)} is used before all that it names is defined"
             if not self._read(prefix, el, (issue,), last=True):
                 self.lost.setdefault(base.tag_name(el), []).append(self._label(el))
 
-    def _place(self, tag: str, name: str, el: ET.Element) -> None:
+    def _place(self, tag: str, el: ET.Element) -> None:
         """Register a placement by the name that Geant4 gives it."""
         ref = base.child(el, "volumeref")
         target = ref.get("ref", "") if ref is not None else ""
         if target in self.assemblies:
             return  # Geant4 makes up names for what an assembly places
-        volume = self._plain(target)
-        names = [name] if name else [f"{volume}_PV"]
-        if tag == "replicavol":
-            names = [f"{volume}_PV"]
-        elif tag == "paramvol":
-            names = [f"{volume}_param"]
-        elif name.endswith("]"):  # numbered by loops.py, only here
-            plain = name.rpartition("[")[0]
-            names = [plain, f"{volume}_PV"] if plain == target else [plain]
-        for name in names:
-            self.placements.setdefault(name, el)
+        volume = target if ref is None else self._plain(self.names.get(ref, target))
+        name = self.names.get(el, el.get("name", ""))
+        if tag == "paramvol":
+            name = f"{volume}_param"
+        elif tag == "replicavol" or not name:
+            mirrored = tag == "physvol" and self.mirrors(el)
+            name = f"{volume}_refl_PV" if mirrored else f"{volume}_PV"
+        self.placements.setdefault(name, el)
 
     def _plain(self, name: str) -> str:
         prefix = next(p for p in (*self.prefixes, "") if name.startswith(p))

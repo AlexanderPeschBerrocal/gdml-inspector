@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import os.path
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
@@ -169,7 +168,9 @@ class Border:
     """A border surface, for one of its two placements."""
 
     first: bool  # whether light that leaves this placement meets the surface
-    other: str  # semantic path of the other placement
+    mother: str  # the volume that contains the other placement
+    name: str  # of the other placement in its mother
+    path: str  # semantic path of the other placement, of the closest if it has several
     surface: Surface
 
 
@@ -216,6 +217,7 @@ class SemanticModel:
     referenced: set[Path]  # the other files that the source names
     # Skin and border surfaces whose volume or placements were not found, by kind.
     lost_surfaces: dict[str, list[str]]
+    volumes: set[str]  # the names of all placed volumes
 
 
 class _StructureWalker(base.GDMLSceneBuilder):
@@ -279,10 +281,20 @@ class _StructureWalker(base.GDMLSceneBuilder):
         )
         ends = self._border_ends.get(id(physvol))
         if ends is not None and physvol is not None:
+            if _mirrored(matrix) == self._mirrors(physvol):
+                ends.append(self.placements[-1])  # else its mother is a mirrored copy
+
+    def _mirrors(self, physvol: ET.Element) -> bool:
+        try:
             scale = base.transform_element(physvol, "scale", self.scales)
-            mirrored = base.scale_handedness(base.parse_scale(scale)) < 0
-            if _mirrored(matrix) == mirrored:  # else its mother is a mirrored copy
-                ends.append(self.placements[-1])
+        except ValueError:
+            return False  # an error if the mother is placed
+        return base.scale_handedness(base.parse_scale(scale)) < 0
+
+    def _plain_name(self, volume: str) -> str:
+        """The name without the prefix of an external file and without addresses."""
+        prefix = self.describer.scope_of(volume).prefix
+        return base.semantic_path(volume.removeprefix(prefix))
 
     def _describe_volume(
         self, volume: base.VolumeDef
@@ -315,7 +327,13 @@ class _StructureWalker(base.GDMLSceneBuilder):
     def walk(self) -> None:
         self.parse()
         self.describer = _Describer(self)
-        reader = surfaces.Reader(self.scopes, self.reading_order, self.assemblies)
+        reader = surfaces.Reader(
+            self.scopes,
+            self.reading_order,
+            self.assemblies,
+            self.placement_names,
+            self._mirrors,
+        )
         self.lost_surfaces = reader.lost
         self.skins = {
             volume: self.describer.surface(use) for volume, use in reader.skins.items()
@@ -332,9 +350,20 @@ class _StructureWalker(base.GDMLSceneBuilder):
             for end in *first, *second:
                 self._border_ends[end] = []
         self.traverse(self.world_volume(), base.identity(), self.world)
-        self._add_borders(pairs)
+        self.volume_names = {self._plain_name(name) for name in self._per_volume}
+        if pairs:
+            self._add_borders(pairs)
 
     def _add_borders(self, pairs: list[tuple[list[int], list[int], Surface]]) -> None:
+        # The mother and the name of each end.
+        places: dict[int, tuple[str, str]] = {}
+        for volume in self.volumes.values():
+            for pv in base.children(volume.element, "physvol"):
+                if id(pv) in self._border_ends:
+                    ref = base.child(pv, "volumeref")
+                    name = pv.get("name", "" if ref is None else ref.get("ref", ""))
+                    place = self._plain_name(volume.name), base.semantic_path(name)
+                    places.setdefault(id(pv), place)
         borders: dict[int, list[Border]] = {}
         for first, second, surface in pairs:
             sides = [
@@ -343,13 +372,14 @@ class _StructureWalker(base.GDMLSceneBuilder):
             ]
             if not all(sides):
                 continue  # one of the two is not in the geometry
-            for is_first, side, others in (
-                (True, sides[0], sides[1]),
-                (False, sides[1], sides[0]),
+            for is_first, side, others, end in (
+                (True, sides[0], sides[1], second[0]),
+                (False, sides[1], sides[0], first[0]),
             ):
                 nearest = _Nearest(others)
                 for placement in side:
-                    border = Border(is_first, nearest.path(placement), surface)
+                    path = nearest.path(placement)
+                    border = Border(is_first, *places[end], path, surface)
                     borders.setdefault(id(placement), []).append(border)
         for placements in self._border_ends.values():
             for placement in placements:
@@ -378,12 +408,12 @@ class _Nearest:
                 self._first[branch] = min(path, self._first.get(branch, path))
                 if not branch:
                     break
-                branch = os.path.dirname(branch)
+                branch = branch.rpartition("/")[0]
 
     def path(self, placement: Placement) -> str:
         branch = base.semantic_path(placement.path)
         while branch not in self._first:
-            branch = os.path.dirname(branch)
+            branch = branch.rpartition("/")[0]
         return self._first[branch]
 
 
@@ -954,6 +984,7 @@ def build_model(path: Path) -> SemanticModel:
         uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,
         lost_surfaces=walker.lost_surfaces,
+        volumes=walker.volume_names,
     )
 
 

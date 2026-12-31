@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from gdml_inspector import diff
+from gdml_inspector import compare, diff
 from gdml_inspector.semantic import build_model
 
 SAME = {"added": 0, "removed": 0, "changed": 0, "ambiguous": 0, "uncomparable": 0}
@@ -241,7 +241,7 @@ def test_placement_names_as_in_geant4(model):
     placed = place("a", -5) + place("a", 5) + place("", 15) + place("c", 0)
     b = model(border("a", "c") + border("S_PV", "a", name="b2"), placed=placed)
     borders = {
-        (p.path, p.matrix[11]): [(b.first, b.other) for b in p.borders]
+        (p.path, p.matrix[11]): [(b.first, b.path) for b in p.borders]
         for p in b.placements
     }
     assert borders == {
@@ -251,6 +251,194 @@ def test_placement_names_as_in_geant4(model):
         ("world/S", 15): [(True, "world/a")],
         ("world/c", 0): [(False, "world/a")],
     }
+
+
+MIRROR = '<scale x="1" y="1" z="-1"/>'
+
+
+def test_names_with_brackets_outside_loops(model):
+    # Geant4 names the placements a_0, a_1, a_2_4b, S_1_PV and a.
+    placed = (
+        place("a[1]", 5) + place("a[2]", 10) + place("a[q,5]b", 15) + place("", 20, "T")
+    )
+    b = model(
+        border("a_0", "a_1")
+        + border("a_2_4b", "a", name="b2")
+        + border("S_1_PV", "a_0", name="b3"),
+        define='<constant name="q" value="3"/>',
+        volumes=volume("S") + volume("S[2]"),
+        placed=placed.replace('"T"', '"S[2]"') + place("a", 25),
+    )
+    assert not b.lost_surfaces
+    found = {p.path: [x.path for x in p.borders if x.first] for p in b.placements}
+    assert found == {
+        "world": [],
+        "world/a[1]": ["world/a[2]"],
+        "world/a[2]": [],
+        "world/a[q,5]b": ["world/a"],
+        "world/S[2]": ["world/a[1]"],
+        "world/a": [],
+    }
+    # In a reference outside a loop, Geant4 does not solve the brackets.
+    lost = model(border("a[1]", "a"), placed=placed.replace('"T"', '"S"'))
+    assert lost.lost_surfaces == {"bordersurface": ["bordersurface 'b'"]}
+
+
+def test_names_with_brackets_next_to_loops(model):
+    loop = '<loop for="i" from="1" to="2" step="1">{}</loop>'
+    # The variable is 1 before the loop and 2 after it: a_0, p, p, S_PV, S_PV, a_1.
+    b = model(
+        border("a_0", "p") + border("S_PV", "a_1", name="b2"),
+        define='<variable name="i" value="1"/>',
+        placed=place("a[i]", 5)
+        + loop.format(place("p", "10*i") + place("", "100*i"))
+        + place("a[i]", 50),
+    )
+    found = {
+        p.matrix[11]: (p.path, [x.path for x in p.borders if x.first])
+        for p in b.placements
+    }
+    assert found == {
+        0: ("world", []),
+        5: ("world/a[i]", ["world/p[0]"]),
+        10: ("world/p[0]", []),
+        20: ("world/p[1]", []),
+        100: ("world/S[0]", ["world/a[i]"]),
+        200: ("world/S[1]", []),
+        50: ("world/a[i]", []),
+    }
+
+
+def test_names_with_brackets_in_external_files(write_gdml, tmp_path):
+    part = write_gdml(
+        define='<constant name="q" value="3"/>',
+        solids=SOLIDS.replace("shape", "part_shape").replace("mother", "part"),
+        structure=volume("P", solid="part_shape")
+        + volume("part", place("l[q]", -3, "P"), "part_box"),
+        world="part",
+    )
+    part.rename(tmp_path / "part.gdml")
+    file = '<physvol name="f[2]"><file name="part.gdml"/></physvol>'
+    main = write_gdml(
+        solids=SOLIDS + optical(),
+        structure=volume("S")
+        + volume("world", place("a", -50) + file, "world_box")
+        + border("f_1", "l_2"),
+    )
+    built = {p.path: p for p in build_model(main).placements}
+    assert [b.path for b in built["world/f[2]"].borders] == ["world/f[2]/l[q]"]
+
+
+def test_an_unnamed_mirrored_placement(model):
+    placed = place("", 5, extra=MIRROR) + place("", 10) + place("a", 0)
+    b = model(border("a", "S_refl_PV") + border("a", "S_PV", name="b2"), placed=placed)
+    assert not b.lost_surfaces
+    found = {p.matrix[11]: len(p.borders) for p in b.placements}
+    assert found == {0: 2, 5: 1, 10: 1}
+    assert model(border("a", "S_PV"), placed=place("", 5, extra=MIRROR)).lost_surfaces
+
+
+@pytest.mark.parametrize("name", ["/dd/World", "//w", "/", "a//b/"])
+def test_names_with_slashes(write_gdml, tmp_path, name):
+    """These ran forever if the first name of a path begins with a slash."""
+
+    def build(surfaces):
+        placed = place("/a/b", -5) + place("c/", 5)
+        structure = volume("S") + volume(name, placed, "world_box") + surfaces
+        return write_gdml(solids=SOLIDS + optical(), structure=structure, world=name)
+
+    a, b = build(border("/a/b", "c/")), build(border("c/", "/a/b"))
+    assert diff.main([str(a), str(a)]) == 0
+    assert diff.main([str(a), str(b)]) == 1
+    output = tmp_path / "compare.html"
+    options = ["--backend", "python", "--out", str(output)]
+    assert compare.main([str(a), str(b), *options]) == 0
+    assert output.exists()
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_copies_of_the_mother_of_the_other_placement(model, reverse):
+    places = {"m1": 50, "m2": 100, "m0": 150, "x": 50, "y": 100}
+
+    def build(copies, surface="o", daughter="l1", mother="M"):
+        ends = [daughter, "w"] if reverse else ["w", daughter]
+        ground = METAL.replace("polished", "ground")
+        return model(
+            border(*ends, surface) if surface else "",
+            opticals=optical() + optical("p", ground),
+            volumes=volume("S")
+            + volume(mother, place("l1", -5) + place("l2", 5), "mother_box"),
+            placed=place("w", 0)
+            + "".join(place(copy, places[copy], mother) for copy in copies),
+        )
+
+    def pairs(b):
+        entries = changes(a, b)["world/w"]["borderSurfaces"]
+        assert all(
+            entry["first" if not reverse else "second"] == "world/w"
+            for entry in entries
+        )
+        other = "second" if not reverse else "first"
+        return {(entry[other], entry["from"], entry["to"]) for entry in entries}
+
+    a = build(["m1", "m2"])
+    added = ["m1", "m2", "m0"]
+    for copies in (added, ["m2"], ["x", "m2"], ["x", "y"]):
+        report = diff.build_report(a, build(copies))
+        assert report["summary"]["changed"] == 0 and report["complete"]
+    assert_same(a, build(["m1", "m2"], mother="N"))
+    # A real change is found, also if a copy is added at the same time.
+    assert pairs(build(added, "p")) == {("world/m1/l1", "o", "p")}
+    assert pairs(build(added, "")) == {("world/m1/l1", "o", None)}
+    assert pairs(build(added, daughter="l2")) == {
+        ("world/m1/l1", "o", None),
+        ("world/m0/l2", None, "o"),
+    }
+
+
+def test_a_surface_that_moves_to_another_mother(model):
+    # Geant4 takes the l1 of the volume that is defined first.
+    mothers = [volume(name, place("l1", 0), "mother_box") for name in "MN"]
+    placed = place("w", 0) + place("m", 50, "M") + place("n", 90, "N")
+    a, b = (
+        model(border("w", "l1"), volumes=volume("S") + "".join(order), placed=placed)
+        for order in (mothers, mothers[::-1])
+    )
+    entries = changes(a, b)["world/w"]["borderSurfaces"]
+    assert [(e["second"], e["from"], e["to"]) for e in entries] == [
+        ("world/m/l1", "o", None),
+        ("world/n/l1", None, "o"),
+    ]
+
+
+def test_many_different_surfaces_are_compared_in_pairs_of_similar_ones(
+    model, monkeypatch
+):
+    count = 100
+
+    def build(shift):
+        cells = [f"cell0x{i + 16:x}" for i in range(count)]
+        values = [f"{0.1 + 0.001 * i + shift}" for i in range(count)]
+        return model(
+            "".join(border("w", cell, f"o{i}") for i, cell in enumerate(cells)),
+            opticals="".join(
+                optical(f"o{i}", METAL.replace("0.8", value))
+                for i, value in enumerate(values)
+            ),
+            placed=place("w", 0) + "".join(place(cell, 5) for cell in cells),
+        )
+
+    calls = []
+    original = diff.compare_values
+    monkeypatch.setattr(
+        diff, "compare_values", lambda *args: calls.append(1) or original(*args)
+    )
+    a = build(0)
+    # Within the tolerance they are equal, although the numbers are not.
+    assert_same(a, build(1e-12))
+    calls.clear()
+    assert len(changes(a, build(0.0005))["world/w"]["borderSurfaces"]) == count
+    assert len(calls) < 5 * count
 
 
 def test_a_surface_that_moves_to_a_copy_with_the_same_name(model):
@@ -374,7 +562,7 @@ def test_external_files_share_all_names(write_gdml, tmp_path):
     for path in ("world/a", "world/e", "world/f/e", "world/f/n"):
         assert built[path].skin.name == "o"
         assert built[path].skin.description.values["value"] == ("number", 0.8)
-    assert [(b.other, b.surface.name) for b in built["world/a"].borders] == [
+    assert [(b.path, b.surface.name) for b in built["world/a"].borders] == [
         ("world/f/e", "m")
     ]
     assert not built["world/e"].borders

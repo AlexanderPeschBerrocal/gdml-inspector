@@ -607,6 +607,7 @@ def _merge_document(
     builder.scopes[prefix] = g.FileScope(
         nested.constants, nested.matrices, g.child(nested.root, "materials")
     )
+    builder.placement_names.update(nested.placement_names)
     builder.solids.update(nested.solids)
     builder.rejected_solids.update(nested.rejected_solids)
     builder.volumes.update(nested.volumes)

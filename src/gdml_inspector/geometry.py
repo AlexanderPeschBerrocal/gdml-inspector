@@ -1758,6 +1758,9 @@ class GDMLSceneBuilder:
         self.reading_order: list[tuple[str, ET.Element | None]] = []
         # The placements that replace a replica, division or parameterised volume.
         self.expanded: dict[int, list[ET.Element]] = {}
+        # Names in Geant4 of <physvol>s and volume references, where they differ from
+        # the attribute: with a literal [index], or numbered by loops.py.
+        self.placement_names: dict[ET.Element, str] = {}
         # Identifiers of the invalid scales whose effect in Geant4 is not certain.
         self.uncertain_scales: set[str] = set()
         self.variables: set[str] = set()  # names a <loop> may count with

@@ -294,6 +294,11 @@ containers are all included and no budget applies. Remaining limits:
   differs from one that is written, because its default depends on the validation.
 - A border surface of a placement that Geant4 creates for an `assembly`
   (`av_1_impr_1_...`) is not compared and makes the comparison incomplete.
+- After an `assembly` has been placed, the list in which Geant4 11.4 looks up the names
+  of placements can be out of date. A border surface that is read then can stop Geant4
+  with `Referenced physvol ... was not found`, or get another placement than the one
+  with this name. The comparison does not imitate this and uses the first placement of
+  the name.
 - Geant4 mirrors a volume by making another one without its skin surface and without
   the border surfaces inside it. Such copies have no surfaces in the comparison.
 - Solid attributes are classified by name as lengths, angles or dimensionless
