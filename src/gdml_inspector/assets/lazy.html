@@ -1056,8 +1056,10 @@ function cameraMvp(origin,box=bbox) {
 function cameraView(box) { const origin=cameraOrigin(cameraState()); return {mvp:cameraMvp(origin,box),origin}; }
 function updateScaleBar() {
   const bar=scaleBarFor(cameraState(),Math.min(canvas.clientWidth,canvas.clientHeight),scaleBarTarget(canvas.clientWidth));
+  const line=document.getElementById('scaleBarLine');
+  line.style.width=bar.px+'px'; // for browsers without cqw
   // Relative to the view, which has another size on paper.
-  document.getElementById('scaleBarLine').style.width=(bar.px/canvas.clientWidth*100)+'cqw';
+  line.style.width=(bar.px/canvas.clientWidth*100)+'cqw';
   document.getElementById('scaleBarLabel').textContent=bar.label+(projection==='perspective' ? ' (at the target)' : '');
 }
 let lastFrameUsedOit=false; // for tests and curiosity

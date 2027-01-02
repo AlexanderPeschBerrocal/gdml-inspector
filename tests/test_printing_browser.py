@@ -192,3 +192,22 @@ def test_printing_after_a_lost_context_shows_the_message(page, served, pages, mo
     assert frame.evaluate("document.querySelectorAll('main canvas').length") == 1
     assert frame.is_visible("#webglMessage")
     assert errors == []
+
+
+@pytest.mark.parametrize("mode", ["standalone", "lazy"])
+def test_the_scale_bar_in_a_browser_without_container_units(page, served, pages, mode):
+    (frame,) = open_mode(page, served, pages, mode)
+    width = "getComputedStyle(document.getElementById('scaleBarLine')).width"
+    expected = frame.evaluate(f"parseFloat({width})")
+    # Such a browser ignores the value and keeps the one before.
+    frame.evaluate(
+        """() => {
+          const line = document.getElementById('scaleBarLine'), style = {
+            set width(value) { if (!value.endsWith('cqw')) line.setAttribute('style', `width: ${value}`); } };
+          Object.defineProperty(line, 'style', {value: style});
+          line.setAttribute('style', '');
+          updateScaleBar();
+        }"""
+    )
+    assert expected > 20
+    assert frame.evaluate(f"parseFloat({width})") == pytest.approx(expected, abs=0.1)
