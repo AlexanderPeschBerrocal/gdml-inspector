@@ -227,7 +227,9 @@ def broken(request, single_volume):
 
 
 def check(diagnostics, completeness):
-    (error,) = [d for d in diagnostics if d["severity"] == "error"]
+    errors = [d for d in diagnostics if d["severity"] == "error"]
+    # A broken position, rotation or scale is an error of its own too.
+    (error,) = [d for d in errors if d["code"] != "unevaluable-expression"]
     assert (error["code"], error["identifier"]) == ("invalid-solid", "shape")
     assert "could not be evaluated" in error["message"]
     placements = completeness["placements"]
@@ -278,12 +280,81 @@ def test_numbers_that_geant4_does_not_read_only_warn(single_volume, solid):
     assert found == {("unevaluable-expression", "warning")}
 
 
-def test_positions_of_placements_only_warn(single_volume):
+def test_positions_of_placements_are_errors(single_volume, tmp_path):
     path = single_volume(placement='<position x="1_0" y="inf" z="3"/>')
     meta = scene_builder(path).build()["meta"]
     assert meta["bbox"] == pytest.approx([-1, -2, 0, 1, 2, 6])
     found = {(d["code"], d["severity"], d["identifier"]) for d in meta["diagnostics"]}
     assert found == {
-        ("unevaluable-expression", "warning", "x"),
-        ("unevaluable-expression", "warning", "y"),
+        ("unevaluable-expression", "error", "x"),
+        ("unevaluable-expression", "error", "y"),
     }
+    args = [str(path), "--backend", "python", "--out", str(tmp_path / "x.html")]
+    assert cli.main(args) == 0
+    assert cli.main([*args, "--strict"]) == 5
+
+
+@pytest.mark.parametrize(
+    ("placement", "define", "severity"),
+    [
+        ('<rotation z="nope"/>', "", "error"),
+        ('<scale x="nope"/>', "", "error"),
+        ('<positionref ref="p"/>', '<position name="p" x="nope"/>', "error"),
+        # Geant4 also reads what nothing uses, but not other attributes.
+        ("", '<rotation name="r" x="nope"/>', "error"),
+        ('<position x="5" r="nope"/>', "", "warning"),
+    ],
+    ids=["rotation", "scale", "named", "unused", "not read"],
+)
+def test_transforms_that_geant4_cannot_evaluate(
+    single_volume, placement, define, severity
+):
+    path = single_volume(placement=placement, define=define)
+    meta = scene_builder(path).build()["meta"]
+    assert meta["objects"] == 1
+    (found,) = meta["diagnostics"]
+    assert (found["code"], found["severity"]) == ("unevaluable-expression", severity)
+    told = "Geant4 normally cannot load" in found["message"]
+    assert told == (severity == "error")
+
+
+LEAF = '<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>'
+PLACED = '<physvol name="p"><volumeref ref="leaf"/><position x="{}"/></physvol>'
+
+
+@pytest.fixture(params=["file", "assembly", "loop"])
+def placed_by(request, write_gdml):
+    """Writes a file with a placement at ``x`` in an external file, an assembly or a
+    loop."""
+
+    def world(daughters, name="world"):
+        return (
+            f'<volume name="{name}"><materialref ref="Galactic"/>'
+            f'<solidref ref="world_box"/>{daughters}</volume>'
+        )
+
+    def write(x):
+        placed = PLACED.format(x)
+        options = {"solids": '<box name="shape" x="2" y="4" z="6"/>'}
+        if request.param == "file":
+            part = write_gdml(
+                structure=LEAF + world(placed, "part"), world="part", **options
+            )
+            daughter = f'<physvol name="f"><file name="{part.name}"/></physvol>'
+            return write_gdml(structure=world(daughter), solids="")
+        if request.param == "assembly":
+            assembly = f'<assembly name="a">{placed}</assembly>'
+            daughter = '<physvol name="f"><volumeref ref="a"/></physvol>'
+            return write_gdml(structure=LEAF + assembly + world(daughter), **options)
+        loop = f'<loop for="i" from="1" to="2" step="1">{placed}</loop>'
+        options["define"] = '<variable name="i" value="1"/>'
+        return write_gdml(structure=LEAF + world(loop), **options)
+
+    return write
+
+
+@pytest.mark.parametrize("mode", [[], ["--lazy"]])
+def test_strict_finds_such_a_position_everywhere(placed_by, tmp_path, mode):
+    args = ["--backend", "python", "--strict", "--out", str(tmp_path / "x.html")]
+    assert cli.main([*mode, str(placed_by("5")), *args]) == 0
+    assert cli.main([*mode, str(placed_by("nope")), *args]) == 5

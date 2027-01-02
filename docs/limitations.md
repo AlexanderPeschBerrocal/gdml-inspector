@@ -49,7 +49,7 @@ something must be defined before it is used. The inspector follows the same orde
 Some files that Geant4 cannot load because of the order are still drawn:
 
 - The first `define` is read before everything else. An expression that needs a
-  constant from a later one gives an `unevaluable-expression` warning.
+  constant from a later one gives an `unevaluable-expression` diagnostic.
 - Solids, volumes and named transforms are found wherever they are defined, without
   a warning.
 - A `define` in another place, such as inside `structure`, is ignored with an
@@ -168,9 +168,13 @@ Geant4 accepts, and a matrix index without its closing bracket.
 A solid with a number that cannot be evaluated, also in a position, rotation or scale
 that it names, is an [invalid solid](#invalid-solids). Numbers that Geant4 does not read,
 such as `r` of a `box`, only give a warning; for solid types that only pyg4ometry can
-mesh, all numbers count. Elsewhere, such as in the position of a placement, there is a
-warning and the default value is used. Invalid matrices and definitions warn too, and
-what uses them cannot be evaluated.
+mesh, all numbers count.
+
+A position, rotation or scale that cannot be evaluated is an `unevaluable-expression`
+error, which fails `--strict`, also if nothing uses it. A placement with it is drawn
+with the default value, so in the wrong place or orientation. Invalid constants,
+matrices and other definitions only give a warning, and what uses them cannot be
+evaluated.
 
 pyg4ometry's reader calculates some expressions differently: comparisons, `&&`, `||`,
 `**`, hexadecimal numbers, a sign in front of a power (`-2^2`) and two matrix indices
