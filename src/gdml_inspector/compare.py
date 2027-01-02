@@ -69,11 +69,13 @@ def change_items(
     items: list[dict[str, object]] = []
 
     def add(status: str, paths_a: list[str], paths_b: list[str], detail: dict) -> None:
-        path = paths_a[0] if paths_a else paths_b[0]
+        path = base.shown_path(paths_a[0] if paths_a else paths_b[0])
+        if status == "ambiguous":  # what all of them have in common
+            path = base.semantic_path(path)
         items.append(
             {
                 "status": status,
-                "path": base.semantic_path(path),
+                "path": path,
                 "pathsA": paths_a,
                 "pathsB": paths_b,
                 "boxA": _union([boxes_a[p] for p in paths_a if p in boxes_a]),

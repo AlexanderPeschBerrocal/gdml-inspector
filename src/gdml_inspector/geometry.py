@@ -1264,6 +1264,23 @@ def semantic_path(path: str) -> str:
     return _ADDRESS.sub("", path) if "0x" in path else path
 
 
+# Geant4 cuts any hexadecimal number off. A real address is longer than an index such as in
+# cell10x20: the lowest pages of the memory are never used.
+_LONG_ADDRESS = re.compile(_ADDRESS.pattern.replace("+", "{5,}", 1))
+
+
+def shown_name(name: str) -> str:
+    """The name without an address, but with an index that only looks like one."""
+    if "0x" not in name:
+        return name
+    return _LONG_ADDRESS.sub(lambda found: found[0] if found[1] else "", name)
+
+
+def shown_path(path: str) -> str:
+    """The same for every segment of a path."""
+    return _LONG_ADDRESS.sub("", path) if "0x" in path else path
+
+
 # Solid attributes solid_params() reads as lengths vs. angles; together this
 # is exactly NUMERIC_EXPRESSION_KEYS, split by which unit conversion applies.
 _SOLID_LENGTH_PARAM_KEYS = set(NUMERIC_EXPRESSION_KEYS)
@@ -1467,9 +1484,9 @@ def object_record(
     return {
         "id": object_id,
         "name": leaf,
-        "semanticName": semantic_name(leaf),
+        "semanticName": shown_name(leaf),
         "volume": volume.name,
-        "semanticVolume": semantic_name(volume.name),
+        "semanticVolume": shown_name(volume.name),
         "material": volume.material or "(none)",
         "solid": volume.solid,
         "solidType": solid_type,

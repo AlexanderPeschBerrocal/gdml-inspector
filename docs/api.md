@@ -55,7 +55,7 @@ placeholder of -1 to 1 mm on each axis. Check that `geometry.placements` is not
 empty before using it.
 
 `path` identifies a physical placement; `semantic_path` strips regenerated
-Geant4 address suffixes. `volume` identifies a logical volume, `solid` a GDML
+Geant4 address suffixes, but not an index such as in `cell10x20`. `volume` identifies a logical volume, `solid` a GDML
 solid reference, and `material` a material name rather than a density/composition
 record. See [placement-identity caveats](limitations.md#placement-identity-and-hierarchy).
 

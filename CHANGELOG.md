@@ -286,6 +286,9 @@ Fixed in the lazy viewer (#202, #205):
   (#214).
 - On a comparison page, clicking the background or an unchanged part in one view also
   clears the selection in the other views. It stayed highlighted there (#239).
+- Names such as `cell10x10` and `cell10x20` are shown in full in the results of `--diff`
+  and `--compare`, in the details of a part and in `Placement.semantic_path` of the API.
+  All of them were shown as `cell1`, because Geant4 takes the end for an address (#294).
 
 ### Exports
 
