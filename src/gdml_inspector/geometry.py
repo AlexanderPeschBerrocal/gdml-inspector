@@ -1755,14 +1755,27 @@ class GDMLSceneBuilder:
                 if key == "copynumber":
                     continue  # not geometry; the comparison reports it
                 construct = tag_name(element)
+                # A part in the wrong place looks right, so this is an error.
+                misplaced = construct in {
+                    "position",
+                    "rotation",
+                    "scale",
+                } and solid_checks.is_read(construct, key)
+                effect = (
+                    "Geant4 cannot load this file. A solid that needs it is not drawn, "
+                    "and a placement is drawn with the default value, so in the wrong "
+                    "place or orientation."
+                    if misplaced
+                    else "A solid that needs it is not drawn; elsewhere its default "
+                    "value is used."
+                )
                 self.scene.diagnose(
                     "unevaluable-expression",
-                    "warning",
+                    "error" if misplaced else "warning",
                     "numeric",
                     construct,
                     f"Could not evaluate GDML expression {key}={quoted(value)} on "
-                    f"<{construct}>. A solid that needs it is not drawn; "
-                    "elsewhere its default value is used. Correct the expression or define the "
+                    f"<{construct}>. {effect} Correct the expression or define the "
                     "names in it.",
                     identifier=key,
                 )

@@ -77,7 +77,9 @@ Exports:
   `scale` with components other than 1 and -1, which no longer stretches the volume
   (#197). The `unit` of an inline `scale` counts too, as in Geant4: `-1` with
   `unit="cm"` is -10 (#230). So is a solid with a number that cannot be evaluated: it
-  is no longer drawn with a default value (#208). With `--fail-on warning` or
+  is no longer drawn with a default value (#208). A placement whose position, rotation
+  or scale cannot be evaluated is still drawn with the default value, but this is an
+  error and no longer a warning (#271). With `--fail-on warning` or
   `--fail-on reference`, undefined materials (#169), materials that are defined after
   their use (#209), unclear `<setup>` elements (#198) and ignored units (#243) can fail
   too.
