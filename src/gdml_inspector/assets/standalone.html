@@ -795,6 +795,11 @@ if (CAMERA_LINK) window.addEventListener('message', event => {
     revealInHierarchy(path);
     return;
   }
+  if (data.type === 'gdml-inspector:set-theme') {
+    const box = document.getElementById('darkMode');
+    if (box.checked !== data.dark) box.click();
+    return;
+  }
   if (data.type === 'gdml-inspector:frame-box') { frameBox(data.box); return; }
   if (data.type === 'gdml-inspector:set-clipping') {
     lastLinkedClip = JSON.stringify(sanitizeClipState(data.clipping, SCENE.meta.bbox));
@@ -845,6 +850,8 @@ if (!derivativesExt) {
 document.getElementById('darkMode').addEventListener('change', e => {
   document.body.classList.toggle('dark', e.target.checked);
   presentationChanged();
+  // On the comparison page, the overlay opens with the theme of the view it replaces.
+  if (window.parent !== window) window.parent.postMessage({type: 'gdml-inspector:theme', dark: e.target.checked}, '*');
 });
 function applyFilters() {
   const matches = compileFilter(filterPanel.state());

@@ -141,7 +141,8 @@ __OVERLAY_JS__
 // ('colors'), selections ('select-paths') and framing ('frame-box'); a pane
 // reports clicks on its geometry ('picked'). Clipping edits work like the
 // camera: a pane reports them ('clipping') and adopts one sent with
-// 'set-clipping' without reporting it back.
+// 'set-clipping' without reporting it back. A pane also reports its theme
+// ('theme'), which the overlay gets when it opens ('set-theme').
 //
 // The viewers read their data from this page (compareInput below) rather
 // than carrying a copy each: panes A and B get their own file's scene, and
@@ -190,6 +191,8 @@ const showControls = document.getElementById('showControls');
 const hint = document.getElementById('linkHint');
 // The latest camera each pane reported; null until its viewer is running.
 const latest = {a: null, b: null, o: null};
+// Whether each pane uses the dark theme.
+const dark = {a: false, b: false, o: false};
 let active = 'a';
 // The side-by-side pane used last, to return to from the overlay.
 let sideActive = 'a';
@@ -510,6 +513,7 @@ window.addEventListener('message', event => {
     if (linkClipping.checked) alignClipping();
     return;
   }
+  if (data.type === 'gdml-inspector:theme') { dark[key] = data.dark; return; }
   if (data.type !== 'gdml-inspector:camera') return;
   const first = latest[key] === null;
   latest[key] = data.camera;
@@ -519,7 +523,8 @@ window.addEventListener('message', event => {
     sendColors(key);
     if (key === 'o') {
       // The overlay opens on the view it replaces, with the current
-      // clipping (when linked) and selection.
+      // theme, clipping (when linked) and selection.
+      post('o', {type: 'gdml-inspector:set-theme', dark: dark[sideActive]});
       if (latest[sideActive]) send('o', latest[sideActive]);
       if (linkClipping.checked && lastClip) post('o', {type: 'gdml-inspector:set-clipping', clipping: lastClip.clipping});
       if (selected) post('o', {type: 'gdml-inspector:select-paths', paths: itemPaths(selected, 'o')});
