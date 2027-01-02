@@ -57,7 +57,7 @@ process.
 
 ## [Unreleased]
 
-## [2026.12.1] - 2026-12-30
+## [2027.1.0] - 2027-01-02
 
 This release makes the results more reliable: units, angles, solids and setups follow
 Geant4 more closely, `--diff` finds changes that it missed and says when a comparison
@@ -282,6 +282,8 @@ Fixed in the lazy viewer (#202, #205):
 
 ### Project
 
+- The documentation is now a searchable site: <https://gdml-inspector.readthedocs.io/>
+  (#19).
 - Between releases, the version is a development version such as `2026.12.1.dev0`. A
   checkout, and its exports, reported the version of the last release before (#217).
 - The commands in the README and the user guide run as written in a checkout. The new
