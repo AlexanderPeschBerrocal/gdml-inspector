@@ -425,15 +425,25 @@ prints and writes a summary of additions and removals and of changes to:
 
 Named definitions are inlined and compared by content: renaming a solid, material,
 optical surface, matrix or position, reordering definitions, composition or auxiliary entries, or
-writing lengths and angles in other units does not create a difference. The vertices
+writing lengths, angles and material quantities in other units does not create a
+difference. A missing attribute equals its default if Geant4 always uses the same one:
+`rmin` and `startphi` are 0, a Boolean without a position has a zero one, and a material
+has 293.15 K and 1 atm. The rows of a property table can have any order. The vertices
 of a `tet` or `tessellated` solid are compared where Geant4 places them, so the
 `lunit` and `type="RELATIVE"` of a facet are part of its vertices. The text of
-auxiliary entries is compared exactly, so `1` and `1.0` differ. Matching ignores
-regenerated Geant4 address suffixes. Repeated same-named placements pair when
-their volume, content and transform are identical on both sides, and otherwise when exactly one
-remaining copy of the volume has the same transform on each side, so a changed
-solid or material is reported as a change. Others that cannot be told apart, such
-as several copies that moved, are reported as ambiguous rather than guessed.
+auxiliary entries is compared exactly, so `1` and `1.0` differ.
+
+Placements are matched by their path, without the addresses that Geant4 adds to names,
+such as `layer0x3a10f0` or `cell0x3a10f0[2]`. An unnamed placement is called like its
+volume, and also matches the name that Geant4 writes for it, such as `leaf_PV`. Several
+placements can have the same path then. If both files have the same short indices, as in
+`px0x0` and `px0x1`, those with the same one pair first
+([details](limitations.md#geometry-comparison)). The others pair when their volume,
+content and transform are identical on both sides, and otherwise when exactly one
+remaining copy of the volume has the same transform on each side, so a changed solid or
+material is reported as a change. Copies that moved pair if they have the same address
+in both files. Others that cannot be told apart are reported as ambiguous rather than
+guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
 described, such as a dangling Boolean operand, a material component that is not

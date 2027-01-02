@@ -111,6 +111,10 @@ Exports:
 - **Exit code 0 does not mean that everything was compared.** Also check `complete` in
   the report: it is `false` in more cases than before, and the new field
   `incompleteReasons` says why (#195).
+- **`--diff` finds fewer false changes**, so it can return 0 for two files that gave 1
+  before (#248, #214). In the report, `T`, `P` and `MEE` are in K, pascal and eV, without an
+  entry for their unit. One given by name has the same key, for example `T` and not
+  `Tref`.
 - **`--diff` returns 2 instead of 1 for a file it cannot read.** 1 now only means that
   it found differences (#114).
 
@@ -260,6 +264,26 @@ Fixed in the lazy viewer (#202, #205):
   no longer as a change (#197).
 - When the solid or material of repeated placements with the same name changes, each
   copy that stayed in place is reported as changed. They were ambiguous before (#129).
+- Placements with equal geometry are no longer reported as added, removed or moved:
+  - copies of replicas, divisions and parameterised volumes whose volume has a new
+    address, such as `Cube0x78f900[0]` (#248);
+  - unnamed placements that have the name `<volume>_PV` in the other file, as Geant4
+    writes it (#248);
+  - copies with new addresses if some of these also occur in the other file (#214).
+- Two copies such as `px0x0` and `px0x1` that exchange their places are also found if
+  the address of their mother changed (#214).
+- If border surfaces lead to another copy of a placement and only the address in its name
+  tells them apart, the comparison is incomplete and says so. It did not notice this
+  before (#248).
+- The semantic path of copies of a replica, a division or a parameterised volume has no
+  address any more: it ends with `Cube[0]` and not `Cube0x78f900[0]`, as for other
+  placements. This changes the details of a selected part, `Placement.semantic_path` of
+  the API and the layers grouped by hierarchy, where `Cube0x1[0]` and `Cube0x2[0]` in one
+  mother now share a layer (#248).
+- Equal values are no longer reported as changes: a default that only one file writes
+  out, such as `rmin="0"` of a `tube`, a zero position in a Boolean or `T` of 293.15 K;
+  `T`, `P` and `MEE` in other units; and the rows of a property table in another order
+  (#214).
 - On a comparison page, clicking the background or an unchanged part in one view also
   clears the selection in the other views. It stayed highlighted there (#239).
 

@@ -144,8 +144,8 @@ identity limits are documented in [limitations](limitations.md#geometry-export-g
 
 Diff JSON (`schema` 2) records both input paths/digests, the tolerances by kind,
 units, summary counts, classified changes (each changed value with its
-`unit`), ambiguous and uncomparable
-placements, a per-file `coverage` block, limitations, a `complete` flag and the
+`unit`; `T`, `P` and `MEE` of a material are in K, pascal and eV), ambiguous and
+uncomparable placements, a per-file `coverage` block, limitations, a `complete` flag and the
 `incompleteReasons`, a list of texts that is empty for a complete comparison. It
 compares the parsed structure and definitions, not meshes. Compared with schema 1
 (no `schema` key): `summary` gains `uncomparable`; `material` changes add
@@ -174,8 +174,7 @@ the order of the file. Both have the names of the optical surface in A and B (`f
 The keys are `model`, `finish`, `type`, `value`, `property[NAME]` for a table and
 `constantProperty[NAME]` for a matrix with one column. A skin or border surface without
 an `opticalsurface` has only the key `opticalsurface`: `none` if it has no
-`surfaceproperty`, or `missing` if that names an undefined one. Tables have the rows in the order
-of the first column, as in Geant4. If the volume that contains the other placement is
+`surfaceproperty`, or `missing` if that names an undefined one. If the volume that contains the other placement is
 placed several times, only the closest copies are listed; see
 [which changes are listed](limitations.md#geometry-comparison). If the same change
 applies to several placements, such as equally close copies or placements with the same
@@ -185,7 +184,8 @@ number.
 A changed property table is one entry of the `properties` of a material or surface, however many
 values it has. `from` and `to` are its numbers of rows and columns (`null` if the
 material or surface has no such table), `changedValues` counts the values that differ or that only
-one table has, and `firstChanges` has the first three of them:
+one table has, and `firstChanges` has the first three of them. The rows are numbered in the
+order of the first column, as in Geant4, and not in that of the file:
 
 ```json
 "property[RINDEX]": {

@@ -123,18 +123,24 @@ class Reader:
 
     def _place(self, tag: str, el: ET.Element) -> None:
         """Register a placement by the name that Geant4 gives it."""
+        name = self.placement_name(tag, el)
+        if name is not None:
+            self.placements.setdefault(name, el)
+
+    def placement_name(self, tag: str, el: ET.Element) -> str | None:
+        """None for an assembly: Geant4 makes up names for what it places."""
         ref = base.child(el, "volumeref")
         target = ref.get("ref", "") if ref is not None else ""
         if target in self.assemblies:
-            return  # Geant4 makes up names for what an assembly places
+            return None
         volume = target if ref is None else self._plain(self.names.get(ref, target))
         name = self.names.get(el, el.get("name", ""))
         if tag == "paramvol":
-            name = f"{volume}_param"
-        elif tag == "replicavol" or not name:
+            return f"{volume}_param"
+        if tag == "replicavol" or not name:
             mirrored = tag == "physvol" and self.mirrors(el)
-            name = f"{volume}_refl_PV" if mirrored else f"{volume}_PV"
-        self.placements.setdefault(name, el)
+            return f"{volume}_refl_PV" if mirrored else f"{volume}_PV"
+        return name
 
     def _plain(self, name: str) -> str:
         prefix = next(p for p in (*self.prefixes, "") if name.startswith(p))
