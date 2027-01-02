@@ -485,16 +485,21 @@ window.addEventListener('message', event => {
   const key = KEYS.find(k => event.source === frames[k].contentWindow);
   if (!key || !data) return;
   if (data.type === 'gdml-inspector:picked') {
-    // A click in a pane selects that placement's change, if it has one.
+    // A click in a pane selects that placement's change, if it has one, and
+    // clears the selection everywhere else if not.
     setActive(key);
     let side = key === 'b' ? 'B' : 'A', path = data.path;
     if (key === 'o' && path !== null) [side, path] = overlaySplitPath(path) || [null, null];
     const item = path === null ? null
       : CHANGES.find(c => (side === 'A' ? c.pathsA : c.pathsB).includes(path)) || null;
     if (item) selectItem(item, {frame: false, scroll: true});
-    else if (selected) {
-      selected = null; renderList(); renderDetails(null);
-      for (const k of KEYS) notes[k].textContent = '';
+    else {
+      // The pane itself keeps an unchanged part that was clicked.
+      for (const k of others(key)) post(k, {type: 'gdml-inspector:select-paths', paths: []});
+      if (selected) {
+        selected = null; renderList(); renderDetails(null);
+        for (const k of KEYS) notes[k].textContent = '';
+      }
     }
     return;
   }

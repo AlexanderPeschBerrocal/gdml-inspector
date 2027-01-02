@@ -255,6 +255,8 @@ Fixed in the lazy viewer (#202, #205):
   no longer as a change (#197).
 - When the solid or material of repeated placements with the same name changes, each
   copy that stayed in place is reported as changed. They were ambiguous before (#129).
+- On a comparison page, clicking the background or an unchanged part in one view also
+  clears the selection in the other views. It stayed highlighted there (#239).
 
 ### Exports
 

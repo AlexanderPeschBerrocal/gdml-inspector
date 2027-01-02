@@ -295,3 +295,70 @@ def test_a_solid_redefined_in_b_keeps_each_sides_parameters(page, tmp_path, writ
         "B/world/placed": ["shape [B]", 30],
     }
     assert errors == []
+
+
+def highlighted(page):
+    """The highlighted placements of every running pane."""
+    return {
+        key: pane(page, key).evaluate(
+            "[...new Set(ids.filter((id, i) => highlight[i] === 1))]"
+            ".map(id => SCENE.objects[id].path).sort()"
+        )
+        for key in page.evaluate("running()")
+    }
+
+
+def click_background(page, key):
+    box = pane(page, key).query_selector("#gl").bounding_box()
+    page.mouse.click(box["x"] + box["width"] - 15, box["y"] + box["height"] * 0.7)
+    settle(page)
+
+
+def pick(page, key, path):
+    pane(page, key).evaluate(
+        "path => selectObject(SCENE.objects.findIndex(o => o.path === path))", path
+    )
+    settle(page)
+
+
+def assert_no_change_selected(page):
+    assert page.query_selector("#changeList li.selected") is None
+    assert page.inner_html("#details") == ""
+    assert [page.text_content(f"#note{key}") for key in "ABO"] == ["", "", ""]
+
+
+@pytest.mark.parametrize("key", ["a", "b", "o"])
+def test_clicking_the_background_clears_every_pane(review, key):
+    page = review
+    show_overlay(page)
+    if key != "o":
+        page.select_option("#viewMode", "side")
+        settle(page)
+    page.click('#changeList li:has(.path:text-is("world/moved"))')
+    settle(page)
+    both = ["A/world/moved", "B/world/moved"]
+    assert highlighted(page) == {"a": ["world/moved"], "b": ["world/moved"], "o": both}
+    page.evaluate(
+        """() => { window.picks = 0;
+        window.addEventListener('message', e => {
+          if (e.data && e.data.type === 'gdml-inspector:picked') window.picks++;
+        }); }"""
+    )
+    click_background(page, key)
+    assert highlighted(page) == {"a": [], "b": [], "o": []}
+    assert_no_change_selected(page)
+    # The other panes adopt the empty selection without reporting it back.
+    assert page.evaluate("window.picks") == 1
+
+
+@pytest.mark.parametrize("source,other", [("a", "b"), ("b", "a")])
+def test_clicking_an_unchanged_part_clears_the_other_pane(review, source, other):
+    page = review
+    page.click('#changeList li:has(.path:text-is("world/moved"))')
+    settle(page)
+    pick(page, source, "world/steady")
+    assert highlighted(page) == {source: ["world/steady"], other: []}
+    assert_no_change_selected(page)
+    # No change is selected now, but the part is still highlighted.
+    click_background(page, other)
+    assert highlighted(page) == {"a": [], "b": []}
