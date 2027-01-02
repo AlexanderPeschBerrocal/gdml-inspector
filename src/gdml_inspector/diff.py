@@ -1027,7 +1027,7 @@ def print_summary(report: dict[str, object]) -> None:
         "Changed",
         cast(list, report["changed"]),
         lambda o: (
-            f"{cast(dict, o)['semanticPath']}: "
+            f"{base.shown_path(cast(dict, o)['pathA'])}: "
             + ", ".join(
                 _aspect(k, cast(dict, o)[k])
                 for k in cast(dict, o)
@@ -1046,7 +1046,9 @@ def print_summary(report: dict[str, object]) -> None:
     _print_bucket(
         "Uncomparable",
         cast(list, report["uncomparable"]),
-        lambda o: f"{cast(dict, o)['semanticPath']}: {cast(dict, o)['reasons'][0]}",
+        lambda o: (
+            f"{base.shown_path(cast(dict, o)['pathA'])}: {cast(dict, o)['reasons'][0]}"
+        ),
     )
     reasons = cast(list, report["incompleteReasons"])
     _print_bucket(

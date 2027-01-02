@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from typing_extensions import NotRequired
 
 from . import geometry as base
-from .geometry import SolidInfo, semantic_name, solid_params, tag_name
+from .geometry import SolidInfo, shown_name, solid_params, tag_name
 from .pyg4ometry_backend import Pyg4ometrySceneBuilder
 
 
@@ -119,9 +119,9 @@ class HierarchyColumns:
                 "path": path,
                 "parentPath": None if parent < 0 else self.paths[parent],
                 "name": name,
-                "semanticName": semantic_name(name),
+                "semanticName": shown_name(name),
                 "volume": volume,
-                "semanticVolume": semantic_name(volume),
+                "semanticVolume": shown_name(volume),
                 "isAssembly": bool(flags & ASSEMBLY),
                 "rendered": bool(flags & RENDERED),
             }

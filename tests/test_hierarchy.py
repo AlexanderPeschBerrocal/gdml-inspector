@@ -73,14 +73,14 @@ def test_semantic_volume_strips_the_geant4_address_suffix(write_gdml):
     path = write_gdml(
         solids='<box name="shape" x="2" y="4" z="6" lunit="mm"/>',
         structure="""
-<volume name="leaf_0x1a2b"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="leaf_0x1a2b3c0"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
 <volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
-  <physvol name="placed_0x3c4d"><volumeref ref="leaf_0x1a2b"/></physvol>
+  <physvol name="placed_0x3c4d5e0"><volumeref ref="leaf_0x1a2b3c0"/></physvol>
 </volume>""",
     )
     _scene, nodes = hierarchy_nodes(path)
-    node = nodes["world/placed_0x3c4d"]
-    assert node["volume"] == "leaf_0x1a2b"
+    node = nodes["world/placed_0x3c4d5e0"]
+    assert node["volume"] == "leaf_0x1a2b3c0"
     assert node["semanticVolume"] == "leaf_"
     assert node["semanticName"] == "placed_"
 

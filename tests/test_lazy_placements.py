@@ -285,10 +285,10 @@ def test_awkward_placement_names_round_trip_through_the_index(tmp_path, write_gd
     path = write_gdml(
         solids='<box name="shape" x="2" y="4" z="6" lunit="mm"/>',
         structure="""
-<volume name="leaf_0x1a2b"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
+<volume name="leaf_0x1a2b3c0"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>
 <volume name="world"><materialref ref="Galactic"/><solidref ref="world_box"/>
-  <physvol name="a/b"><volumeref ref="leaf_0x1a2b"/></physvol>
-  <physvol name="Ünï_0x3c4d"><volumeref ref="leaf_0x1a2b"/>
+  <physvol name="a/b"><volumeref ref="leaf_0x1a2b3c0"/></physvol>
+  <physvol name="Ünï_0x3c4d5e0"><volumeref ref="leaf_0x1a2b3c0"/>
     <position x="10" unit="mm"/></physvol>
 </volume>""",
     )
@@ -309,7 +309,7 @@ def test_awkward_placement_names_round_trip_through_the_index(tmp_path, write_gd
     assert mine["nodes"] == reference.hierarchy_nodes()
     by_path = {n["path"]: n for n in mine["nodes"]}
     assert by_path["world/a/b"]["name"] == "b"  # the name is the last path segment
-    assert by_path["world/Ünï_0x3c4d"]["semanticName"] == "Ünï_"
+    assert by_path["world/Ünï_0x3c4d5e0"]["semanticName"] == "Ünï_"
 
 
 def test_reuse_verifies_every_shard_and_the_containers_shard(lazy_export, capsys):

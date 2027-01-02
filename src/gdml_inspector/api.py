@@ -167,7 +167,7 @@ class Geometry:
         placements = tuple(
             Placement(
                 path=obj["path"],
-                semantic_path=base.semantic_path(obj["path"]),
+                semantic_path=base.shown_path(obj["path"]),
                 volume=obj["volume"],
                 material=obj["material"],
                 solid=obj["solid"],

@@ -655,11 +655,11 @@ def write_placements(
     for i in range(len(h)):
         names.append(h.segment(i))
         name = h.name(i)
-        semantic = base.semantic_name(name)
+        semantic = base.shown_name(name)
         sem_names.append(-1 if semantic == name else intern(semantic))
         volume = h.volume_name(i)
         volumes.append(intern(volume))
-        sem_volumes.append(intern(base.semantic_name(volume)))
+        sem_volumes.append(intern(base.shown_name(volume)))
         flags.append(h.flags[i] & (RENDERED | ASSEMBLY))
 
     remap = [chunk_index[key] for key in builder.chunk_keys]

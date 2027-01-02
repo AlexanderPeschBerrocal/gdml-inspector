@@ -442,6 +442,11 @@ siblings unique placement names. glTF exports have one node per placement, which
 may share a name.
 Saved views also use paths; renaming placements can make entries stale.
 
+Names are shown without the address that Geant4 appends. Up to four hexadecimal digits
+after `0x`, as in `cell10x20`, are an index and stay, although Geant4 cuts them off too.
+Two places do not show the index: the layers of a lazy viewer, so that the copies of a
+cell share one, and `semanticPath` in the report of `--diff`.
+
 Trees expand incrementally but do not use virtualized scrolling. A flat detector
 with thousands of children still creates thousands of rows when expanded.
 Metadata can describe unloaded layers, but cannot recover unexpanded GDML daughters.

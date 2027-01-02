@@ -88,13 +88,15 @@ def test_change_items_carry_paths_and_drawn_bounds_per_side():
     report = {
         "added": [{"path": "w/new", "material": "Si", "solidType": "box"}],
         "removed": [{"path": "w/old", "material": "Si", "solidType": "box"}],
-        "changed": [{"pathA": "w/c0x1", "pathB": "w/c0x2", "semanticPath": "w/c"}],
+        "changed": [
+            {"pathA": "w/c0x10a40", "pathB": "w/c0x10a80", "semanticPath": "w/c"}
+        ],
         "uncomparable": [],
         "ambiguous": [
             {"semanticPath": "w/rep", "pathsA": ["w/rep", "w/rep"], "pathsB": ["w/rep"]}
         ],
     }
-    boxes_a = {"w/old": [0, 0, 0, 1, 1, 1], "w/c0x1": [0, 0, 0, 2, 2, 2]}
+    boxes_a = {"w/old": [0, 0, 0, 1, 1, 1], "w/c0x10a40": [0, 0, 0, 2, 2, 2]}
     boxes_b = {"w/new": [5, 5, 5, 6, 6, 6], "w/rep": [1, 1, 1, 3, 3, 3]}
     items = {
         item["path"]: item for item in compare.change_items(report, boxes_a, boxes_b)
