@@ -112,7 +112,11 @@ The source digest and settings are provenance, not proof of geometry fidelity.
 - Input name/digest/schema, camera target/orientation/distance/up and projection. The
   camera looks at `viewCenter` plus `pan` (x and y only). The viewers save the whole
   target in `viewCenter` and a `pan` of zero, which older viewers read correctly too;
-  files with another `pan` still load as before.
+  files with another `pan` still load as before. An `up` that is zero or within 1e-9
+  radians of the line of sight is replaced with a warning: by the y axis, or, if the
+  camera looks along y, by the up direction that belongs to `yaw` (the opposite one if
+  the y of `up` is negative). Dragging then rotates around the new `up`. An `up` with a
+  length of about 1e100 or more, or 1e-100 or less, is used and saved with length 1.
 - Display state: global opacity, axes, η lines, wireframe mode, theme/background, fill,
   transparency, shading and preset; appearance palettes and overrides.
 - Clipping, filters, selected/hidden/isolated placement paths, hierarchy search

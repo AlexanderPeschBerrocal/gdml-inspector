@@ -62,7 +62,9 @@ function validateViewState(raw, bbox) {
       || !viewIsVector(c.pan, 2) || !viewIsVector(c.up, 3) || (c.viewCenter !== undefined && !viewIsVector(c.viewCenter, 3))) {
       errors.push('"camera" needs numeric yaw, pitch, a positive dist, pan [x, y], up [x, y, z] (and optionally viewCenter [x, y, z]).');
     } else {
-      state.camera = {yaw: c.yaw, pitch: c.pitch, dist: c.dist, pan: c.pan.slice(), up: c.up.slice()};
+      const {up, replaced} = usableUp(c);
+      if (replaced) warnings.push(`The up direction of the saved camera is zero or along the line of sight, so it cannot be used. The view uses [${up.map(v => Number(v.toFixed(3))).join(', ')}] instead; save it again to keep this.`);
+      state.camera = {yaw: c.yaw, pitch: c.pitch, dist: c.dist, pan: c.pan.slice(), up};
       if (c.viewCenter) state.camera.viewCenter = c.viewCenter.slice();
     }
   }

@@ -79,6 +79,30 @@ def test_a_missing_file_is_refused(tmp_path):
         load_view_state(tmp_path / "absent.json")
 
 
+@pytest.mark.parametrize(
+    "pitch, up, usable",
+    [
+        (0, [0, 1, 0], True),
+        (0, [0, 2e-9, 1], True),
+        (0, [0, 1e-320, 0], True),
+        (0, [1e308, 1.7e308, 1.7e308], True),
+        (0, [0, 0, 0], False),
+        (0, [0, 0, -3], False),
+        (0, [0, 5e-10, 1], False),
+        (0, [0, 0, 1e-320], False),
+        (1.5707963267948966, [0, 0, 1], True),
+        (1.5707963267948966, [0, 1, 0], False),
+    ],
+)
+def test_an_unusable_up_direction_gives_a_warning(tmp_path, capsys, pitch, up, usable):
+    """The view looks along z (pitch 0) or y. The viewer replaces the direction, so
+    the file is embedded as it is (#268)."""
+    state = valid_state()
+    state["camera"] |= {"yaw": 0, "pitch": pitch, "up": up}
+    assert load_view_state(write(tmp_path / "v.json", state)) == state
+    assert ('"camera.up"' in capsys.readouterr().err) is not usable
+
+
 def test_stale_warning_only_for_different_geometry():
     state = valid_state(savedFor={"inputSha256": "a" * 64})
     assert stale_warning(state, "a" * 64) is None

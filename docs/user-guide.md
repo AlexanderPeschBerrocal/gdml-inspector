@@ -363,6 +363,9 @@ hierarchy scroll position are not saved. Use `--view-state FILE` to embed a view
 Entries that the viewer does not know, such as your own notes, are left out of the
 export with a warning. The names in the view stay, also with `--redact-paths`.
 
+A camera whose `up` is zero or along the line of sight, for example after editing the
+file, keeps its direction and distance; the viewer uses another `up` and says so.
+
 Unknown placements/materials/layers are skipped and reported. A different input
 digest produces a stale-view warning. Invalid or newer-version files are rejected
 before applying any settings; unknown keys are ignored with a warning. A view

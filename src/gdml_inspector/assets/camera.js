@@ -14,6 +14,7 @@ const CAMERA_FOV_DEG = 45;
 const CAMERA_HALF_FOV_TAN = Math.tan(CAMERA_FOV_DEG * Math.PI / 360);
 const CAMERA_ORBIT_STEP = 0.006; // radians per CSS pixel
 const CAMERA_ORBIT_LIMIT = 1.55; // radians above or below the plane across `up`
+const CAMERA_UP_LIMIT = 1e-9; // smallest angle (radians) between `up` and the line of sight
 
 function mat4mul(a, b) {
   const o = new Float32Array(16);
@@ -35,6 +36,30 @@ function lookAt(eye, target, up) {
   const xl = Math.hypot(xx, xy, xz); xx /= xl; xy /= xl; xz /= xl;
   const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
   return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * eye[0] + xy * eye[1] + xz * eye[2]), -(yx * eye[0] + yy * eye[1] + yz * eye[2]), -(zx * eye[0] + zy * eye[1] + zz * eye[2]), 1]);
+}
+
+// From the target to the eye, with length 1.
+function cameraToEye({yaw, pitch}) {
+  return [Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)];
+}
+// {up, replaced}: a direction that lookAt can use for the camera of a saved view.
+// `up` stays as it is if possible. One that is zero or along the line of sight is
+// replaced by the y axis; if the camera looks along that axis, by the direction that
+// is up on the screen when the camera tilts there with this yaw.
+// viewstate.py warns about the same views: change both together.
+function usableUp({yaw, pitch, up}) {
+  const largest = Math.max(...up.map(Math.abs));
+  const scaled = up.map(v => v / (largest || 1)), length = Math.hypot(...scaled) || 1;
+  const unit = scaled.map(v => v / length);
+  const e = cameraToEye({yaw, pitch});
+  const across = d => Math.hypot(d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]);
+  if (across(unit) > CAMERA_UP_LIMIT) {
+    // Products of extreme lengths leave the range of numbers; only those are rescaled.
+    return {up: largest > 1e-100 && largest < 1e100 ? up.slice() : unit, replaced: false};
+  }
+  if (across([0, 1, 0]) > CAMERA_UP_LIMIT) return {up: [0, 1, 0], replaced: true};
+  const side = up[1] < 0 ? -1 : 1; // upside down stays upside down
+  return {up: [-Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch), -Math.sin(pitch) * Math.cos(yaw)].map(v => side * v), replaced: true};
 }
 
 // camera: {yaw, pitch, dist, panX, panY, panZ, viewCenter, up, projection ('perspective' | 'orthographic')}
@@ -115,13 +140,13 @@ function orbitedCamera(camera, dx, dy) {
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const length = Math.hypot(...camera.up);
   const up = camera.up.map(v => v / length);
-  const toEye = [Math.cos(camera.pitch) * Math.sin(camera.yaw), Math.sin(camera.pitch), Math.cos(camera.pitch) * Math.cos(camera.yaw)];
+  const toEye = cameraToEye(camera);
   const height = dot(toEye, up);
   const across = toEye.map((v, i) => v - height * up[i]);
   const width = Math.hypot(...across);
   // Around the y axis this is a change of yaw and pitch. So is a view along its own
   // `up`, which has no vertical direction to keep.
-  if (up[1] === 1 || !(width > 1e-9)) {
+  if (up[1] === 1 || !(width > CAMERA_UP_LIMIT)) {
     return {yaw: camera.yaw + turn, pitch: tilted(camera.pitch), up: [0, 1, 0]};
   }
   const a = across.map(v => v / width);
@@ -146,8 +171,7 @@ function millimetresPerPixel(camera, sidePx) {
 // The pan [x, y, z] after dragging the picture by (dx, dy) CSS pixels: the target
 // moves against the drag in the plane of the screen, so that what is at its depth
 // (in an orthographic view: everything) stays under the pointer.
-// The pan stays as it is if there is no such move: a canvas without height has no
-// scale, and an `up` along the view direction (from a saved view) no right and up.
+// The pan stays as it is if there is no such move: a canvas without height has no scale.
 function draggedPan(camera, dx, dy, sidePx) {
   const toEye = cameraEye({...camera, viewCenter: [0, 0, 0], panX: 0, panY: 0, panZ: 0});
   const view = lookAt(toEye, [0, 0, 0], camera.up); // rows: right, up, towards the eye
