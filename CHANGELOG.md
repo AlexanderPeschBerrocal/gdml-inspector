@@ -200,6 +200,9 @@ Fixed in all viewers:
   off when zooming in an orthographic view, and the first drag after an XZ or YZ view
   no longer turns the picture by 90 degrees (#203).
 - Panning moves the picture with the pointer in every view direction (#201).
+- A saved view whose up direction is zero or along the line of sight shows the
+  geometry, with another up direction and a warning. The picture was empty until the
+  first rotation (#268).
 - Rotating or panning no longer changes the selection (#199).
 - Small parts far from the origin are drawn and selected in the right depth order
   (#172).

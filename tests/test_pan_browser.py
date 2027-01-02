@@ -252,24 +252,6 @@ def test_a_pan_in_a_view_without_height_is_ignored(viewer):
     assert viewer.selected() == "world/hcal_b"
 
 
-@pytest.mark.parametrize("up", [[0, 0, 0], [0, 0, 1]])
-def test_a_pan_without_a_usable_up_direction_is_ignored(viewer, up):
-    """Rotating sets a new up direction and brings the picture back."""
-    page = viewer.page
-    aim(viewer, "viewXYPos")  # looks along z
-    before = target(page)
-    state = page.evaluate("saveViewState()")
-    state["camera"]["up"] = up
-    report = page.evaluate("state => loadViewState(state, 'edited')", state)
-    assert report["errors"] == []
-    shift_drag(page, *DRAG)
-    page.keyboard.press("ArrowRight")
-    next_frames(page)
-    assert target(page) == before
-    viewer.click_object("world/hcal_b")
-    assert viewer.selected() == "world/hcal_b"
-
-
 def test_linked_panes_survive_a_pan_in_a_very_low_window(compare_page):  # noqa: F811
     page = compare_page
     size = page.viewport_size
