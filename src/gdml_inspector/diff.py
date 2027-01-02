@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from bisect import bisect_left
 from collections import Counter
@@ -151,6 +152,9 @@ def match_objects(
        addresses.
     4. Being the only one left.
 
+    If names of the path have an index that looks like an address, such as px0x0 and
+    px0x1, all steps first pair only objects with the same index.
+
     Anything else is reported as ambiguous rather than guessed, per #9's acceptance
     criteria: unnamed placements of one volume all have the same raw path, for example.
 
@@ -182,7 +186,7 @@ def match_objects(
         if not b_list:
             removed.extend(a_list)
             continue
-        for step in steps:
+        for step in _with_index(steps) + steps if _has_index(a_list) else steps:
             if len(a_list) <= 1 and len(b_list) <= 1:
                 break
             a_list, b_list = _pair_by_fingerprint(a_list, b_list, step, matched)
@@ -197,6 +201,28 @@ def match_objects(
                 }
             )
     return matched, added, removed, ambiguous
+
+
+# Addresses are longer: the lowest pages of the memory are never used.
+_INDEX = re.compile(r"0x[0-9a-fA-F]{1,4}(?=(?:\[\d+\])?(?:/|$))")
+
+
+def _has_index(objects: Sequence[_P]) -> bool:
+    return any(_INDEX.search(str(o["path"])) for o in objects)
+
+
+def _with_index(
+    steps: Sequence[Callable[[_P], Hashable]],
+) -> list[Callable[[_P], Hashable]]:
+    """The steps for objects with the same indices, and being the only one of these."""
+
+    def index(obj: _P) -> Hashable:
+        return tuple(_INDEX.findall(str(obj["path"])))
+
+    def both(step: Callable[[_P], Hashable]) -> Callable[[_P], Hashable]:
+        return lambda obj: (index(obj), step(obj))
+
+    return [*map(both, steps), index]
 
 
 def _pair_by_fingerprint(

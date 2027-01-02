@@ -392,8 +392,11 @@ containers are all included and no budget applies. Remaining limits:
   share one orientation category. The implementation does not report
   determinant/handedness changes separately or recover signed scale axes; general
   affine shear is not fully decomposed.
-- Paths ignore regenerated addresses. Of several placements with the same path, those
-  with equal names without an address pair first, then those with identical content and
+- Paths ignore regenerated addresses. An index at the end of a name, such as in `px0x0`
+  or `cell10x20`, looks like an address to Geant4, which reads `px` and `cell1`. If it has
+  at most four digits after `0x`, placements with the same index pair first. Then,
+  of several placements with the same path, those with equal names without an address
+  pair first, then those with identical content and
   transform, copies of a volume at the same transform, equal names with an address, and
   sole remaining candidates; anything else is reported ambiguous. So if copies that
   differ only in their address exchange their places, this is no difference, unless

@@ -268,6 +268,11 @@ Fixed in the lazy viewer (#202, #205):
 - If border surfaces lead to another copy of a placement and only the address in its name
   tells them apart, the comparison is incomplete and says so. It did not notice this
   before (#248).
+- The semantic path of copies of a replica, a division or a parameterised volume has no
+  address any more: it ends with `Cube[0]` and not `Cube0x78f900[0]`, as for other
+  placements. This changes the details of a selected part, `Placement.semantic_path` of
+  the API and the layers grouped by hierarchy, where `Cube0x1[0]` and `Cube0x2[0]` in one
+  mother now share a layer (#248).
 - Equal values are no longer reported as changes: a default that only one file writes
   out, such as `rmin="0"` of a `tube`, a zero position in a Boolean or `T` of 293.15 K;
   `T`, `P` and `MEE` in other units; and the rows of a property table in another order

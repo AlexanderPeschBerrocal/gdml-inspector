@@ -172,6 +172,8 @@ _ZERO_DEFAULTS = {
     "para": "alpha theta phi",
     "trap": "theta phi alpha1 alpha2",
     "twistedtrap": "Theta Phi Alph",
+    "twistedtubs": "endinnerrad endouterrad midinnerrad midouterrad negativeEndz "
+    "positiveEndz zlen nseg totphi phi",
     "reflectedSolid": "rx ry rz dx dy dz",
 }
 _ONE_DEFAULTS = {"reflectedSolid": "sx sy sz"}

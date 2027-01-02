@@ -117,6 +117,18 @@ DEFAULTS = {
     "para": ("alpha theta phi", 0, '<para x="3" y="4" z="5" {}/>'),
     "trap": ("theta phi alpha1 alpha2", 0, f"<trap {TRAP} {{}}/>"),
     "twistedtrap": ("Theta Phi Alph", 0, f'<twistedtrap PhiTwist="20" {TRAP} {{}}/>'),
+    "twistedtubs": (
+        "midinnerrad midouterrad negativeEndz positiveEndz nseg totphi",
+        0,
+        '<twistedtubs twistedangle="20" endinnerrad="2" endouterrad="5" zlen="20" '
+        'phi="90" {}/>',
+    ),
+    "twistedtubs in the middle": (
+        "endinnerrad endouterrad zlen phi",
+        0,
+        '<twistedtubs twistedangle="20" midinnerrad="2" midouterrad="5" '
+        'negativeEndz="-10" positiveEndz="10" nseg="4" totphi="360" {}/>',
+    ),
     "reflected": ("rx ry rz dx dy dz", 0, '<reflectedSolid solid="wide" {}/>'),
     "reflected scale": ("sx sy sz", 1, '<reflectedSolid solid="wide" {}/>'),
 }

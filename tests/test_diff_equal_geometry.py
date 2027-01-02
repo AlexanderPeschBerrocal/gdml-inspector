@@ -121,7 +121,7 @@ def test_new_addresses_of_numbered_copies(geometry, copies):
             + volume(mother, copies.format(ref=cube), solid="mother_box"),
         )
 
-    a = write("Cube0x78f900", "M0x1000")
+    a = write("Cube0x78f900", "M0x10000")
     assert_equal(a, write("Cube0x6a10", "M0x2f"))
     assert_equal(a, write("Cube", "M"))
     found = changed(a, write("Cube0x6a10", "M0x2f", "Galactic"))
@@ -210,26 +210,26 @@ def copies(positions, first, **options):
 
 
 def test_addresses_that_are_shifted_by_one_place(geometry):
-    a = geometry(copies([0, 10, 20], 0x1000))
-    assert_equal(a, geometry(copies([0, 10, 20], 0x1040)))
-    assert_equal(a, geometry(copies([20, 0, 10], 0x1000)))
+    a = geometry(copies([0, 10, 20], 0x10000))
+    assert_equal(a, geometry(copies([0, 10, 20], 0x10040)))
+    assert_equal(a, geometry(copies([20, 0, 10], 0x10000)))
     # One copy moved: only this one is reported, whatever its address is.
-    assert changed(a, geometry(copies([0, 10, 25], 0x1040))) == {
-        ("world/c0x1080", "world/c0x10c0", "translation")
+    assert changed(a, geometry(copies([0, 10, 25], 0x10040))) == {
+        ("world/c0x10080", "world/c0x100c0", "translation")
     }
     # All of them have another material: nothing else changed.
     other = geometry(
-        copies([0, 10, 20], 0x1040), volumes=volume("leaf", ref="Galactic")
+        copies([0, 10, 20], 0x10040), volumes=volume("leaf", ref="Galactic")
     )
     assert {entry[2:] for entry in changed(a, other)} == {("material",)}
 
 
 def test_equal_addresses_still_pair_copies_that_moved(geometry):
-    a = geometry(copies([0, 10, 20, 30], 0x1000))
-    b = geometry(copies([0, 10, 25, 36], 0x1000))
+    a = geometry(copies([0, 10, 20, 30], 0x10000))
+    b = geometry(copies([0, 10, 25, 36], 0x10000))
     assert changed(a, b) == {
         (f"world/{name}", f"world/{name}", "translation")
-        for name in ("c0x1080", "c0x10c0")
+        for name in ("c0x10080", "c0x100c0")
     }
 
 
@@ -239,9 +239,29 @@ def test_names_without_address_are_never_exchanged(geometry):
     assert {entry[0] for entry in changed(a, b)} == {"world/c[0]", "world/c[1]"}
 
 
+@pytest.mark.parametrize("names", [("px0x0", "px0x1"), ("cell10x10", "cell10x20")])
+@pytest.mark.parametrize("mothers", [("M", "M"), ("M0x78f900", "M0x6a1000")])
+def test_an_index_that_looks_like_an_address(geometry, names, mothers):
+    """Geant4 reads both names as px, but the copies can be told apart."""
+
+    def write(mother, *placed):
+        inner = "".join(place(name, x) for name, x in placed)
+        volumes = volume("leaf") + volume(mother, inner, solid="mother_box")
+        return geometry(place(mother, 0, mother), volumes=volumes)
+
+    (first, second), (old, new) = names, mothers
+    a = write(old, (first, 0), (second, 10))
+    assert_equal(a, write(new, (second, 10), (first, 0)))
+    assert changed(a, write(new, (first, 10), (second, 0))) == {
+        (f"world/{old}/{name}", f"world/{new}/{name}", "translation") for name in names
+    }
+    # Another index for a copy that stays in place, as with a new address.
+    assert_equal(a, write(new, (first, 0), (f"{second}7", 10)))
+
+
 def test_copies_that_exchange_their_numbers(geometry):
     def write(first, second):
-        placed = copies([0], 0x1000) + copies([10], 0x1040)
+        placed = copies([0], 0x10000) + copies([10], 0x10040)
         placed = placed.replace("<physvol", f'<physvol copynumber="{first}"', 1)
         place_2 = placed.rindex("<physvol ")
         number = f'<physvol copynumber="{second}" '
@@ -283,7 +303,7 @@ def test_copies_that_exchange_their_places_but_not_their_surfaces(geometry):
     }
 
 
-def surfaces_between(geometry, pairs, start=1):
+def surfaces_between(geometry, pairs, start=10001):
     def name(kind, i):
         return f"{kind}0x{start + i}"
 
@@ -295,7 +315,7 @@ def surfaces_between(geometry, pairs, start=1):
     return geometry(placed, surfaces=surfaces)
 
 
-@pytest.mark.parametrize("start", [1, 2, 7000])
+@pytest.mark.parametrize("start", [10001, 10002, 70000])
 def test_surfaces_that_lead_to_another_copy(geometry, start):
     """The paths of the partners differ only in the address, so this is no change of a
     placement, but the comparison must not say that the files are equal."""
@@ -337,8 +357,8 @@ def test_surfaces_that_are_exchanged_between_copies(geometry):
 
 
 def test_compare_shows_the_same_pairs(geometry, tmp_path, capsys):
-    a = geometry(place(None, 0) + copies([0, 10, 20], 0x1000))
-    b = geometry(place("leaf_PV0x7", 0) + copies([0, 10, 25], 0x1040))
+    a = geometry(place(None, 0) + copies([0, 10, 20], 0x10000))
+    b = geometry(place("leaf_PV0x7", 0) + copies([0, 10, 25], 0x10040))
     for second, count in ((b, 1), (a, 0)):
         out = tmp_path / "compare.html"
         assert compare.main([str(a), str(second), "--out", str(out)]) == 0
@@ -347,4 +367,4 @@ def test_compare_shows_the_same_pairs(geometry, tmp_path, capsys):
             in capsys.readouterr().out
         )
     (item,) = compare.change_items(report(a, b), {}, {})
-    assert (item["pathsA"], item["pathsB"]) == (["world/c0x1080"], ["world/c0x10c0"])
+    assert (item["pathsA"], item["pathsB"]) == (["world/c0x10080"], ["world/c0x100c0"])
