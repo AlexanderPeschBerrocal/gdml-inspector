@@ -1246,14 +1246,22 @@ def material_names(*sections: ET.Element) -> set[str]:
     }
 
 
+# At the end of a name. The copies of a replica, a division or a parameterised volume have
+# their number after it: Cube0x78f900[0].
+_ADDRESS = re.compile(r"0x[0-9a-fA-F]+(?=(?:\[\d+\])?(/|$))")
+
+
 def semantic_name(name: str) -> str:
-    return re.sub(r"0x[0-9a-fA-F]+$", "", name)
+    """The name without the address that Geant4 appends."""
+    if "0x" not in name:
+        return name
+    return _ADDRESS.sub(lambda found: found[0] if found[1] else "", name)
 
 
 def semantic_path(path: str) -> str:
     """A placement path with Geant4-regenerated address suffixes stripped
     from every segment, for comparing placements across separate exports."""
-    return "/".join(semantic_name(part) for part in path.split("/"))
+    return _ADDRESS.sub("", path) if "0x" in path else path
 
 
 # Solid attributes solid_params() reads as lengths vs. angles; together this

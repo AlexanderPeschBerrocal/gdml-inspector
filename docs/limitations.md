@@ -365,7 +365,8 @@ containers are all included and no budget applies. Remaining limits:
   in the other file, only its name is compared.
 - Placements whose paths are equal except for the addresses in the names, such as
   `wrap0x3` and `wrap0x4` in the same volume, cannot be told apart as the partner of a
-  border surface. If two such partners are swapped, the comparison does not find it.
+  border surface. If a surface leads to another one of them, this is not listed as a
+  change, but the comparison is incomplete and the reason names the placement.
 - Geant4 mirrors a volume by making another one without its skin surface and without
   the border surfaces inside it. Such copies have no surfaces in the comparison.
 - Solid attributes are classified by name as lengths, angles or dimensionless
@@ -391,9 +392,15 @@ containers are all included and no budget applies. Remaining limits:
   share one orientation category. The implementation does not report
   determinant/handedness changes separately or recover signed scale axes; general
   affine shear is not fully decomposed.
-- Paths ignore regenerated address suffixes. Raw-path matches, identical
-  content-and-transform matches, then copies of a volume at the same transform
-  and sole remaining candidates pair; anything else is reported ambiguous.
+- Paths ignore regenerated addresses. Of several placements with the same path, those
+  with equal names without an address pair first, then those with identical content and
+  transform, copies of a volume at the same transform, equal names with an address, and
+  sole remaining candidates; anything else is reported ambiguous. So if copies that
+  differ only in their address exchange their places, this is no difference, unless
+  their daughters or border surfaces show it.
+- Geant4 makes up new names for an `assembly` and what it places, and does not write the
+  name of a `divisionvol`. Such placements are added and removed if one of the files was
+  written by Geant4 and the other by hand.
 - Large geometries take time: two CMS files with 2.3 million placements each
   compare in about 2.5 minutes and 4 GB of memory, or about 3 minutes when
   300,000 of them changed.

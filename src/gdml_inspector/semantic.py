@@ -32,9 +32,11 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
+from collections.abc import Set
 from dataclasses import dataclass, field
 from functools import cached_property
 from itertools import zip_longest
@@ -215,12 +217,26 @@ class Surface:
     description: Description
 
 
+# In Placement.names: the name in the path and the one that Geant4 gives the placement.
+_TWO_NAMES = re.compile("\1([^\2]*)\2([^\3]*)\3")
+
+
+def _last_name(name: str) -> str:
+    """The part of a semantic path that a placement's name ends with."""
+    return base.semantic_name(name.rpartition("/")[2])
+
+
 class Partners:
     """All placements of a <physvol> that a border surface names. In Geant4 it is one
     placement, but if its mother is placed several times, each copy has it."""
 
     def __init__(self, placements: list[Placement]) -> None:
-        self.paths = sorted(base.semantic_path(p.path) for p in placements)
+        self.placements = placements
+        self.use_names(frozenset())
+
+    def use_names(self, written: Set[str]) -> None:
+        """Set the paths for a comparison, see Placement.key."""
+        self.paths = sorted(p.key(written) for p in self.placements)
         self._different = list(dict.fromkeys(self.paths))
 
     def closest(self, path: str) -> list[str]:
@@ -273,7 +289,22 @@ class Placement:
     copynumber: int | str
     auxiliary: tuple[Auxiliary, ...]
     skin: Surface | None
+    mother: Placement | None  # the closest one that is not an assembly
+    # The path if Geant4 uses other names in it: each of them is a pair (_TWO_NAMES).
+    names: str | None
     borders: tuple[Border, ...] = ()  # the same object for all copies
+
+    def key(self, written: Set[str]) -> str:
+        """The path by which the placement is matched. Geant4 calls an unnamed placement
+        leaf_PV, here it is called like its volume leaf. Geant4's name counts if it is
+        in ``written``, the names in the two files."""
+        if self.names is None:
+            return base.semantic_path(self.path)
+
+        def choose(names: re.Match[str]) -> str:
+            return names[2] if _last_name(names[2]) in written else names[1]
+
+        return base.semantic_path(_TWO_NAMES.sub(choose, self.names))
 
     def __getitem__(self, key: str) -> object:
         # Lets diff.match_objects treat placements like its other records.
@@ -294,6 +325,7 @@ class SemanticModel:
     referenced: set[Path]  # the other files that the source names
     # Skin and border surfaces whose volume or placements were not found, by kind.
     lost_surfaces: dict[str, list[str]]
+    physvol_names: set[str]  # without addresses
 
 
 class _StructureWalker(base.GDMLSceneBuilder):
@@ -323,6 +355,13 @@ class _StructureWalker(base.GDMLSceneBuilder):
         # The placements of each <physvol> that a border surface names, and whether
         # Geant4 puts the volume there in a mirrored copy of its mother.
         self._border_ends: dict[int, list[Placement]] = {}
+        self.physvol_names: set[str] = set()
+        # The two names of a <physvol> (_TWO_NAMES), by its identity.
+        self._two_names: dict[int, str] = {}
+        # Of the <physvol>s that are being placed, and the last placement.
+        self._mother: Placement | None = None
+        self._names: str | None = None
+        self._last: Placement | None = None
         # Shared by the placements, of which there can be millions.
         self._copynumbers: dict[str, int | str] = {}
 
@@ -353,12 +392,59 @@ class _StructureWalker(base.GDMLSceneBuilder):
                 copynumber=copynumber,
                 auxiliary=auxiliary,
                 skin=skin,
+                mother=self._mother,
+                names=self._names,
             )
         )
+        self._last = self.placements[-1]
         ends = self._border_ends.get(id(physvol))
         if ends is not None and physvol is not None:
             if _mirrored(matrix) == self._mirrors(physvol):
                 ends.append(self.placements[-1])  # else its mother is a mirrored copy
+
+    def place_physvols(
+        self,
+        physvols: list[ET.Element],
+        matrix: base.Mat4,
+        path: str,
+        depth: int = 0,
+        ancestors: frozenset[tuple[str, str]] = frozenset(),
+        stretch: base.Mat4 | None = None,
+    ) -> None:
+        """Place them one by one, to follow their mother and names."""
+        outer = self._mother, self._names
+        mother, names = outer
+        if stretch is None:  # else they are in an assembly
+            mother = self._last
+        for physvol in physvols:
+            # Geant4 makes up names for what an assembly places.
+            name = self._two_names.get(id(physvol)) if stretch is None else None
+            self._mother, self._names = mother, None
+            if name is not None or names is not None:
+                if name is None:
+                    ref = base.child(physvol, "volumeref")
+                    name = "" if ref is None else ref.get("ref", "")
+                    name = physvol.get("name", name)
+                self._names = f"{path if names is None else names}/{name}"
+            super().place_physvols([physvol], matrix, path, depth, ancestors, stretch)
+        self._mother, self._names = outer
+
+    def _read_names(self, reader: surfaces.Reader) -> None:
+        for volume in self.volumes.values():
+            for physvol in base.children(volume.element, "physvol"):
+                own = physvol.get("name")
+                if own:
+                    self.physvol_names.add(_last_name(own))
+                    if physvol not in self.placement_names:
+                        continue
+                name = reader.placement_name("physvol", physvol)
+                ref = base.child(physvol, "volumeref")
+                if name is None or ref is None:
+                    continue
+                shown = own if own is not None else ref.get("ref", "")
+                name = materials.plain_name(name)
+                if name != base.semantic_name(shown):
+                    self._two_names[id(physvol)] = f"\1{shown}\2{name}\3"
 
     def _mirrors(self, physvol: ET.Element) -> bool:
         try:
@@ -406,6 +492,7 @@ class _StructureWalker(base.GDMLSceneBuilder):
             self._mirrors,
         )
         self.lost_surfaces = reader.lost
+        self._read_names(reader)
         self.skins = {
             volume: self.describer.surface(use) for volume, use in reader.skins.items()
         }
@@ -1044,6 +1131,7 @@ def build_model(path: Path) -> SemanticModel:
         uncertain_scales=walker.uncertain_scales,
         referenced=walker.referenced,
         lost_surfaces=walker.lost_surfaces,
+        physvol_names=walker.physvol_names,
     )
 
 

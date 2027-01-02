@@ -425,12 +425,16 @@ difference. A missing attribute equals its default if Geant4 always uses the sam
 has 293.15 K and 1 atm. The rows of a property table can have any order. The vertices
 of a `tet` or `tessellated` solid are compared where Geant4 places them, so the
 `lunit` and `type="RELATIVE"` of a facet are part of its vertices. The text of
-auxiliary entries is compared exactly, so `1` and `1.0` differ. Matching ignores
-regenerated Geant4 address suffixes. Repeated same-named placements pair when
-their volume, content and transform are identical on both sides, and otherwise when exactly one
-remaining copy of the volume has the same transform on each side, so a changed
-solid or material is reported as a change. Others that cannot be told apart, such
-as several copies that moved, are reported as ambiguous rather than guessed.
+auxiliary entries is compared exactly, so `1` and `1.0` differ.
+
+Placements are matched by their path, without the addresses that Geant4 adds to names,
+such as `layer0x3a10` or `cell0x3a10[2]`. An unnamed placement is called like its volume,
+and also matches the name that Geant4 writes for it, such as `leaf_PV`. Several placements
+can have the same path then. They pair when their volume, content and transform are
+identical on both sides, and otherwise when exactly one remaining copy of the volume has
+the same transform on each side, so a changed solid or material is reported as a change.
+Copies that moved pair if they have the same address in both files. Others that cannot be
+told apart are reported as ambiguous rather than guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
 described, such as a dangling Boolean operand, a material component that is not

@@ -116,10 +116,14 @@ def decompose_matrix(
     return translation, scale, normalized
 
 
-def group_by_semantic_path(objects: list[_P]) -> dict[str, list[_P]]:
+def _semantic_path(obj: _HasPath) -> str:
+    return base.semantic_path(str(obj["path"]))
+
+
+def _group(objects: list[_P], key: Callable[[_P], str]) -> dict[str, list[_P]]:
     groups: dict[str, list[_P]] = {}
     for obj in objects:
-        groups.setdefault(base.semantic_path(str(obj["path"])), []).append(obj)
+        groups.setdefault(key(obj), []).append(obj)
     return groups
 
 
@@ -127,74 +131,69 @@ def match_objects(
     objects_a: list[_P],
     objects_b: list[_P],
     fingerprints: Sequence[Callable[[_P], Hashable]] = (),
+    key: Callable[[_P], str] = _semantic_path,
+    content: Callable[[_P], Hashable] | None = None,
 ) -> tuple[list[tuple[_P, _P]], list[_P], list[_P], list[AmbiguousDict]]:
-    """Match objects by address-suffix-insensitive placement path.
+    """Match objects by ``key``, their path without addresses.
 
-    Returns (matched, added, removed, ambiguous). Within a semantic-path
-    group present on both sides: a raw path held by exactly one object on
-    each side pairs immediately (handles unchanged geometry and reordered
-    definitions). A raw path is NOT a safe pairing key on its own when it is
-    not unique within one side's list -- anonymous repeated physvols (no
-    ``name`` attribute) all share their volumeref as the path, so two
-    placements can collide on the very same raw path; those go to the
-    leftover pool instead of being paired by accidental dict-key collision.
-    If exactly one object is then left on each side, it is paired too (the
-    only remaining candidate, not a "nearest name" guess); anything else
-    left over is reported ambiguous rather than guessed, per #9's acceptance
-    criteria.
+    Returns (matched, added, removed, ambiguous). If a path has one object on each
+    side, they are paired. Otherwise the objects of a path pair in several steps. Each
+    step has a value for every object, and pairs two objects if they are the only ones
+    left on their sides with that value:
 
-    Before that last step, leftovers can pair by each of ``fingerprints`` in
-    turn: one held by exactly one leftover on each side identifies the same
-    placement. The report first uses volume, content and world transform,
-    which pairs repeated same-named placements whose address suffixes were
-    regenerated. Then it leaves out the content, which pairs copies whose
-    solid or material changed in place. Copies that moved stay unpaired.
+    1. The raw path. If it has an address, the exact ``content`` must agree too: Geant4
+       makes up new addresses for every file, so the same one can belong to another
+       copy.
+    2. Each of ``fingerprints`` in turn. The report first uses volume, content and
+       world transform, which pairs copies with new addresses. Then it leaves out the
+       content, which pairs copies whose solid or material changed in place.
+    3. The raw path alone, which pairs copies that moved in a file with the same
+       addresses.
+    4. Being the only one left.
+
+    Anything else is reported as ambiguous rather than guessed, per #9's acceptance
+    criteria: unnamed placements of one volume all have the same raw path, for example.
+
+    Without ``content``, step 1 uses the raw path alone.
     """
-    groups_a = group_by_semantic_path(objects_a)
-    groups_b = group_by_semantic_path(objects_b)
+
+    def name(obj: _P) -> Hashable:
+        return str(obj["path"])
+
+    steps: list[Callable[[_P], Hashable]] = [name, *fingerprints]
+    if content is not None:
+
+        def name_and_content(obj: _P) -> Hashable:
+            path = str(obj["path"])
+            return path if path == base.semantic_path(path) else (path, content(obj))
+
+        steps = [name_and_content, *fingerprints, name]
+    groups_a, groups_b = _group(objects_a, key), _group(objects_b, key)
     matched: list[tuple[_P, _P]] = []
     added: list[_P] = []
     removed: list[_P] = []
     ambiguous: list[AmbiguousDict] = []
-    for key in sorted(set(groups_a) | set(groups_b)):
-        a_list = groups_a.get(key, [])
-        b_list = groups_b.get(key, [])
+    for path in sorted(set(groups_a) | set(groups_b)):
+        a_list = groups_a.get(path, [])
+        b_list = groups_b.get(path, [])
         if not a_list:
             added.extend(b_list)
             continue
         if not b_list:
             removed.extend(a_list)
             continue
-        a_by_raw_path: dict[str, list[_P]] = {}
-        for obj in a_list:
-            a_by_raw_path.setdefault(str(obj["path"]), []).append(obj)
-        b_by_raw_path: dict[str, list[_P]] = {}
-        for obj in b_list:
-            b_by_raw_path.setdefault(str(obj["path"]), []).append(obj)
-        leftover_a: list[_P] = []
-        leftover_b: list[_P] = []
-        for raw_path in sorted(set(a_by_raw_path) | set(b_by_raw_path)):
-            a_group = a_by_raw_path.get(raw_path, [])
-            b_group = b_by_raw_path.get(raw_path, [])
-            if len(a_group) == 1 and len(b_group) == 1:
-                matched.append((a_group[0], b_group[0]))
-            else:
-                leftover_a.extend(a_group)
-                leftover_b.extend(b_group)
-        for fingerprint in fingerprints:
-            if len(leftover_a) <= 1 and len(leftover_b) <= 1:
+        for step in steps:
+            if len(a_list) <= 1 and len(b_list) <= 1:
                 break
-            leftover_a, leftover_b = _pair_by_fingerprint(
-                leftover_a, leftover_b, fingerprint, matched
-            )
-        if len(leftover_a) == 1 and len(leftover_b) == 1:
-            matched.append((leftover_a[0], leftover_b[0]))
-        elif leftover_a or leftover_b:
+            a_list, b_list = _pair_by_fingerprint(a_list, b_list, step, matched)
+        if len(a_list) == 1 and len(b_list) == 1:
+            matched.append((a_list[0], b_list[0]))
+        elif a_list or b_list:
             ambiguous.append(
                 {
-                    "semanticPath": key,
-                    "pathsA": [str(obj["path"]) for obj in leftover_a],
-                    "pathsB": [str(obj["path"]) for obj in leftover_b],
+                    "semanticPath": path,
+                    "pathsA": [str(obj["path"]) for obj in a_list],
+                    "pathsB": [str(obj["path"]) for obj in b_list],
                 }
             )
     return matched, added, removed, ambiguous
@@ -226,10 +225,16 @@ def _pair_by_fingerprint(
     )
 
 
+def _exact_content(obj: Placement) -> Hashable:
+    return obj.content, obj.matrix
+
+
 def _position_fingerprint(obj: Placement) -> Hashable:
     """Volume name and world transform (rounded well below any tolerance a
     detector comparison would use)."""
-    return base.semantic_name(obj.volume), tuple(round(v, 6) for v in obj.matrix)
+    # A copy that is a slice of its mother has a volume of its own, leaf@mother.0.0.
+    volume = base.semantic_name(obj.volume.partition("@")[0])
+    return volume, tuple(round(v, 6) for v in obj.matrix)
 
 
 def _placement_fingerprint(obj: Placement) -> Hashable:
@@ -239,6 +244,70 @@ def _placement_fingerprint(obj: Placement) -> Hashable:
 
 
 Borders = tuple[Border, ...]
+
+
+class _Twins:
+    """Checks that matched placements are connected to matched placements. Copies that
+    differ only in their address are matched by position and content, so it would not be
+    noticed if they exchange their daughters or the partners of their border surfaces."""
+
+    def __init__(self, matched: list[tuple[Placement, Placement]]) -> None:
+        self.matched = matched
+        needed = {id(a.mother) for a, _ in matched}
+        borders = {id(a.borders): a.borders for a, _ in matched if a.borders}
+        for partners in {b.partners: None for own in borders.values() for b in own}:
+            needed.update(map(id, partners.placements))
+        # Only placements that are a mother or a partner, by identity: there can be
+        # millions of others.
+        self.twins = {id(a): id(b) for a, b in matched if id(a) in needed}
+        self.known = set(self.twins.values())
+        self._links: dict[tuple[int, bool], dict[tuple[bool, int], str]] = {}
+        self._surfaces: dict[str, Surface] = {}  # by their digest
+
+    def same_mothers(self) -> bool:
+        return all(
+            self.twins.get(id(a.mother), id(b.mother)) == id(b.mother)
+            for a, b in self.matched
+        )
+
+    def other_partners(self, comparator: _Comparator) -> Placement | None:
+        """A placement whose border surfaces lead to other placements in B, if this is
+        no change of their paths."""
+        seen = set()
+        for a, b in self.matched:
+            pair = id(a.borders), id(b.borders)
+            if pair in seen or not (a.borders or b.borders):
+                continue
+            seen.add(pair)
+            links_a, links_b = (
+                self._linked(a.borders, True),
+                self._linked(b.borders, False),
+            )
+            if links_a == links_b or comparator.any_change(a.borders, b.borders):
+                continue
+            if links_a.keys() != links_b.keys() or any(
+                comparator.surface(self._surfaces[x], self._surfaces[links_b[link]])
+                for link, x in links_a.items()
+                if x != links_b[link]
+            ):
+                return a
+        return None
+
+    def _linked(self, borders: Borders, in_a: bool) -> dict[tuple[bool, int], str]:
+        """The digest of each border surface, by its direction and the matched placement
+        at the other side, as in B."""
+        key = id(borders), in_a
+        if key not in self._links:
+            links = self._links[key] = {}
+            for border in borders:
+                digest = border.surface.description.digest
+                self._surfaces[digest] = border.surface
+                for p in map(id, border.partners.placements):
+                    if p in (self.twins if in_a else self.known):
+                        links[border.first, self.twins[p] if in_a else p] = digest
+        return self._links[key]
+
+
 # The <physvol>s that have a placement at one path, in A and in B, by the identity of
 # their Partners. The surfaces between a placement and all paths of a kind are the same.
 _Kind = tuple[tuple[int, ...], tuple[int, ...]]
@@ -291,6 +360,11 @@ class _Comparator:
         tolerances: dict[str, float],
     ) -> None:
         self.a, self.b = model_a, model_b
+        self.names = model_a.physvol_names | model_b.physvol_names
+        for model in model_a, model_b:
+            borders = {id(obj.borders): obj.borders for obj in model.placements}
+            for partners in {b.partners: None for own in borders.values() for b in own}:
+                partners.use_names(self.names)
         self.tolerances = tolerances
         # Whether to list one change of a placement if none is to a closest partner, and
         # the number of placements for which this was not done.
@@ -399,7 +473,7 @@ class _Comparator:
     @cached_property
     def _shared_paths(self) -> set[str]:
         paths_a, paths_b = (
-            {base.semantic_path(obj.path) for obj in model.placements}
+            {obj.key(self.names) for obj in model.placements}
             for model in (self.a, self.b)
         )
         return paths_a & paths_b
@@ -471,7 +545,7 @@ class _Comparator:
             keys = [key for key in connected if key[0] == first and key[1] in ids]
         return [x for key in keys for x in connected[key] * ids[key[1]]]
 
-    def _any_change(self, a: Borders, b: Borders) -> tuple[bool, str, _Changes] | None:
+    def any_change(self, a: Borders, b: Borders) -> tuple[bool, str, _Changes] | None:
         """One change between a placement and any copy of its partners."""
         key = id(a), id(b)
         if key not in self._any_changes:
@@ -498,10 +572,10 @@ class _Comparator:
         """The border surfaces that changed. Each connects all copies of one <physvol>
         with all copies of the other, but only the closest partners are listed."""
         a, b = obj_a.borders, obj_b.borders
-        example = self._any_change(a, b)
+        example = self.any_change(a, b)
         if example is None:
             return []
-        own = base.semantic_path(obj_a.path)
+        own = obj_a.key(self.names)
         found: list[tuple[bool, str, int, _Changes]] = []
         if self.all_copies:
             first, path, changes = example
@@ -681,10 +755,20 @@ def build_report(
         "relative": relative_tolerance,
     }
     objects_a, objects_b = model_a.placements, model_b.placements
-    matched, added, removed, ambiguous = match_objects(
-        objects_a, objects_b, (_placement_fingerprint, _position_fingerprint)
-    )
     comparator = _Comparator(model_a, model_b, tolerances)
+
+    def key(obj: Placement) -> str:
+        return obj.key(comparator.names)
+
+    fingerprints = _placement_fingerprint, _position_fingerprint
+    for content in _exact_content, None:
+        matched, added, removed, ambiguous = match_objects(
+            objects_a, objects_b, fingerprints, key, content
+        )
+        twins = _Twins(matched)
+        relinked = twins.other_partners(comparator)
+        if relinked is None and twins.same_mothers():
+            break  # else equal addresses in both files can show what changed
 
     for all_copies in False, True:
         comparator.all_copies = all_copies
@@ -696,7 +780,7 @@ def build_report(
             identity = {
                 "pathA": obj_a.path,
                 "pathB": obj_b.path,
-                "semanticPath": base.semantic_path(obj_a.path),
+                "semanticPath": key(obj_a),
             }
             if changes:
                 entry = {**identity, **changes}
@@ -719,6 +803,14 @@ def build_report(
             f"{partial} placement(s) could not be fully compared, see their entries"
         )
     limitations: list[str] = []
+    if relinked:
+        text = (
+            f"The border surfaces of {key(relinked)} lead to other copies in B whose "
+            "paths are equal apart from the addresses, which is not listed as a change. "
+            "Give these placements different names to compare them."
+        )
+        reasons.append(text)
+        limitations.append(text)
     if comparator.unlisted and not comparator.all_copies:
         limitations.append(
             f"The border surfaces of {comparator.unlisted} placement(s) changed only "
