@@ -234,7 +234,7 @@ def test_the_scale_bar_is_right_in_a_narrow_window(viewer):
     length, unit = viewer.page.inner_text("#scaleBarLabel").split()[:2]
     millimetres = float(length) * {"mm": 1, "m": 1000}[unit]
     shown = viewer.page.eval_on_selector(
-        "#scaleBarLine", "e => parseFloat(e.style.width)"
+        "#scaleBarLine", "e => parseFloat(getComputedStyle(e).width)"
     )
     assert shown == pytest.approx(millimetres * pixels / 10, abs=0.5)
 

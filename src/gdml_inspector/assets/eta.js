@@ -69,7 +69,7 @@ function etaLines(mvp, envelope) {
 
 // Places one absolutely positioned label per entry of `labels` inside
 // `container`, which shares the canvas's positioned parent.
-function placeEtaLabels(container, labels, mvp, canvas, enabled) {
+function placeEtaLabels(container, labels, mvp, enabled) {
   while (container.children.length < labels.length) {
     const span = document.createElement('span');
     span.className = 'axis-label eta-label';
@@ -85,7 +85,7 @@ function placeEtaLabels(container, labels, mvp, canvas, enabled) {
     if (tw <= 0) { span.style.display = 'none'; return; }
     span.textContent = label.text;
     span.style.display = 'block';
-    span.style.left = ((tx / tw * 0.5 + 0.5) * canvas.clientWidth) + 'px';
-    span.style.top = ((-ty / tw * 0.5 + 0.5) * canvas.clientHeight) + 'px';
+    span.style.left = ((tx / tw * 0.5 + 0.5) * 100) + '%';
+    span.style.top = ((-ty / tw * 0.5 + 0.5) * 100) + '%';
   });
 }

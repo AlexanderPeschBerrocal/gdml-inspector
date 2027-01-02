@@ -67,7 +67,29 @@ def load_view_state(path: Path) -> dict[str, object]:
             f"--view-state: left out entries that the viewer does not know: "
             f"{', '.join(unknown[:8])}{more}"
         )
+    if "camera" in state and not _has_usable_up(state["camera"]):
+        warn(
+            '--view-state: "camera.up" is zero or along the line of sight; the viewer '
+            "will use another up direction"
+        )
     return state
+
+
+def _has_usable_up(camera: Any) -> bool:
+    """Whether the viewers keep the up direction, as ``usableUp`` in
+    assets/camera.js, which also chooses the replacement."""
+    yaw, pitch, up = camera["yaw"], camera["pitch"], camera["up"]
+    largest = max(map(abs, up))
+    if not largest:
+        return False
+    x, y, z = (v / largest for v in up)
+    ex, ey, ez = (
+        math.cos(pitch) * math.sin(yaw),
+        math.sin(pitch),
+        math.cos(pitch) * math.cos(yaw),
+    )
+    across = math.hypot(y * ez - z * ey, z * ex - x * ez, x * ey - y * ex)
+    return across / math.hypot(x, y, z) > 1e-9
 
 
 def known_entries(state: object) -> tuple[dict[str, object], list[str]]:

@@ -33,13 +33,12 @@ near(v.etaTransverse(matrix([[3, 4, 0, 0], [0, 0, 1, 0], [0, 0, 0, 0], [0, 0, 0,
 // --- eta.js: labels ------------------------------------------------------------
 global.document = {createElement: () => ({style: {}})};
 const container = {children: [], appendChild(el) { this.children.push(el); }};
-const canvas = {clientWidth: 400, clientHeight: 200};
 const labels = [{text: 'front', point: [1, 3, 2]}, {text: 'behind', point: [0, 0, -20]}];
-v.placeEtaLabels(container, labels, mvp, canvas, true);
+v.placeEtaLabels(container, labels, mvp, true);
 assert.equal(container.children[0].style.display, 'block');
-near([container.children[0].style.left, container.children[0].style.top].map(parseFloat), (([x, y]) => [400 * x, 200 * y])(project([1, 3, 2])), 'label');
+near([container.children[0].style.left, container.children[0].style.top].map(parseFloat), (([x, y]) => [100 * x, 100 * y])(project([1, 3, 2])), 'label');
 assert.equal(container.children[1].style.display, 'none', 'a label behind the camera');
-v.placeEtaLabels(container, [], mvp, canvas, true);
+v.placeEtaLabels(container, [], mvp, true);
 assert.equal(container.children[0].style.display, 'none', 'a label no longer used');
 
 // --- camera.js: fitting --------------------------------------------------------

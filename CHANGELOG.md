@@ -204,6 +204,9 @@ Fixed in all viewers:
   off when zooming in an orthographic view, and the first drag after an XZ or YZ view
   no longer turns the picture by 90 degrees (#203).
 - Panning moves the picture with the pointer in every view direction (#201).
+- A saved view whose up direction is zero or along the line of sight shows the
+  geometry, with another up direction and a warning. The picture was empty until the
+  first rotation (#268).
 - Rotating or panning no longer changes the selection (#199).
 - Small parts far from the origin are drawn and selected in the right depth order
   (#172).
@@ -211,6 +214,8 @@ Fixed in all viewers:
   could turn white, black or a wrong colour (#253).
 - Volumes, solids and materials may have names such as `constructor` or `__proto__`
   (#131).
+- Printing the page or saving it as PDF shows the 3D view. It was black, and the axis
+  labels were in the wrong places (#260).
 - The number boxes of the clipping panel show the applied value. A wedge start of 270
   degrees was cut at 180 (#204).
 
@@ -279,6 +284,8 @@ Fixed in the lazy viewer (#202, #205):
   out, such as `rmin="0"` of a `tube`, a zero position in a Boolean or `T` of 293.15 K;
   `T`, `P` and `MEE` in other units; and the rows of a property table in another order
   (#214).
+- On a comparison page, clicking the background or an unchanged part in one view also
+  clears the selection in the other views. It stayed highlighted there (#239).
 
 ### Exports
 

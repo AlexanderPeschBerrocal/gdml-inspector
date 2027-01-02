@@ -240,6 +240,9 @@ framing. Lazy screenshots capture only loaded, visible geometry. Transparent
 backgrounds require two renders. Each dimension is capped at 8192 pixels or the
 GPU limit, whichever is smaller; large captures need substantial memory.
 
+To print the whole page or save it as PDF, use the browser's print command. The 3D
+view keeps the shape and resolution of the window. **Hide panel** makes it larger.
+
 If the 3D area shows a message that WebGL is not available, turn on hardware
 acceleration in the browser settings and restart the browser.
 
@@ -359,6 +362,9 @@ hierarchy expansion/search, and lazy layer selections. Diagnostics filters and
 hierarchy scroll position are not saved. Use `--view-state FILE` to embed a view.
 Entries that the viewer does not know, such as your own notes, are left out of the
 export with a warning. The names in the view stay, also with `--redact-paths`.
+
+A camera whose `up` is zero or along the line of sight, for example after editing the
+file, keeps its direction and distance; the viewer uses another `up` and says so.
 
 Unknown placements/materials/layers are skipped and reported. A different input
 digest produces a stale-view warning. Invalid or newer-version files are rejected
@@ -528,7 +534,8 @@ The page also runs the `--diff` comparison of the two files (it accepts the same
   *not in this geometry*; one where the placement is a container or beyond the
   export budget says *not drawn in this export*. An ambiguous group highlights all
   its candidates on both sides without pairing them. Clicking a placement in a view
-  selects its change in the list.
+  selects its change in the list. Clicking the background or an unchanged
+  placement clears the selection in the list and in the other views.
 
 **View: Overlay** draws both geometries in one viewer instead of side by side.
 The overlay is built the first time it is shown, from the scenes the page already
