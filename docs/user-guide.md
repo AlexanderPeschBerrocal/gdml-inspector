@@ -521,7 +521,8 @@ The page also runs the `--diff` comparison of the two files (it accepts the same
   *not in this geometry*; one where the placement is a container or beyond the
   export budget says *not drawn in this export*. An ambiguous group highlights all
   its candidates on both sides without pairing them. Clicking a placement in a view
-  selects its change in the list.
+  selects its change in the list. Clicking the background or an unchanged
+  placement clears the selection in the list and in the other views.
 
 **View: Overlay** draws both geometries in one viewer instead of side by side.
 The overlay is built the first time it is shown, from the scenes the page already
