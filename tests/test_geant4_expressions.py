@@ -314,4 +314,47 @@ def test_transforms_that_geant4_cannot_evaluate(
     assert meta["objects"] == 1
     (found,) = meta["diagnostics"]
     assert (found["code"], found["severity"]) == ("unevaluable-expression", severity)
-    assert ("Geant4 cannot load" in found["message"]) == (severity == "error")
+    told = "Geant4 normally cannot load" in found["message"]
+    assert told == (severity == "error")
+
+
+LEAF = '<volume name="leaf"><materialref ref="G4_Si"/><solidref ref="shape"/></volume>'
+PLACED = '<physvol name="p"><volumeref ref="leaf"/><position x="{}"/></physvol>'
+
+
+@pytest.fixture(params=["file", "assembly", "loop"])
+def placed_by(request, write_gdml):
+    """Writes a file with a placement at ``x`` in an external file, an assembly or a
+    loop."""
+
+    def world(daughters, name="world"):
+        return (
+            f'<volume name="{name}"><materialref ref="Galactic"/>'
+            f'<solidref ref="world_box"/>{daughters}</volume>'
+        )
+
+    def write(x):
+        placed = PLACED.format(x)
+        options = {"solids": '<box name="shape" x="2" y="4" z="6"/>'}
+        if request.param == "file":
+            part = write_gdml(
+                structure=LEAF + world(placed, "part"), world="part", **options
+            )
+            daughter = f'<physvol name="f"><file name="{part.name}"/></physvol>'
+            return write_gdml(structure=world(daughter), solids="")
+        if request.param == "assembly":
+            assembly = f'<assembly name="a">{placed}</assembly>'
+            daughter = '<physvol name="f"><volumeref ref="a"/></physvol>'
+            return write_gdml(structure=LEAF + assembly + world(daughter), **options)
+        loop = f'<loop for="i" from="1" to="2" step="1">{placed}</loop>'
+        options["define"] = '<variable name="i" value="1"/>'
+        return write_gdml(structure=LEAF + world(loop), **options)
+
+    return write
+
+
+@pytest.mark.parametrize("mode", [[], ["--lazy"]])
+def test_strict_finds_such_a_position_everywhere(placed_by, tmp_path, mode):
+    args = ["--backend", "python", "--strict", "--out", str(tmp_path / "x.html")]
+    assert cli.main([*mode, str(placed_by("5")), *args]) == 0
+    assert cli.main([*mode, str(placed_by("nope")), *args]) == 5

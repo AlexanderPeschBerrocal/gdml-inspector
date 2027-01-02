@@ -1761,8 +1761,9 @@ class GDMLSceneBuilder:
                     "rotation",
                     "scale",
                 } and solid_checks.is_read(construct, key)
+                # Geant4 loads an infinite result, such as 1e308*10.
                 effect = (
-                    "Geant4 cannot load this file. A solid that needs it is not drawn, "
+                    "Geant4 normally cannot load this file. A solid that needs it is not drawn, "
                     "and a placement is drawn with the default value, so in the wrong "
                     "place or orientation."
                     if misplaced
