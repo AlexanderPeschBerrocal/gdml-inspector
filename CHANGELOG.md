@@ -111,6 +111,10 @@ Exports:
 - **Exit code 0 does not mean that everything was compared.** Also check `complete` in
   the report: it is `false` in more cases than before, and the new field
   `incompleteReasons` says why (#195).
+- **`--diff` finds fewer false changes**, so it can return 0 for two files that gave 1
+  before (#214). In the report, `T`, `P` and `MEE` are in K, pascal and eV, without an
+  entry for their unit. One given by name has the same key, for example `T` and not
+  `Tref`.
 - **`--diff` returns 2 instead of 1 for a file it cannot read.** 1 now only means that
   it found differences (#114).
 
@@ -255,6 +259,10 @@ Fixed in the lazy viewer (#202, #205):
   no longer as a change (#197).
 - When the solid or material of repeated placements with the same name changes, each
   copy that stayed in place is reported as changed. They were ambiguous before (#129).
+- Equal values are no longer reported as changes: a default that only one file writes
+  out, such as `rmin="0"` of a `tube`, a zero position in a Boolean or `T` of 293.15 K;
+  `T`, `P` and `MEE` in other units; and the rows of a property table in another order
+  (#214).
 
 ### Exports
 

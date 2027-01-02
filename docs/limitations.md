@@ -371,6 +371,15 @@ containers are all included and no budget applies. Remaining limits:
 - Solid attributes are classified by name as lengths, angles or dimensionless
   numbers. An attribute of a solid type the classifier does not know is treated
   as a length; this only matters when the two files use different units.
+- Missing attributes of a solid equal their default only where Geant4 uses the same one
+  with and without validation. The cuts of an `ellipsoid` are an exception: one that is
+  left out differs from each value.
+- A missing `MEE` of a material differs from each value, because Geant4 calculates it.
+  Geant4 always writes `MEE`, `state` and the isotopes of its elements, so the materials
+  of a file written by hand differ from those that Geant4 writes for it.
+- The rows of a property table are compared in the order in which Geant4 keeps them, which
+  is that of the first column. Rows with the same first value keep an order of their own,
+  so a table that has them in another order is different.
 - Angle values are compared as numbers: `startphi="0"` and `startphi="360"` with
   `aunit="deg"` differ even when they describe the same solid.
 - Placement scales are compared [as they are drawn](#placement-scales): a scale of 2

@@ -116,17 +116,69 @@ _DENSITY_UNITS = {
     "g/m3": 1e-6,
 }
 _MOLAR_MASS_UNITS = {None: 1.0, "": 1.0, "g/mole": 1.0, "g/mol": 1.0, "kg/mole": 1e3}
-_MATERIAL_QUANTITIES = {"D": _DENSITY_UNITS, "atom": _MOLAR_MASS_UNITS}
-# The units that Geant4 accepts for the others, which are compared as text.
-_UNITS_KEPT = {
-    "T": {"kelvin", "K"},
-    "P": {"pascal", "Pa", "bar", "atmosphere", "atm"},
-    "MEE": {"electronvolt", "joule", "J", "millielectronVolt", "meV"}
-    | {f"{prefix}electronvolt" for prefix in ("kilo", "mega", "giga", "tera", "peta")}
-    | {f"{prefix}eV" for prefix in ("", "k", "M", "G", "T", "P")},
+_ENERGY_UNITS = (
+    "electronvolt kiloelectronvolt megaelectronvolt gigaelectronvolt teraelectronvolt "
+    "petaelectronvolt millielectronVolt eV meV keV MeV GeV TeV PeV joule J"
+)
+
+
+def _in_unit(unit: str, names: str) -> dict[str | None, float]:
+    """The units that Geant4 accepts, as multiples of the one it uses by default."""
+    factors = {name: base.QUANTITY_UNITS[name] for name in names.split()}
+    return {name: factor / factors[unit] for name, factor in factors.items()} | {
+        None: 1.0,
+        "": 1.0,
+    }
+
+
+_MATERIAL_QUANTITIES = {
+    "D": _DENSITY_UNITS,
+    "atom": _MOLAR_MASS_UNITS,
+    "T": _in_unit("K", "kelvin K"),
+    "P": _in_unit("pascal", "pascal Pa bar atmosphere atm"),
+    "MEE": _in_unit("eV", _ENERGY_UNITS),
 }
+# Units of normalized material quantities, by the element they come from.
+_MATERIAL_UNITS = {
+    "D": "g/cm3",
+    "atom": "g/mole",
+    "T": "K",
+    "P": "pascal",
+    "MEE": "eV",
+}
+# What Geant4 takes for a missing one (G4GDMLReadMaterials.cc). A missing MEE is
+# calculated and a missing D is an error.
+_MATERIAL_DEFAULTS = {"T": 293.15, "P": 101325.0}
 # Material quantities given as the name of a <quantity>.
-_QUANTITY_REFERENCES = {"Dref", "Tref", "Pref", "MEEref"}
+_QUANTITY_REFERENCES = {f"{tag}ref": tag for tag in ("D", "T", "P", "MEE")}
+
+# What Geant4 takes for missing attributes of a solid (G4GDMLReadSolids.cc). Left out are
+# those whose default in the GDML schema, which Geant4 uses if it validates the file, is
+# another one, such as the cuts of an ellipsoid, and those that a solid cannot do without.
+_ZERO_DEFAULTS = {
+    "tube": "rmin startphi",
+    "cutTube": "rmin startphi",
+    "cone": "rmin1 rmin2 startphi",
+    "sphere": "rmin startphi starttheta",
+    "torus": "rmin startphi",
+    "polycone": "startphi",
+    "genericPolycone": "startphi",
+    "polyhedra": "startphi",
+    "genericPolyhedra": "startphi",
+    "zplane": "rmin",
+    "hype": "rmin inst outst",
+    "para": "alpha theta phi",
+    "trap": "theta phi alpha1 alpha2",
+    "twistedtrap": "Theta Phi Alph",
+    "reflectedSolid": "rx ry rz dx dy dz",
+}
+_ONE_DEFAULTS = {"reflectedSolid": "sx sy sz"}
+_TRANSFORM_DEFAULTS = {
+    "union": "position rotation firstposition firstrotation",
+    "subtraction": "position rotation firstposition firstrotation",
+    "intersection": "position rotation firstposition firstrotation",
+    "multiUnionNode": "position rotation",
+}
 
 
 @dataclass
@@ -503,7 +555,9 @@ class _Describer:
     ) -> None:
         tag = base.tag_name(el)
         self._vertices(el, prefix, out, tag in _FACETS)
-        for key, text in el.attrib.items():
+        defaults = {key: "0" for key in _ZERO_DEFAULTS.get(tag, "").split()}
+        defaults |= {key: "1" for key in _ONE_DEFAULTS.get(tag, "").split()}
+        for key, text in (defaults | el.attrib).items():
             if (
                 key in {"name", "solid"}
                 or key in _UNIT_ATTRIBUTES
@@ -578,6 +632,13 @@ class _Describer:
             # _vertices for facets.
             self._attributes(child_el, child_prefix, out, lunit, aunit)
             self._children(child_el, child_prefix, out, lunit, aunit, ancestors)
+        for key in _TRANSFORM_DEFAULTS.get(base.tag_name(el), "").split():
+            # One that is not defined has a text, and an issue.
+            if (
+                f"{prefix}{key}.x" not in out.values
+                and f"{prefix}{key}" not in out.values
+            ):
+                self._vector(ET.Element(key), _TRANSFORMS[key], f"{prefix}{key}", out)
 
     def _transform(
         self, el: ET.Element, tag: str, kind: str, prefix: str, out: Description
@@ -840,10 +901,16 @@ class _Describer:
                 unit_text = child_el.attrib.get("unit")
                 if unit_text:
                     out.values[f"{tag}.unit"] = ("text", unit_text)
-                    if unit_text not in _UNITS_KEPT.get(tag, {unit_text}):
-                        out.issues.append(_unknown_unit(tag, kind, ref, unit_text))
+        if kind == "material":
+            for tag, default in _MATERIAL_DEFAULTS.items():
+                out.values.setdefault(tag, ("number", default))
         for name, child_el in properties.items():
-            self._property(child_el, f"property[{name}]", scope, out)
+            key = f"property[{name}]"
+            self._property(child_el, key, scope, out)
+            table = _table(out.values[key])
+            if table is not None:
+                columns, entries = table
+                out.values[key] = ("table", (columns, _sorted_rows(columns, entries)))
         # The amount decides between components that are equal otherwise.
         components.sort(key=lambda c: (c[0], c[1], c[2] is None, c[2] or 0.0))
         for index, (tag, _, amount, component) in enumerate(components):
@@ -863,10 +930,10 @@ class _Describer:
         if value is None:
             out.values[tag] = ("text", "missing")
             out.issues.append(f"quantity {name!r} is not defined")
-        elif tag == "Dref":  # the same as <D>
-            out.values["D"] = ("number", value / base.QUANTITY_UNITS["g/cm3"])
-        else:
-            out.values[tag] = ("number", value)
+        else:  # the same as <D>, for example
+            quantity = _QUANTITY_REFERENCES[tag]
+            unit = base.QUANTITY_UNITS[_MATERIAL_UNITS[quantity]]
+            out.values[quantity] = ("number", value / unit)
 
     @staticmethod
     def _property(
@@ -882,20 +949,27 @@ class _Describer:
         out.values[key] = ("table", (columns, tuple(entries)))
 
 
+def _sorted_rows(columns: int, entries: tuple[float, ...]) -> tuple[float, ...]:
+    """A property table in the order in which Geant4 keeps it, that of the first column.
+    Of rows with the same first value, the last one comes first
+    (G4PhysicsFreeVector::InsertValues). A single column is not sorted."""
+    if columns == 1:
+        return entries
+    rows = [entries[i : i + columns] for i in range(0, len(entries), columns)]
+    rows.reverse()
+    rows.sort(key=lambda row: row[0])
+    return tuple(number for row in rows for number in row)
+
+
 def _as_read(table: Table) -> Value:
     """What Geant4 keeps of a matrix: the first value, or two columns in the order of
     the first one."""
     columns, entries = table
     if columns == 1:
         return "number", entries[0]
-    energies: list[float] = []
-    values: list[float] = []
-    for index in range(0, len(entries), columns):
-        place = bisect_left(energies, entries[index])
-        energies.insert(place, entries[index])
-        values.insert(place, entries[index + 1])
-    rows = zip(energies, values, strict=True)
-    return "table", (2, tuple(number for row in rows for number in row))
+    entries = _sorted_rows(columns, entries)
+    first_two = (entries[i : i + 2] for i in range(0, len(entries), columns))
+    return "table", (2, tuple(number for row in first_two for number in row))
 
 
 def _unknown_unit(tag: str, kind: str, ref: str, unit: str | None) -> str:
@@ -1095,10 +1169,6 @@ def compare_auxiliary(
                 old[3] if old else (), new[3] if new else (), f"{key}."
             )
     return changes
-
-
-# Units of normalized material quantities, by the element they come from.
-_MATERIAL_UNITS = {"D": "g/cm3", "atom": "g/mole"}
 
 
 def _unit(key: str, kind: str) -> str:
