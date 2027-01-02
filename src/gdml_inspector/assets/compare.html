@@ -494,8 +494,10 @@ window.addEventListener('message', event => {
       : CHANGES.find(c => (side === 'A' ? c.pathsA : c.pathsB).includes(path)) || null;
     if (item) selectItem(item, {frame: false, scroll: true});
     else {
-      // The pane itself keeps an unchanged part that was clicked.
-      for (const k of others(key)) post(k, {type: 'gdml-inspector:select-paths', paths: []});
+      // The pane itself keeps an unchanged part that was clicked. After a click on the
+      // background it is cleared again: the answer to an earlier click in another pane
+      // may have arrived in the meantime.
+      for (const k of path === null ? running() : others(key)) post(k, {type: 'gdml-inspector:select-paths', paths: []});
       if (selected) {
         selected = null; renderList(); renderDetails(null);
         for (const k of KEYS) notes[k].textContent = '';

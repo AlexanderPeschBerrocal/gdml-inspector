@@ -362,3 +362,21 @@ def test_clicking_an_unchanged_part_clears_the_other_pane(review, source, other)
     # No change is selected now, but the part is still highlighted.
     click_background(page, other)
     assert highlighted(page) == {"a": [], "b": []}
+
+
+@pytest.mark.parametrize("source,other", [("a", "b"), ("b", "a")])
+def test_a_background_click_wins_over_an_earlier_pick(review, source, other):
+    """The click in the other pane comes before the answer to the one in the source."""
+    page = review
+    page.evaluate(
+        """([source, other]) => {
+          const index = frames[source].contentWindow.eval(
+            "SCENE.objects.findIndex(o => o.path === 'world/moved')");
+          frames[source].contentWindow.eval(`selectObject(${index})`);
+          frames[other].contentWindow.eval("clearSelection(); reportPick(null)");
+        }""",
+        [source, other],
+    )
+    settle(page)
+    assert highlighted(page) == {"a": [], "b": []}
+    assert_no_change_selected(page)
