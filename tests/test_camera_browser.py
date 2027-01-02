@@ -172,10 +172,8 @@ def test_the_scale_bar_matches_the_geometry_and_the_zoom(viewer):
         assert match, label
         mm = float(match.group(1)) * {"µm": 1e-3, "mm": 1, "m": 1000}[match.group(2)]
         expected = mm * pixels_per_100mm / 100
-        shown = float(
-            viewer.page.eval_on_selector("#scaleBarLine", "e => e.style.width").rstrip(
-                "px"
-            )
+        shown = viewer.page.eval_on_selector(
+            "#scaleBarLine", "e => parseFloat(getComputedStyle(e).width)"
         )
         assert shown == pytest.approx(expected, abs=1.5), (label, shown, expected)
         assert 40 < shown < 260  # a readable length

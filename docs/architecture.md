@@ -115,7 +115,7 @@ standalone data or asynchronously loaded lazy data.
 | `shading.js` | Surface shading from screen-space face normals |
 | `screenshot.js` | Explicit-size capture and annotations using the viewer's drawing path |
 | `viewstate.js` | Saved-view schema validation, controls and restoration reporting |
-| `common.js` | Schema compatibility and digest helpers, panel button, redraws when the view is resized or shown again |
+| `common.js` | Schema compatibility and digest helpers, panel button, redraws when the view is resized or shown again, printing |
 
 Picking has its own depth-tested object-ID pass. It shares visibility and clipping
 rules with rendering, but does not select through transparent surfaces. Selection
@@ -167,6 +167,11 @@ half-float sums overflow or stop growing with many surfaces; see `oit.js`. Chang
 test both ways: the tests hide the extension for the second one. Screenshots borrow
 the drawing buffer at the requested size and restore it, keeping layout unchanged.
 Transparent capture uses black/white renders with identical foreground ink.
+
+For printing, `watchPrinting` in `common.js` puts a copy of the canvas over it, because
+the drawing buffer is not preserved. The view keeps its shape on paper, and nothing is
+drawn for the new size. Anything placed over the canvas must therefore use positions
+and lengths relative to the view.
 
 `importlib.resources` loads assets from installed wheels. Template substitution
 runs in one pass so inserted GDML text cannot become another template token.
