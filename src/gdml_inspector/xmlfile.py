@@ -37,6 +37,8 @@ class Document:
         self._open: list[Path] = [path.resolve()]
         try:
             self.root = ET.parse(path).getroot()
+        except LookupError as exc:
+            raise ET.ParseError(f"{path.name}: {exc}") from exc
         except ET.ParseError as exc:
             if not str(exc).startswith("undefined entity"):
                 raise
