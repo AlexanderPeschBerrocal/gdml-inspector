@@ -25,7 +25,7 @@ body.light {
   --st-error: #b91c1c; --st-warn: #b45309; color-scheme: light;
 }
 aside { overflow: auto; padding: 14px; background: var(--panel); border-right: 1px solid var(--border); }
-main { position: relative; min-width: 0; }
+main { position: relative; min-width: 0; container-type: inline-size; }
 /* Hidden by the button over the view. */
 body.controls-hidden { grid-template-columns: 1fr; }
 body.controls-hidden aside { display: none; }
@@ -1040,8 +1040,8 @@ function updateAxisLabels(mvp,enabled) {
     const tw=mvp[3]*x+mvp[7]*y+mvp[11]*z+mvp[15];
     if (!enabled||tw<=0) { label.style.display='none'; continue; }
     label.style.display='block';
-    label.style.left=((tx/tw*.5+.5)*canvas.clientWidth)+'px';
-    label.style.top=((-ty/tw*.5+.5)*canvas.clientHeight)+'px';
+    label.style.left=((tx/tw*.5+.5)*100)+'%';
+    label.style.top=((-ty/tw*.5+.5)*100)+'%';
   }
 }
 let projection='perspective'; // or 'orthographic' (see assets/camera.js)
@@ -1056,7 +1056,8 @@ function cameraMvp(origin,box=bbox) {
 function cameraView(box) { const origin=cameraOrigin(cameraState()); return {mvp:cameraMvp(origin,box),origin}; }
 function updateScaleBar() {
   const bar=scaleBarFor(cameraState(),Math.min(canvas.clientWidth,canvas.clientHeight),scaleBarTarget(canvas.clientWidth));
-  document.getElementById('scaleBarLine').style.width=bar.px+'px';
+  // Relative to the view, which has another size on paper.
+  document.getElementById('scaleBarLine').style.width=(bar.px/canvas.clientWidth*100)+'cqw';
   document.getElementById('scaleBarLabel').textContent=bar.label+(projection==='perspective' ? ' (at the target)' : '');
 }
 let lastFrameUsedOit=false; // for tests and curiosity
@@ -1166,7 +1167,7 @@ function render() {
     bindVisibilityAttribute(gl,locations.vis,null);
     gl.drawArrays(gl.LINES,0,ETA_VERTEX_COUNT);
   }
-  placeEtaLabels(document.getElementById('etaLabels'),etaLabels,mvp,canvas,etaEnabled);
+  placeEtaLabels(document.getElementById('etaLabels'),etaLabels,mvp,etaEnabled);
   updateScaleBar();
   document.getElementById('fitSelection').disabled=selectedPath===null;
 }
@@ -1179,6 +1180,7 @@ attachNavigation(canvas,{
 });
 buildPanelToggle(requestRender);
 watchView(canvas,requestRender);
+watchPrinting(canvas,render);
 function setCamera(newYaw,newPitch,up) {
   cameraRequest++;
   yaw=newYaw; pitch=newPitch; cameraUp=up; dist=radius*1.35; panX=panY=panZ=0; viewCenter=center.slice(); requestRender();

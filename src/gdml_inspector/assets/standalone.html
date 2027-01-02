@@ -209,6 +209,7 @@ function requestRender() {
 }
 for (const type of ['input', 'change', 'click']) window.addEventListener(type, requestRender, true);
 watchView(canvas, requestRender);
+watchPrinting(canvas, render);
 const presentation = buildPresentationPanel(document.getElementById('presentationPanel'), {
   dark: () => document.body.classList.contains('dark'),
   onChange: () => presentationChanged(),
@@ -591,8 +592,8 @@ function updateAxisLabels(mvp, enabled) {
     const tw=mvp[3]*x+mvp[7]*y+mvp[11]*z+mvp[15];
     if (!enabled || tw <= 0) { label.style.display='none'; continue; }
     label.style.display='block';
-    label.style.left=((tx/tw*0.5+0.5)*canvas.clientWidth)+'px';
-    label.style.top=((-ty/tw*0.5+0.5)*canvas.clientHeight)+'px';
+    label.style.left=((tx/tw*0.5+0.5)*100)+'%';
+    label.style.top=((-ty/tw*0.5+0.5)*100)+'%';
   }
 }
 function buildWireBuffers() {
@@ -740,7 +741,7 @@ function drawFrame() {
     uploadClip(gl, clipLoc, null);
     gl.drawArrays(gl.LINES, 0, ETA_VERTEX_COUNT);
   }
-  placeEtaLabels(document.getElementById('etaLabels'), etaLabels, mvp, canvas, etaEnabled);
+  placeEtaLabels(document.getElementById('etaLabels'), etaLabels, mvp, etaEnabled);
   updateScaleBar();
 }
 // Camera link for the comparison page (--compare, issue #85). Inside a frame,
@@ -956,7 +957,8 @@ function fitAll() {
 function fitSelection() { if (selectedPath !== null) focusOnPath(selectedPath); }
 function updateScaleBar() {
   const bar = scaleBarFor(cameraState(), Math.min(canvas.clientWidth, canvas.clientHeight), scaleBarTarget(canvas.clientWidth));
-  document.getElementById('scaleBarLine').style.width = bar.px + 'px';
+  // Relative to the view, which has another size on paper.
+  document.getElementById('scaleBarLine').style.width = (bar.px / canvas.clientWidth * 100) + 'cqw';
   document.getElementById('scaleBarLabel').textContent = bar.label + (projection === 'perspective' ? ' (at the target)' : '');
 }
 

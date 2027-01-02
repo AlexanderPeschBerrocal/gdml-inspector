@@ -207,6 +207,8 @@ Fixed in all viewers:
   could turn white, black or a wrong colour (#253).
 - Volumes, solids and materials may have names such as `constructor` or `__proto__`
   (#131).
+- Printing the page or saving it as PDF shows the 3D view. It was black, and the axis
+  labels were in the wrong places (#260).
 - The number boxes of the clipping panel show the applied value. A wedge start of 270
   degrees was cut at 180 (#204).
 

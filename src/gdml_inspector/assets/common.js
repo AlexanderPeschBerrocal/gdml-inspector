@@ -107,6 +107,37 @@ function watchView(canvas, request) {
   window.addEventListener('pageshow', request);
 }
 
+// Printing shows a copy of the 3D view, because browsers can print a WebGL canvas
+// empty: it does not keep its picture. `draw` must draw a frame at once. The view has
+// another size on paper and is not drawn again for it, so it keeps its shape. Labels
+// and scale bar are placed relative to the view and stay right.
+function watchPrinting(canvas, draw) {
+  const view = canvas.parentElement;
+  let copy = null;
+  function restore() {
+    if (!copy) return;
+    copy.remove();
+    copy = null;
+    view.style.cssText = '';
+  }
+  window.addEventListener('beforeprint', () => {
+    restore();
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    // Nothing to show in a hidden pane or after the browser stopped the graphics.
+    if (!width || !height || canvas.getContext('webgl').isContextLost()) return;
+    draw();
+    copy = document.createElement('canvas');
+    copy.width = canvas.width; copy.height = canvas.height;
+    copy.getContext('2d').drawImage(canvas, 0, 0);
+    canvas.after(copy);
+    // At most one page high. Exact colours keep the scale bar readable on a dark view
+    // when the browser prints without backgrounds.
+    view.style.cssText = `align-self:start;aspect-ratio:${width}/${height};max-width:calc(100vh*${width / height});`
+      + '-webkit-print-color-adjust:exact;print-color-adjust:exact';
+  });
+  window.addEventListener('afterprint', restore);
+}
+
 // The button over the 3D view that hides the control panel, for small windows.
 // The comparison page has its own switch for its panes.
 function buildPanelToggle(onChange = () => {}) {
