@@ -393,14 +393,16 @@ containers are all included and no budget applies. Remaining limits:
   determinant/handedness changes separately or recover signed scale axes; general
   affine shear is not fully decomposed.
 - Paths ignore regenerated addresses. An index at the end of a name, such as in `px0x0`
-  or `cell10x20`, looks like an address to Geant4, which reads `px` and `cell1`. If it has
-  at most four digits after `0x`, placements with the same index pair first. Then,
-  of several placements with the same path, those with equal names without an address
-  pair first, then those with identical content and
+  or `cell10x20`, looks like an address to Geant4, which reads `px` and `cell1`. Up to
+  four hexadecimal digits after `0x` count as an index, more as an address. If both
+  files have the same indices, placements with the same one pair first. If not, the
+  index is ignored: ROOT numbers copies like `cell_10x1`, and gives others a new number
+  when one is added or removed. Then, of several placements with the same path, those
+  with equal names without an address pair first, then those with identical content and
   transform, copies of a volume at the same transform, equal names with an address, and
   sole remaining candidates; anything else is reported ambiguous. So if copies that
-  differ only in their address exchange their places, this is no difference, unless
-  their daughters or border surfaces show it.
+  differ only in their address exchange their places, this is no difference, unless they
+  have such an index, or their daughters or border surfaces show it.
 - Geant4 makes up new names for an `assembly` and what it places, and does not write the
   name of a `divisionvol`. Such placements are added and removed if one of the files was
   written by Geant4 and the other by hand.

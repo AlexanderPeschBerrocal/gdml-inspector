@@ -265,6 +265,8 @@ Fixed in the lazy viewer (#202, #205):
   - unnamed placements that have the name `<volume>_PV` in the other file, as Geant4
     writes it (#248);
   - copies with new addresses if some of these also occur in the other file (#214).
+- Two copies such as `px0x0` and `px0x1` that exchange their places are also found if
+  the address of their mother changed (#214).
 - If border surfaces lead to another copy of a placement and only the address in its name
   tells them apart, the comparison is incomplete and says so. It did not notice this
   before (#248).

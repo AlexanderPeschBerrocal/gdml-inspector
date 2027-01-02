@@ -259,6 +259,29 @@ def test_an_index_that_looks_like_an_address(geometry, names, mothers):
     assert_equal(a, write(new, (first, 0), (f"{second}7", 10)))
 
 
+def test_copies_that_root_numbers_again(geometry):
+    """ROOT exports cells as cell_1, cell_10x1, cell_10x2, in the order of the file."""
+
+    def write(*positions, names=("cell_1", "cell_10x1", "cell_10x2", "cell_10x3")):
+        placed = zip(names, positions, strict=False)
+        return geometry("".join(place(name, x) for name, x in placed))
+
+    a = write(0, 10, 20, 30)
+    for b in write(10, 20, 30), write(0, 20, 30):
+        for pair, count in ((a, b), "removed"), ((b, a), "added"):
+            summary = report(*pair)["summary"]
+            assert summary[count] + summary["ambiguous"] == 1
+            assert summary["changed"] == 0
+
+
+def test_a_name_without_index_is_not_an_index(geometry):
+    """One cell removed, and the other one written again by Geant4."""
+    a = geometry(place("cell_1", 0) + place("cell_10x1", 100))
+    b = geometry(place("cell_10xb1f320", 100))
+    for pair in (a, b), (b, a):
+        assert report(*pair)["summary"]["changed"] == 0
+
+
 def test_copies_that_exchange_their_numbers(geometry):
     def write(first, second):
         placed = copies([0], 0x10000) + copies([10], 0x10040)

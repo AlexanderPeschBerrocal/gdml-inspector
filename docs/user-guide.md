@@ -428,13 +428,16 @@ of a `tet` or `tessellated` solid are compared where Geant4 places them, so the
 auxiliary entries is compared exactly, so `1` and `1.0` differ.
 
 Placements are matched by their path, without the addresses that Geant4 adds to names,
-such as `layer0x3a10` or `cell0x3a10[2]`. An unnamed placement is called like its volume,
-and also matches the name that Geant4 writes for it, such as `leaf_PV`. Several placements
-can have the same path then. They pair when their volume, content and transform are
-identical on both sides, and otherwise when exactly one remaining copy of the volume has
-the same transform on each side, so a changed solid or material is reported as a change.
-Copies that moved pair if they have the same address in both files. Others that cannot be
-told apart are reported as ambiguous rather than guessed.
+such as `layer0x3a10f0` or `cell0x3a10f0[2]`. An unnamed placement is called like its
+volume, and also matches the name that Geant4 writes for it, such as `leaf_PV`. Several
+placements can have the same path then. If both files have the same short indices, as in
+`px0x0` and `px0x1`, those with the same one pair first
+([details](limitations.md#geometry-comparison)). The others pair when their volume,
+content and transform are identical on both sides, and otherwise when exactly one
+remaining copy of the volume has the same transform on each side, so a changed solid or
+material is reported as a change. Copies that moved pair if they have the same address
+in both files. Others that cannot be told apart are reported as ambiguous rather than
+guessed.
 
 A matched placement is *uncomparable* when something it depends on cannot be
 described, such as a dangling Boolean operand, a material component that is not

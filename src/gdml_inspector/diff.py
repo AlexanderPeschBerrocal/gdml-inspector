@@ -142,9 +142,9 @@ def match_objects(
     step has a value for every object, and pairs two objects if they are the only ones
     left on their sides with that value:
 
-    1. The raw path. If it has an address, the exact ``content`` must agree too: Geant4
-       makes up new addresses for every file, so the same one can belong to another
-       copy.
+    1. The raw path. If one of the objects has an address, the exact ``content`` must
+       agree too: Geant4 makes up new addresses for every file, so the same one can
+       belong to another copy.
     2. Each of ``fingerprints`` in turn. The report first uses volume, content and
        world transform, which pairs copies with new addresses. Then it leaves out the
        content, which pairs copies whose solid or material changed in place.
@@ -153,7 +153,9 @@ def match_objects(
     4. Being the only one left.
 
     If names of the path have an index that looks like an address, such as px0x0 and
-    px0x1, all steps first pair only objects with the same index.
+    px0x1, and both sides have the same ones, all steps first pair only objects with the
+    same index. ROOT numbers copies in this way, so if one is added or removed, others
+    can have a new index.
 
     Anything else is reported as ambiguous rather than guessed, per #9's acceptance
     criteria: unnamed placements of one volume all have the same raw path, for example.
@@ -164,14 +166,14 @@ def match_objects(
     def name(obj: _P) -> Hashable:
         return str(obj["path"])
 
-    steps: list[Callable[[_P], Hashable]] = [name, *fingerprints]
-    if content is not None:
+    def steps(a_list: list[_P], b_list: list[_P]) -> Iterator[Callable[[_P], Hashable]]:
+        own: list[Callable[[_P], Hashable]] = [name, *fingerprints]
+        if content is not None and any(map(_has_address, (*a_list, *b_list))):
+            own = [lambda obj: (name(obj), content(obj)), *own[1:], name]
+        if _same_index(a_list, b_list):
+            yield from _with_index(own)
+        yield from own
 
-        def name_and_content(obj: _P) -> Hashable:
-            path = str(obj["path"])
-            return path if path == base.semantic_path(path) else (path, content(obj))
-
-        steps = [name_and_content, *fingerprints, name]
     groups_a, groups_b = _group(objects_a, key), _group(objects_b, key)
     matched: list[tuple[_P, _P]] = []
     added: list[_P] = []
@@ -186,10 +188,11 @@ def match_objects(
         if not b_list:
             removed.extend(a_list)
             continue
-        for step in _with_index(steps) + steps if _has_index(a_list) else steps:
-            if len(a_list) <= 1 and len(b_list) <= 1:
-                break
-            a_list, b_list = _pair_by_fingerprint(a_list, b_list, step, matched)
+        if len(a_list) > 1 or len(b_list) > 1:
+            for step in steps(a_list, b_list):
+                a_list, b_list = _pair_by_fingerprint(a_list, b_list, step, matched)
+                if len(a_list) <= 1 and len(b_list) <= 1:
+                    break
         if len(a_list) == 1 and len(b_list) == 1:
             matched.append((a_list[0], b_list[0]))
         elif a_list or b_list:
@@ -207,22 +210,32 @@ def match_objects(
 _INDEX = re.compile(r"0x[0-9a-fA-F]{1,4}(?=(?:\[\d+\])?(?:/|$))")
 
 
-def _has_index(objects: Sequence[_P]) -> bool:
-    return any(_INDEX.search(str(o["path"])) for o in objects)
+def _has_address(obj: _HasPath) -> bool:
+    path = str(obj["path"])
+    return path != base.semantic_path(path)
+
+
+def _index(obj: _HasPath) -> tuple[str, ...]:
+    return tuple(_INDEX.findall(str(obj["path"])))
+
+
+def _same_index(objects_a: Sequence[_P], objects_b: Sequence[_P]) -> bool:
+    """Both sides have the same indices, and at least one."""
+    if len(objects_a) != len(objects_b) or not any(map(_index, objects_a)):
+        return False
+    return sorted(map(_index, objects_a)) == sorted(map(_index, objects_b))
 
 
 def _with_index(
     steps: Sequence[Callable[[_P], Hashable]],
 ) -> list[Callable[[_P], Hashable]]:
-    """The steps for objects with the same indices, and being the only one of these."""
-
-    def index(obj: _P) -> Hashable:
-        return tuple(_INDEX.findall(str(obj["path"])))
+    """The steps for objects with the same indices, and being the only one of these.
+    Those without an index are not paired."""
 
     def both(step: Callable[[_P], Hashable]) -> Callable[[_P], Hashable]:
-        return lambda obj: (index(obj), step(obj))
+        return lambda obj: (_index(obj), step(obj)) if _index(obj) else id(obj)
 
-    return [*map(both, steps), index]
+    return [*map(both, steps), lambda obj: _index(obj) or id(obj)]
 
 
 def _pair_by_fingerprint(
