@@ -189,6 +189,29 @@ def test_unlinked_overlay_still_opens_on_the_view_it_replaces(review):
     assert camera(page, "o") != camera(page, "b")
 
 
+def is_dark(page, key):
+    return pane(page, key).evaluate("document.body.classList.contains('dark')")
+
+
+@pytest.mark.parametrize("dark", ["a", "b", "ab", ""])
+def test_the_overlay_opens_with_the_theme_of_the_view_it_replaces(review, dark):
+    page = review
+    for key in dark:
+        pane(page, key).evaluate("document.getElementById('darkMode').click()")
+    settle(page)
+    page.evaluate("setActive('b')")
+    show_overlay(page)
+    settle(page)
+    assert is_dark(page, "o") == ("b" in dark)
+    # From now on it has a theme of its own.
+    pane(page, "o").evaluate("document.getElementById('darkMode').click()")
+    page.select_option("#viewMode", "side")
+    show_overlay(page)
+    settle(page)
+    assert is_dark(page, "o") != ("b" in dark)
+    assert [is_dark(page, key) for key in "ab"] == ["a" in dark, "b" in dark]
+
+
 def test_clipping_is_shared_with_the_overlay(review):
     page = review
     pane(page, "a").evaluate(

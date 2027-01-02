@@ -556,7 +556,8 @@ carries, so it adds nothing to the page size. In it:
   B's placements, so the inspector shows each file's own parameters.
 
 Switching views carries the camera of the view you leave to the views you switch
-to. Linked cameras and clipping include the overlay.
+to. Linked cameras and clipping include the overlay. When it is shown for the first
+time, it takes over the light or dark mode of the view used last.
 
 ## Export to glTF/GLB
 

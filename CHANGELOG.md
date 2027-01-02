@@ -286,6 +286,8 @@ Fixed in the lazy viewer (#202, #205):
   (#214).
 - On a comparison page, clicking the background or an unchanged part in one view also
   clears the selection in the other views. It stayed highlighted there (#239).
+- The overlay of a comparison page opens with the theme of the view it replaces, and not
+  always with the light one (#293).
 
 ### Exports
 
